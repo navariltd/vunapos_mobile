@@ -248,6 +248,9 @@ export const renderReceipt = (c: C, params: { invoice_doctype: string; invoice_n
     print_format: params.print_format?.trim() || undefined,
   });
 
+export const renderSessionBill = (c: C, params: { session: string; pos_profile: string; fingerprint: string }) =>
+  restaurantWrite<{ html: string }>(c, "render_session_bill", params);
+
 // ---- closing the user's shift ----
 
 export const getClosingPreview = (c: C, pos_profile: string) =>

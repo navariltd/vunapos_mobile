@@ -10,6 +10,7 @@ import { Sheet } from "@/features/restaurant/components/Sheet";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { formatMoney } from "@/features/restaurant/format";
 import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource";
+import { useReceipt } from "@/features/restaurant/hooks/useReceipt";
 import {
   initialPaymentRows,
   manualPaymentModes,
@@ -43,6 +44,7 @@ export function BillSheet({
   );
   const preview = usePolledResource(`bill:${session.name}`, fetcher, { intervalMs: 0 });
   const [paying, setPaying] = useState(false);
+  const output = useReceipt();
   const bill = preview.data;
   const currency = session.currency || restaurant.currency;
   const precision = restaurant.currencyPrecision;
@@ -95,7 +97,7 @@ export function BillSheet({
           </Button>
           {restaurant.canTakePayment ? (
             <Button
-              disabled={bill.can_checkout === false || gatewayPending || !restaurant.shiftReady}
+              disabled={bill.can_checkout === false || gatewayPending || !restaurant.shiftReady || !!output.working}
               icon="cash-register"
               mode="contained"
               onPress={() => setPaying(true)}
@@ -106,7 +108,7 @@ export function BillSheet({
         </>
       }
       onClose={onClose}
-      title="Bill"
+      title="Unpaid bill"
       visible
     >
       {invoice.items.map((line, index) => (
@@ -123,6 +125,15 @@ export function BillSheet({
         ))}
         <TotalRow bold label="Total" value={money(total)} />
       </View>
+      {session.status === "Open" && bill.fingerprint ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+          <Button icon="printer" disabled={!!output.working || preview.isLoading} loading={output.working === "print"}
+            onPress={() => void output.unpaidBill(session.name, bill.fingerprint, "print", preview.refresh)}>Print bill</Button>
+          <Button icon="share-variant" disabled={!!output.working || preview.isLoading} loading={output.working === "share"}
+            onPress={() => void output.unpaidBill(session.name, bill.fingerprint, "share", preview.refresh)}>Share PDF</Button>
+        </View>
+      ) : null}
+      {output.error ? <HelperText type="error">{output.error}</HelperText> : null}
       {bill.checkout_block_reason ? (
         <Text style={[styles.notice, { backgroundColor: palette.warningSurface, color: palette.warning }]}>{bill.checkout_block_reason}</Text>
       ) : null}

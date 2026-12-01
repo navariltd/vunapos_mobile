@@ -2,7 +2,7 @@ import {
   buildRestaurantContext,
   isRestaurantMode,
 } from "@/features/restaurant/context/RestaurantContext";
-import { restaurantHomeHref, visibleRestaurantTabs } from "@/features/restaurant/navigation";
+import { moreDestinations, RESTAURANT_TABS, restaurantHomeHref, visibleRestaurantTabs } from "@/features/restaurant/navigation";
 
 const connection = { companyUrl: "https://vuna.example.com", sessionId: "sid-1" };
 const reload = jest.fn();
@@ -77,6 +77,23 @@ describe("restaurant context", () => {
 });
 
 describe("restaurant navigation", () => {
+  it("anchors Home first and the More menu last, with Close Shift still directly accessible", () => {
+    expect(RESTAURANT_TABS.map(tab => tab.label)).toEqual(["Home", "Open Orders", "Kitchen", "Close Shift", "More"]);
+  });
+
+  it("gates shared destinations by role and profile even when opened directly", () => {
+    const profile = { name: "Cafe", allow_customer_payments: true, allow_customer_management: true };
+    expect(moreDestinations({ kitchenOnly: true, canTakePayment: false, profile })).toEqual({
+      sales: false, payments: false, customers: false,
+    });
+    expect(moreDestinations({ kitchenOnly: false, canTakePayment: false, profile })).toEqual({
+      sales: true, payments: false, customers: true,
+    });
+    expect(moreDestinations({ kitchenOnly: false, canTakePayment: true, profile }).payments).toBe(true);
+    expect(moreDestinations({ kitchenOnly: false, canTakePayment: true, profile: { name: "Cafe" } })).toEqual({
+      sales: true, payments: false, customers: false,
+    });
+  });
   it("sends kitchen-only staff to the kitchen and everyone else to Sell", () => {
     expect(restaurantHomeHref(bootstrap({ restaurant_roles: ["VunaPOS Kitchen User"] }))).toBe("/(restaurant)/kitchen");
     expect(restaurantHomeHref(bootstrap({ restaurant_roles: ["VunaPOS Waiter"] }))).toBe("/(restaurant)/sell");
@@ -85,8 +102,8 @@ describe("restaurant navigation", () => {
     ).toBe("/(restaurant)/sell");
   });
 
-  it("shows kitchen-only staff only Kitchen and More", () => {
-    expect(visibleRestaurantTabs(true)).toEqual(["kitchen", "more"]);
-    expect(visibleRestaurantTabs(false)).toEqual(["sell", "orders", "kitchen", "more"]);
+  it("omits the overflow button for kitchen-only staff", () => {
+    expect(visibleRestaurantTabs(true)).toEqual(["kitchen"]);
+    expect(visibleRestaurantTabs(false)).toEqual(["sell", "orders", "kitchen", "close-shift", "more"]);
   });
 });

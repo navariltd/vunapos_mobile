@@ -60,6 +60,8 @@ export type RestaurantProfile = {
   allow_customer_management?: boolean;
   allow_customer_creation?: boolean;
   allow_customer_payments?: boolean;
+  allow_payment_history?: boolean;
+  allow_payment_reconciliation?: boolean;
   allow_credit_sales?: boolean;
   allow_partial_payment?: boolean;
   hide_images?: boolean;

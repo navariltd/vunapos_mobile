@@ -1,6 +1,5 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Constants from "expo-constants";
-import { router } from "expo-router";
 import { ComponentProps, useState } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
@@ -102,14 +101,6 @@ export function RestaurantMoreScreen() {
           </View>
           <View style={[styles.statusDot, { backgroundColor: shiftOpen ? palette.success : palette.disabled }]} />
         </View>
-        {shiftOpen ? (
-          <ActionRow
-            icon="lock-clock"
-            label="Close shift"
-            onPress={() => router.navigate("/(restaurant)/close-shift")}
-            palette={palette}
-          />
-        ) : null}
       </View>
 
       {/* Workplace */}

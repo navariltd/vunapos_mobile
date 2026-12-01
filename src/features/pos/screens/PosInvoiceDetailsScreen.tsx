@@ -28,15 +28,15 @@ type PosInvoiceDetailsScreenProps = {
   invoiceName: string;
   onBack: () => void;
   onEditDraft?: (source: PosCartSource) => Promise<void>;
-  onOpenCustomer: (customer: string) => void;
-  onOpenPaymentEntry: (
+  onOpenCustomer?: (customer: string) => void;
+  onOpenPaymentEntry?: (
     paymentEntry: PosInvoicePaymentEntry,
     currency: string,
   ) => void;
   onOpenReturn: (invoiceReturn: PosInvoiceReturn) => void;
-  onStartReturn: (invoiceName: string) => void;
+  onStartReturn?: (invoiceName: string) => void;
   onReceivePayment?: (customer: PosSaleCustomer, invoice: string) => void;
-  onStartSale: (customer: PosSaleCustomer) => void;
+  onStartSale?: (customer: PosSaleCustomer) => void;
 };
 
 function createStatusStyles(
@@ -365,7 +365,7 @@ export function PosInvoiceDetailsScreen({
         {workflowActions.error ? (
           <Text style={styles.workflowError}>{workflowActions.error}</Text>
         ) : null}
-        {canStartReturn ? (
+        {canStartReturn && onStartReturn ? (
           <Pressable
             accessibilityLabel="Return items"
             onPress={() => onStartReturn(invoice.name)}
@@ -397,13 +397,13 @@ export function PosInvoiceDetailsScreen({
           ) : null}
           {invoiceCustomer ? (
             <View style={styles.customerActions}>
-              <Pressable
+              {onOpenCustomer && <Pressable
                 accessibilityLabel="View customer"
                 onPress={() => onOpenCustomer(invoiceCustomer)}
                 style={styles.customerButton}
               >
                 <Text style={styles.customerButtonLabel}>View customer</Text>
-              </Pressable>
+              </Pressable>}
               {canReceivePayment ? (
                 <Pressable
                   accessibilityLabel="Receive payment"
@@ -423,7 +423,7 @@ export function PosInvoiceDetailsScreen({
                   </Text>
                 </Pressable>
               ) : null}
-              <Pressable
+              {onStartSale && <Pressable
                 accessibilityLabel="Start new sale"
                 onPress={() =>
                   onStartSale({
@@ -434,7 +434,7 @@ export function PosInvoiceDetailsScreen({
                 style={styles.customerButton}
               >
                 <Text style={styles.customerButtonLabel}>New sale</Text>
-              </Pressable>
+              </Pressable>}
             </View>
           ) : null}
         </DetailCard>
@@ -514,7 +514,8 @@ export function PosInvoiceDetailsScreen({
                   <Pressable
                     accessibilityLabel={`View payment ${paymentEntry.name}`}
                     key={paymentEntry.name}
-                    onPress={() => onOpenPaymentEntry(paymentEntry, currency)}
+                    disabled={!onOpenPaymentEntry}
+                    onPress={() => onOpenPaymentEntry?.(paymentEntry, currency)}
                     style={styles.paymentEntryRow}
                   >
                     <View style={styles.paymentEntryMain}>

@@ -63,14 +63,10 @@ function RestaurantShell() {
           tabBar={(props) => <RestaurantTabBar {...props} visible={visible} />}
         >
           {RESTAURANT_TABS.map((tab) => (
-            <Tabs.Screen
-              key={tab.name}
-              name={tab.name}
-              options={{ href: visible.includes(tab.name) ? undefined : null, title: tab.label }}
-            />
+            <Tabs.Protected key={tab.name} guard={tab.name === "more" || visible.includes(tab.name)}>
+              <Tabs.Screen name={tab.name} options={{ title: tab.label }} />
+            </Tabs.Protected>
           ))}
-          {/* Reached from More, not shown in the tab bar. */}
-          <Tabs.Screen name="close-shift" options={{ href: null, title: "Close shift" }} />
         </Tabs>
       </RestaurantChrome>
     </LaunchReadyRoute>

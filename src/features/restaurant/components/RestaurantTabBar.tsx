@@ -1,81 +1,42 @@
-import { MaterialCommunityIcons } from "@expo/vector-icons";
 import type { BottomTabBarProps } from "expo-router/js-tabs";
-import { Pressable, StyleSheet, View } from "react-native";
-import { Text } from "react-native-paper";
+import { router, type Href } from "expo-router";
+import { useState } from "react";
+import { List } from "react-native-paper";
+import { Sheet } from "./Sheet";
+import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { WorkspaceBottomBar } from "@/features/pos/components/PosBottomNavigation";
+import { moreDestinations, RESTAURANT_TABS, type RestaurantTabName } from "@/features/restaurant/navigation";
 
-import {
-  RESTAURANT_TABS,
-  type RestaurantTabName,
-} from "@/features/restaurant/navigation";
-import { useAppearance } from "@/theme/AppearanceProvider";
-import { radii, spacing, typography } from "@/theme/tokens";
-
-type RestaurantTabBarProps = BottomTabBarProps & { visible: RestaurantTabName[] };
-
-/** The restaurant bottom bar: same visual language as retail, restaurant-owned. */
-export function RestaurantTabBar({ state, navigation, visible }: RestaurantTabBarProps) {
-  const { palette } = useAppearance();
+export function RestaurantTabBar({ state, navigation, visible }: BottomTabBarProps & { visible: RestaurantTabName[] }) {
   const insets = useSafeAreaInsets();
-  const activeName = state.routes[state.index]?.name;
-
-  return (
-    <View
-      accessibilityRole="tablist"
-      style={[
-        styles.bar,
-        {
-          backgroundColor: palette.surface,
-          borderTopColor: palette.border,
-          paddingBottom: Math.max(insets.bottom, spacing.xs),
-        },
-      ]}
-    >
-      {RESTAURANT_TABS.filter((tab) => visible.includes(tab.name)).map((tab) => {
-        const route = state.routes.find((row) => row.name === tab.name);
-        if (!route) return null;
-        const active = activeName === tab.name;
-        const color = active ? palette.onPrimary : palette.onSurfaceMuted;
-        return (
-          <Pressable
-            accessibilityLabel={tab.label}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
-            key={tab.name}
-            onPress={() => {
-              const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
-              if (!active && !event.defaultPrevented) navigation.navigate(route.name);
-            }}
-            style={[styles.item, active && { backgroundColor: palette.primary }]}
-          >
-            <MaterialCommunityIcons color={color} name={tab.icon} size={20} />
-            <Text style={[styles.label, { color }]}>{tab.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
+  const activeTab = state.routes[state.index]?.name;
+  const [open, setOpen] = useState(false);
+  const allowed = moreDestinations(useRestaurant());
+  function choose(href: Href) {
+    setOpen(false);
+    router.navigate(href);
+  }
+  return <><WorkspaceBottomBar
+    activeTab={activeTab}
+    bottomInset={insets.bottom}
+    items={RESTAURANT_TABS.filter(tab => visible.includes(tab.name)).map(tab => ({ ...tab, tab: tab.name, menuExpanded: tab.name === "more" ? open : undefined }))}
+    onTabChange={(name) => {
+      if (name === "more") {
+        setOpen(true);
+        return;
+      }
+      const route = state.routes.find(row => row.name === name);
+      if (!route) return;
+      const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
+      if (!event.defaultPrevented && activeTab !== name) navigation.navigate(name);
+    }}
+  />
+    {open && visible.includes("more") && <Sheet title="More" visible onClose={() => setOpen(false)}>
+      {allowed.sales && <List.Item title="Sales history" left={p => <List.Icon {...p} icon="receipt-text-outline" />} onPress={() => choose("/(restaurant)/more/sales")} />}
+      {allowed.payments && <List.Item title="Payments" left={p => <List.Icon {...p} icon="credit-card-outline" />} onPress={() => choose("/(restaurant)/more/payments")} />}
+      {allowed.customers && <List.Item title="Customers" left={p => <List.Icon {...p} icon="account-group-outline" />} onPress={() => choose("/(restaurant)/more/customers")} />}
+      <List.Item title="Profile & settings" left={p => <List.Icon {...p} icon="account-circle-outline" />} onPress={() => choose("/(restaurant)/more")} />
+    </Sheet>}
+  </>;
 }
-
-const styles = StyleSheet.create({
-  bar: {
-    borderTopWidth: 1,
-    flexDirection: "row",
-    gap: 4,
-    paddingHorizontal: spacing.xs,
-    paddingTop: spacing.xs,
-  },
-  item: {
-    alignItems: "center",
-    borderRadius: radii.md,
-    flex: 1,
-    gap: 2,
-    justifyContent: "center",
-    minHeight: 52,
-    paddingHorizontal: 2,
-  },
-  label: {
-    fontFamily: typography.fontFamily.medium,
-    fontSize: 11,
-  },
-});

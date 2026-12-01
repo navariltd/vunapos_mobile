@@ -24,7 +24,7 @@ type PosCustomerDetailsScreenProps = {
   onOpenInvoice?: (invoice: PosCustomerInvoice) => void;
   onOpenPaymentEntry?: (payment: PosCustomerPayment) => void;
   onReceivePayment?: (customer: PosSaleCustomer) => void;
-  onStartSale: (customer: PosSaleCustomer) => void;
+  onStartSale?: (customer: PosSaleCustomer) => void;
 };
 
 function formatAddress(address?: PosCustomerAddress | null) {
@@ -505,7 +505,7 @@ export function PosCustomerDetailsScreen({
         </Pressable>
       ) : null}
 
-      <Pressable
+      {onStartSale && <Pressable
         accessibilityLabel="Start new sale"
         onPress={() => onStartSale(saleCustomer)}
         style={[
@@ -516,7 +516,7 @@ export function PosCustomerDetailsScreen({
         <Text style={[styles.startSaleButtonLabel, { color: palette.onPrimary }]}>
           Start new sale
         </Text>
-      </Pressable>
+      </Pressable>}
       {isOffline ? (
         <Text
           accessibilityRole="alert"

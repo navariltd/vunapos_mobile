@@ -216,7 +216,7 @@ type PosInvoicesScreenProps = {
   /** Retained for call-site compatibility; Home navigation is used instead. */
   onBackToPos?: () => void;
   onOpenInvoice: (invoice: { doctype?: string; name: string }) => void;
-  onRestoreHeld: (invoice: PosHeldInvoice) => Promise<void>;
+  onRestoreHeld?: (invoice: PosHeldInvoice) => Promise<void>;
   onCheckoutHeld?: (invoice: PosHeldInvoice) => Promise<void>;
 };
 
@@ -364,7 +364,7 @@ export function PosInvoicesScreen({
     setRestoreError(null);
     setRestoringName(invoice.name);
     try {
-      await onRestoreHeld(invoice);
+      await onRestoreHeld?.(invoice);
     } catch (error) {
       setRestoreError(
         error instanceof Error
@@ -443,11 +443,11 @@ export function PosInvoicesScreen({
                 updateFilter("documentType", "Invoice");
               }}
             />
-            <DocumentTab
+            {onRestoreHeld && <DocumentTab
               active={visibleActiveTab === "held"}
               label="Draft invoices"
               onPress={() => setActiveTab("held")}
-            />
+            />}
           </>
         ) : null}
         {showOrderTabs ? (

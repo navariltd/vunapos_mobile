@@ -20,6 +20,8 @@ jest.mock("@/components/feedback/ToastProvider", () => ({
 }));
 
 const mockApi = {
+  verifyManagerPin: jest.fn(),
+  approveCartRemoval: jest.fn(),
   getMenu: jest.fn(),
   getFloorPlan: jest.fn(),
   getTableStatus: jest.fn(),
@@ -29,6 +31,8 @@ const mockApi = {
   getSession: jest.fn(),
 };
 jest.mock("@/features/restaurant/api/restaurantApi", () => ({
+  verifyManagerPin: (...args: unknown[]) => mockApi.verifyManagerPin(...args),
+  approveCartRemoval: (...args: unknown[]) => mockApi.approveCartRemoval(...args),
   getMenu: (...args: unknown[]) => mockApi.getMenu(...args),
   getFloorPlan: (...args: unknown[]) => mockApi.getFloorPlan(...args),
   getTableStatus: (...args: unknown[]) => mockApi.getTableStatus(...args),
@@ -49,7 +53,7 @@ jest.mock("@/features/restaurant/api/restaurantApi", () => ({
 const mockRestaurant = {
   connection: { companyUrl: "https://vuna.example.com", sessionId: "sid" },
   posProfile: "WL - Waiter Tablet",
-  profile: { name: "WL - Waiter Tablet", default_customer: "Walk-in", hide_images: true },
+  profile: { name: "WL - Waiter Tablet", default_customer: "Walk-in", hide_images: true, require_manager_pin_item_removal: false },
   settings: {
     service_types: [
       { name: "Dine In", service_type_name: "Dine In", requires_table: true, display_order: 1, is_default: false },
@@ -77,6 +81,7 @@ async function flushListLayout() {
 
 describe("restaurant Sell screen", () => {
   beforeEach(() => {
+    mockRestaurant.profile.require_manager_pin_item_removal = false;
     jest.clearAllMocks();
     draftStore.reset();
     mockApi.getMenu.mockResolvedValue({
@@ -114,6 +119,33 @@ describe("restaurant Sell screen", () => {
     expect(mockApi.createSessionRound.mock.calls[0][1]).toMatchObject({
       session: "VISIT-1", items: [expect.objectContaining({ item_code: "BURGER", qty: 1 })],
     });
+  });
+
+  it("keeps the cart on cancel or wrong PIN, and clears only after server approval", async () => {
+    mockRestaurant.profile.require_manager_pin_item_removal = true;
+    mockApi.validateCart.mockResolvedValue({ valid: true, invoice: { taxes: [], totals: { grand_total: 1010 } } });
+    mockApi.verifyManagerPin.mockRejectedValueOnce(new Error("Incorrect PIN")).mockResolvedValueOnce({ token: "once" });
+    mockApi.approveCartRemoval.mockResolvedValueOnce({ approved: true });
+    await render(<PaperProvider><RestaurantSellScreen /></PaperProvider>);
+    await fireEvent.press(await screen.findByLabelText("Add Beef Burger"));
+    await fireEvent.press(await screen.findByLabelText("Cart, 1 items"));
+    const original = draftStore.getState().draft;
+    await fireEvent.press(screen.getByLabelText("Remove one Beef Burger"));
+    await fireEvent.press(screen.getByText("Cancel"));
+    expect(draftStore.getState().draft).toBe(original);
+    await fireEvent.press(screen.getByText("Clear"));
+    await fireEvent.changeText(screen.getByLabelText("Manager PIN"), "0000");
+    await fireEvent.press(screen.getByText("Approve"));
+    expect(await screen.findByText("Incorrect PIN")).toBeTruthy();
+    expect(draftStore.getState().draft).toBe(original);
+    expect(mockApi.approveCartRemoval).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText("Manager PIN"), "1234");
+    await fireEvent.press(screen.getByText("Approve"));
+    await waitFor(() => expect(draftStore.getState().draft?.unsent).toHaveLength(0));
+    expect(mockApi.verifyManagerPin).toHaveBeenLastCalledWith(mockRestaurant.connection,
+      { pos_profile: mockRestaurant.posProfile, action: "item_removal", pin: "1234" });
+    expect(mockApi.approveCartRemoval).toHaveBeenCalledWith(mockRestaurant.connection, mockRestaurant.posProfile, "once");
+    expect(mockApi.createSessionRound).not.toHaveBeenCalled();
   });
 
   it("asks for a table first on a dine-in default without looping", async () => {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { cancelEmptySession, updateSession } from "@/features/restaurant/api/restaurantApi";
-import { restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
+import { restaurantErrorCode, restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { draftStore } from "@/features/restaurant/state/draftStore";
 import type { RestaurantSessionDTO } from "@/features/restaurant/types";
@@ -23,6 +23,7 @@ export function useVisitActions(session: RestaurantSessionDTO | null, refresh: (
       return result;
     } catch (caught) {
       setError(restaurantErrorMessage(caught, fallback));
+      if (restaurantErrorCode(caught) === "SESSION_CHANGED") await refresh().catch(() => undefined);
       return null;
     } finally {
       setBusy(false);
@@ -34,13 +35,13 @@ export function useVisitActions(session: RestaurantSessionDTO | null, refresh: (
     error,
     clearError: () => setError(null),
     setGuests: (guest_count: number) =>
-      run(() => updateSession(connection, { session: session!.name, guest_count: Math.max(0, Math.floor(guest_count)) }), "Could not update the guests."),
-    setCustomer: (customer: string) =>
-      run(() => updateSession(connection, { session: session!.name, customer }), "Could not change the customer."),
-    setWaiter: (waiter: string) =>
-      run(() => updateSession(connection, { session: session!.name, waiter }), "Could not assign the waiter."),
-    setTables: (tables: string[]) =>
-      run(() => updateSession(connection, { session: session!.name, tables }), "Could not update the tables."),
+      run(() => updateSession(connection, { session: session!.name, guest_count: Math.max(0, Math.floor(guest_count)), expected_modified: session!.modified }), "Could not update the guests."),
+    setCustomer: (customer: string, expected_modified = session?.modified) =>
+      run(() => updateSession(connection, { session: session!.name, customer, expected_modified }), "Could not change the customer."),
+    setWaiter: (waiter: string, expected_modified = session?.modified) =>
+      run(() => updateSession(connection, { session: session!.name, waiter, expected_modified }), "Could not assign the waiter."),
+    setTables: (tables: string[], expected_modified = session?.modified) =>
+      run(() => updateSession(connection, { session: session!.name, tables, expected_modified }), "Could not update the tables."),
     cancelEmpty: () => run(() => cancelEmptySession(connection, session!.name), "Could not cancel this visit."),
   };
 }

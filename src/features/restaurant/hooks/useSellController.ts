@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { createSessionRound, openSession, validateCart } from "@/features/restaurant/api/restaurantApi";
+import { approveCartRemoval, createSessionRound, getSession, openSession, recoverSessionRound, validateCart } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorCode, restaurantErrorMessage, RestaurantApiError } from "@/features/restaurant/api/restaurantClient";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { useRestaurantPin } from "@/features/restaurant/context/RestaurantPin";
@@ -25,7 +25,7 @@ import { newSessionRound } from "@/features/restaurant/logic/sessionDraft";
 import { tableSelectionRequired } from "@/features/restaurant/logic/tableContext";
 import { sortedServiceTypes } from "@/features/restaurant/logic/tableStatus";
 import { ValidatedDraftQueue } from "@/features/restaurant/logic/validatedDraftQueue";
-import { currentPricedInvoice, draftStore, useDraftState } from "@/features/restaurant/state/draftStore";
+import { currentPricedInvoice, draftStore as orderSignals, useDraftState } from "@/features/restaurant/state/draftStore";
 import type {
   KitchenRoutingIssue,
   MenuItemDTO,
@@ -76,8 +76,9 @@ export function useSellController({
   const pin = useRestaurantPin(restaurant.profile.enable_salesperson_pin && !restaurant.kitchenOnly);
   const { connection, posProfile, profile } = restaurant;
   const serviceTypes = sortedServiceTypes(restaurant.settings.service_types);
-  const storeDraft = useDraftState((state) => state.draft);
-  const pricedInvoice = useDraftState(currentPricedInvoice);
+  const draftStore = restaurant.cartStore ?? orderSignals;
+  const storeDraft = useDraftState((state) => state.draft, draftStore);
+  const pricedInvoice = useDraftState(currentPricedInvoice, draftStore);
   const draft = activeDraftFor(storeDraft, sessionName, posProfile);
 
   const [error, setError] = useState<string | null>(null);
@@ -94,12 +95,29 @@ export function useSellController({
   // so its next-round draft is not replaced by a fresh sale in between.
   const handoff = useRef<string | null>(null);
   const pendingEdit = useRef<((current: OrderDraft) => OrderDraft) | null>(null);
+  type Removal = { before: OrderDraft; apply: () => void; description: string };
+  const pendingRemoval = useRef<Removal | null>(null);
+  const submittingRemoval = useRef<Removal | null>(null);
+  const [removal, setRemoval] = useState<Removal | null>(null);
+  useEffect(() => {
+    return () => {
+      pendingRemoval.current = null;
+      submittingRemoval.current = null;
+      setRemoval(null);
+    };
+  }, [posProfile, sessionName, connection.companyUrl, connection.sessionId]);
+
+  // An Open Orders link must not implicitly discard a different visit's protected cart.
+  const protectedOtherDraft = !draft && (profile.require_manager_pin_item_removal || storeDraft?.placement) &&
+    storeDraft?.pos_profile === posProfile && storeDraft.unsent.length ? storeDraft : null;
 
   // A new sale starts on the default service type with the profile's default customer.
   useEffect(() => {
     if (sessionName && handoff.current === sessionName) handoff.current = null;
-    if (draft) return;
+    if (draft || protectedOtherDraft) return;
     if (!sessionName && handoff.current && storeDraft?.restaurant_session === handoff.current) return;
+    const saved = draftStore.restore(sessionName);
+    if (saved) { draftStore.setDraft(saved); return; }
     if (sessionName) {
       if (!session || session.name !== sessionName) return;
       const next = roundDraftFor(session, posProfile, newId());
@@ -119,7 +137,7 @@ export function useSellController({
         idempotency_key: newId(),
       }),
     );
-  }, [draft, posProfile, profile.default_customer, serviceTypes, session, sessionName, storeDraft]);
+  }, [draft, protectedOtherDraft, posProfile, profile.default_customer, serviceTypes, session, sessionName, storeDraft, draftStore]);
 
   const serviceType: ServiceType | undefined = serviceTypes.find(
     (row) => row.name === (session?.service_type ?? draft?.service_type),
@@ -139,6 +157,10 @@ export function useSellController({
    * and UOMs can consume the same last ingredient. Only accepted drafts are committed.
    */
   const checkedEdit = (edit: (current: OrderDraft) => OrderDraft) => {
+    if (draftStore.getState().draft?.placement || inFlight.current) {
+      setError("Retry Place order to confirm the previous attempt before editing.");
+      return Promise.resolve();
+    }
     setError(null);
     const start = draftStore.getState().draft;
     return queue.current
@@ -207,16 +229,57 @@ export function useSellController({
     }
   };
 
-  const setQty = (lineId: string, qty: number) => checkedEdit((current) => setUnsentQty(current, lineId, qty)).catch(() => undefined);
-  // Removing a line or editing a note never consumes more stock: no server check needed.
-  const removeLine = (lineId: string) => draftStore.updateDraft((current) => removeUnsent(current, lineId));
+  function requestRemoval(lineId?: string, afterwards?: () => void) {
+    const before = activeDraftFor(draftStore.getState().draft, sessionName, posProfile);
+    if (!before?.unsent.length) { afterwards?.(); return; }
+    if (before.placement) { setError("Retry Place order before discarding these items."); return; }
+    if (pendingRemoval.current || inFlight.current) return;
+    if (queue.current.pending) { setError("Wait for the cart update, then try again."); return; }
+    const line = before.unsent.find(row => row.line_id === lineId);
+    if (lineId !== undefined && !line) return;
+    const apply = () => {
+      draftStore.setDraft(line ? removeUnsent(before, line.line_id) : { ...before, unsent: [] });
+      afterwards?.();
+    };
+    if (!profile.require_manager_pin_item_removal) { apply(); return; }
+    const request = { before, apply,
+      description: line ? `Remove ${line.item_name} from this cart?` : "Remove all unplaced items from this cart?" };
+    pendingRemoval.current = request;
+    setRemoval(request);
+  }
+  function cancelRemoval() {
+    pendingRemoval.current = null;
+    submittingRemoval.current = null;
+    setRemoval(null);
+  }
+  async function approveRemoval(token: string) {
+    // Bind even a late verification result to the request that opened its dialog.
+    if (!removal || pendingRemoval.current !== removal || submittingRemoval.current === removal) return;
+    const unchanged = () => draftStore.getState().draft === removal.before && !inFlight.current && !queue.current.pending;
+    try {
+      submittingRemoval.current = removal;
+      if (!unchanged()) throw new Error("The cart changed. Review it before removing items.");
+      const result = await approveCartRemoval(connection, posProfile, token);
+      if (pendingRemoval.current !== removal) return;
+      if (!result?.approved) throw new Error("Manager approval was not accepted.");
+      if (!unchanged()) throw new Error("The cart changed. Review it before removing items.");
+      removal.apply();
+    } catch (caught) {
+      if (pendingRemoval.current === removal) setError(restaurantErrorMessage(caught, "Approval failed. Your cart was not changed."));
+    } finally {
+      if (pendingRemoval.current === removal) cancelRemoval();
+    }
+  }
+  const removeLine = (lineId: string) => requestRemoval(lineId);
+  const setQty = (lineId: string, qty: number) => qty === 0 ? removeLine(lineId) :
+    checkedEdit((current) => setUnsentQty(current, lineId, qty)).catch(() => undefined);
   const setNote = (lineId: string, note: string) => draftStore.updateDraft((current) => setUnsentNote(current, lineId, note));
   const setOrderNote = (orderNote: string) => draftStore.updateDraft((current) => setHeader(current, { order_note: orderNote }));
   /** A new sale's customer and guests (an open visit changes these through update_session). */
   const setDraftCustomer = (customer: { customer: string; customer_name: string }) =>
     draftStore.updateDraft((current) => setHeader(current, { customer: customer.customer, customer_name: customer.customer_name }));
   const setDraftGuests = (pax: number) => draftStore.updateDraft((current) => setHeader(current, { pax }));
-  const clearUnsent = () => draftStore.updateDraft((current) => ({ ...current, unsent: [] }));
+  const clearUnsent = () => requestRemoval();
 
   /** Before a visit opens, the service type and table can still change. */
   const chooseServiceType = (service: ServiceType) => {
@@ -245,7 +308,11 @@ export function useSellController({
    */
   const placeOrder = async (kitchenRouting?: Record<string, string>): Promise<string | null> => {
     const current = activeDraftFor(draftStore.getState().draft, sessionName, posProfile);
-    if (!current || inFlight.current || queue.current.pending) return null;
+    if (!current || pendingRemoval.current || inFlight.current || queue.current.pending) return null;
+    if (sessionName && (!session || session.name !== sessionName)) {
+      setError("Wait for this visit to load before placing its next round.");
+      return null;
+    }
     if (!session && tableSelectionRequired(serviceType?.requires_table, current.table)) {
       setError("Choose a table for this order first.");
       return null;
@@ -257,33 +324,48 @@ export function useSellController({
     setError(null);
     try {
       const opened = openedVisit.current?.key === current.idempotency_key ? openedVisit.current.session : null;
-      const credentials = pin.credentials();
-      const visit =
-        session ??
-        opened ??
-        (await openSession(connection, {
-          pos_profile: posProfile,
-          idempotency_key: `session:${current.idempotency_key}`,
-          service_type: current.service_type,
-          tables: current.table ? [current.table] : [],
-          customer: effectiveHeader(current).customer,
-          guest_count: effectiveHeader(current).pax,
-        }));
-      if (!session) openedVisit.current = { key: current.idempotency_key, session: visit };
-      await createSessionRound(connection, {
-        ...credentials,
-        session: visit.name,
-        items: step.params.items,
-        idempotency_key: current.idempotency_key,
-        order_note: step.params.order_note,
-        pos_profile: posProfile,
-        kitchen_routing: kitchenRouting ?? current.kitchen_routing,
+      const payload = {
+        items: step.params.items, idempotency_key: current.idempotency_key,
+        order_note: step.params.order_note, pos_profile: posProfile,
+        kitchen_routing: current.placement ? current.kitchen_routing : kitchenRouting ?? current.kitchen_routing,
+      };
+      const previous = current.placement && await recoverSessionRound(connection, {
+        ...payload, session: current.opened_visit ?? current.restaurant_session, salesperson: current.placement.salesperson,
       });
+      let visit = previous?.session;
+      if (!visit) {
+        const credentials = pin.credentials();
+        if (current.placement && credentials.salesperson !== current.placement.salesperson)
+          throw new Error("Verify the original salesperson to retry this order.");
+        const frozen = { ...current, kitchen_routing: payload.kitchen_routing, placement: { salesperson: credentials.salesperson } };
+        draftStore.setDraft(frozen);
+        try {
+          visit = session ?? opened ?? (current.opened_visit
+            ? await getSession(connection, current.opened_visit)
+            : await openSession(connection, {
+                pos_profile: posProfile,
+                idempotency_key: `session:${current.idempotency_key}`,
+                service_type: current.service_type,
+                tables: current.table ? [current.table] : [],
+                customer: effectiveHeader(current).customer,
+                guest_count: effectiveHeader(current).pax,
+              }));
+          if (!session) openedVisit.current = { key: current.idempotency_key, session: visit };
+          draftStore.setDraft({ ...frozen, opened_visit: visit.name });
+          await createSessionRound(connection, { ...payload, ...credentials, session: visit.name });
+        } catch (failure) {
+          // Only an explicit application refusal is known not to have committed.
+          if (failure instanceof RestaurantApiError && failure.code && !failure.isConnection && !failure.cause)
+            draftStore.setDraft({ ...frozen, placement: undefined, opened_visit: visit?.name ?? current.opened_visit });
+          throw failure;
+        }
+      }
+      draftStore.forget(current.restaurant_session ?? null);
       openedVisit.current = null;
       pin.completed();
       if (!session) handoff.current = visit.name;
       draftStore.setDraft(roundDraftFor(visit, posProfile, newId()));
-      draftStore.markOrdersChanged();
+      orderSignals.markOrdersChanged();
       return visit.name;
     } catch (caught) {
       pin.failed(caught);
@@ -348,6 +430,11 @@ export function useSellController({
     setDraftGuests,
     removeLine,
     clearUnsent,
+    discardAndContinue: (next: () => void) => requestRemoval(undefined, next),
+    protectedOtherDraft,
+    removalDescription: removal?.description,
+    approveRemoval,
+    cancelRemoval,
     chooseServiceType,
     chooseTable,
     clearTable,

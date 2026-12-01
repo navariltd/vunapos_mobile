@@ -3,6 +3,8 @@ import { createContext, PropsWithChildren, useContext, useMemo } from "react";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import type { RestaurantConnection } from "@/features/restaurant/api/restaurantClient";
 import { useServerClockSync } from "@/features/restaurant/hooks/useServerClockSync";
+import { createDraftStore, type DraftStore } from "@/features/restaurant/state/draftStore";
+import { restaurantDraftJournal } from "@/features/restaurant/state/draftJournal";
 import {
   isKitchenOnlyUser,
   needsRestaurantShift,
@@ -16,6 +18,7 @@ import { useRootPosBootstrapSnapshot } from "@/sync/PosBootstrapSnapshot";
 
 /** The cashier/waiter's own POS shift, from bootstrap.pos_session. */
 export type RestaurantShift = {
+  cashier?: string;
   ready: boolean;
   has_opening_entry: boolean;
   opening_entry?: string | null;
@@ -34,6 +37,7 @@ export type RestaurantBootstrap = {
 };
 
 export type RestaurantContextValue = {
+  cartStore?: DraftStore;
   connection: RestaurantConnection;
   profile: RestaurantProfile;
   posProfile: string;
@@ -117,7 +121,12 @@ export function RestaurantProvider({ children }: PropsWithChildren) {
     if (!bootstrap || !companyUrl || !sessionId || !reload) return null;
     return buildRestaurantContext({ bootstrap, connection: { companyUrl, sessionId }, reload });
   }, [companyUrl, data, reload, sessionId]);
-  return <RestaurantContext.Provider value={value}>{children}</RestaurantContext.Provider>;
+  const scope = JSON.stringify([companyUrl, value?.shift?.cashier, value?.posProfile, value?.profile.company, value?.profile.warehouse]);
+  const identified = Boolean(companyUrl && value?.shift?.cashier && value?.posProfile);
+  const cartStore = useMemo(() => createDraftStore(undefined,
+    sessionId && identified ? restaurantDraftJournal(scope) : undefined), [scope, identified, sessionId]);
+  const context = useMemo(() => value && { ...value, cartStore }, [value, cartStore]);
+  return <RestaurantContext.Provider value={context}>{children}</RestaurantContext.Provider>;
 }
 
 /** Null until a Restaurant-mode bootstrap is available. */

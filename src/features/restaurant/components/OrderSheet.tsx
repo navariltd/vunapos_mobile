@@ -11,6 +11,7 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 type OrderSheetProps = {
+  approval?: import("react").ReactNode;
   visible: boolean;
   draft: OrderDraft;
   /** The server's bill for exactly this round, or null while it is being checked. */
@@ -33,6 +34,7 @@ type OrderSheetProps = {
 
 /** The round being taken: lines waiting to be sent, their notes, and the running bill. */
 export function OrderSheet({
+  approval,
   visible,
   draft,
   invoice,
@@ -59,6 +61,7 @@ export function OrderSheet({
   return (
     <Modal animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet" visible={visible}>
       <SafeAreaView edges={["top", "bottom"]} style={[styles.root, { backgroundColor: palette.background }]}>
+        {approval ?? <>
         <PosCartHeader subtitle={title} onBack={onClose} action={draft.unsent.length > 0 && !locked ? (
           <Button compact mode="text" onPress={onClear} textColor={palette.error}>Clear</Button>
         ) : null} />
@@ -152,6 +155,7 @@ export function OrderSheet({
             </Button>
           </PosCartFooter>
         ) : null}
+        </>}
       </SafeAreaView>
     </Modal>
   );

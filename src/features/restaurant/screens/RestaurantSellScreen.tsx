@@ -15,6 +15,7 @@ import { CustomerPickerSheet } from "@/features/restaurant/components/CustomerPi
 import { KitchenTicketSheet } from "@/features/restaurant/components/KitchenTicketSheet";
 import { KitchenRoutingSheet } from "@/features/restaurant/components/KitchenRoutingSheet";
 import { MenuItemCard } from "@/features/restaurant/components/MenuItemCard";
+import { ManagerPinSheet } from "@/features/restaurant/components/ManagerPinSheet";
 import { ModifierPickerSheet } from "@/features/restaurant/components/ModifierPickerSheet";
 import { OrderSheet } from "@/features/restaurant/components/OrderSheet";
 import { RestaurantPlaceholder } from "@/features/restaurant/components/RestaurantPlaceholder";
@@ -77,7 +78,8 @@ export function RestaurantSellScreen() {
   } | null>(null);
   const [customizing, setCustomizing] = useState<{ item: MenuItemDTO; groups: ModifierGroupDTO[] } | null>(null);
   const variantRequest = useRef(0);
-  const [tableAction, setTableAction] = useState<{ kind: "join" | "transfer"; selection: string[] } | null>(null);
+  const [tableAction, setTableAction] = useState<{ kind: "join" | "transfer"; selection: string[]; version?: string } | null>(null);
+  const pickerVersion = useRef<string | undefined>(undefined);
   const [roundsOpen, setRoundsOpen] = useState(false);
   const [waiterOpen, setWaiterOpen] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
@@ -135,14 +137,16 @@ export function RestaurantSellScreen() {
     if (draft?.unsent.length) {
       Alert.alert("Discard unsent items?", "The items you have not placed will be removed.", [
         { style: "cancel", text: "Keep" },
-        { onPress: leave, style: "destructive", text: "Discard" },
+        { onPress: () => sell.discardAndContinue(leave), style: "destructive", text: "Discard" },
       ]);
     } else leave();
   }
 
   function startNewSale() {
-    setPickingTable(false);
-    router.setParams({ session: "" });
+    sell.discardAndContinue(() => {
+      setPickingTable(false);
+      router.setParams({ session: "" });
+    });
   }
 
   function pickTable(table: RestaurantTableDTO, row: TableStatusDTO | undefined) {
@@ -184,16 +188,16 @@ export function RestaurantSellScreen() {
   const activeTables = session?.tables.filter((row) => !row.released_at).map((row) => row.table) ?? [];
 
   function startTableAction(kind: "join" | "transfer") {
-    setTableAction({ kind, selection: kind === "join" ? activeTables : [] });
+    setTableAction({ kind, selection: kind === "join" ? activeTables : [], version: session?.modified });
   }
 
   async function saveTables() {
     if (!tableAction?.selection.length) return;
-    const saved = await visit.setTables(tableAction.selection);
+    const saved = await visit.setTables(tableAction.selection, tableAction.version);
     if (saved) {
       toast.success(tableAction.kind === "transfer" ? "Visit moved." : "Tables updated.");
-      setTableAction(null);
     }
+    setTableAction(null);
   }
 
   function changeGuests(delta: number) {
@@ -239,6 +243,13 @@ export function RestaurantSellScreen() {
         title="No service types configured"
       />
     );
+  }
+  if (sell.protectedOtherDraft) {
+    const previous = sell.protectedOtherDraft.restaurant_session ?? "";
+    return <RestaurantPlaceholder icon="cart-outline" title="Your cart has unplaced items"
+      description="Place or clear those items before switching visits.">
+      <Button mode="contained" onPress={() => router.setParams({ session: previous, view: "" })}>Return to cart</Button>
+    </RestaurantPlaceholder>;
   }
   if (sessionName && !session) {
     return sessionResult.error ? (
@@ -356,7 +367,7 @@ export function RestaurantSellScreen() {
           <Pressable
             accessibilityRole="button"
             disabled={customerControls.disabled}
-            onPress={() => setCustomerOpen(true)}
+            onPress={() => { pickerVersion.current = session?.modified; setCustomerOpen(true); }}
             style={[styles.tableChip, styles.customerChip, { borderColor: palette.border }]}
           >
             <MaterialCommunityIcons color={palette.onSurface} name="account-outline" size={16} />
@@ -496,19 +507,21 @@ export function RestaurantSellScreen() {
       )}
 
       <OrderSheet
+        approval={sell.removalDescription && sheetOpen ? <ManagerPinSheet inline action="item_removal"
+          description={sell.removalDescription} onClose={sell.cancelRemoval} onApproved={sell.approveRemoval} /> : undefined}
         busy={sell.busy}
         checking={sell.checking}
         currency={currency}
         draft={draft}
         invoice={sell.pricedInvoice}
         localSubtotal={sell.localSubtotal}
-        onClear={() =>
+        onClear={() => restaurant.profile.require_manager_pin_item_removal ? sell.clearUnsent() :
           Alert.alert("Clear new items?", "Items that have not been placed are removed.", [
             { style: "cancel", text: "Keep" },
             { onPress: sell.clearUnsent, style: "destructive", text: "Clear" },
           ])
         }
-        onClose={() => setSheetOpen(false)}
+        onClose={sell.removalDescription ? sell.cancelRemoval : () => setSheetOpen(false)}
         onNote={sell.setNote}
         onOrderNote={sell.setOrderNote}
         onPlace={() => void place()}
@@ -519,6 +532,8 @@ export function RestaurantSellScreen() {
         title={[serviceType?.service_type_name, tableLabel ? `Table ${tableLabel}` : null].filter(Boolean).join(" · ")}
         visible={sheetOpen}
       />
+      {sell.removalDescription && !sheetOpen && <ManagerPinSheet action="item_removal"
+        description={sell.removalDescription} onClose={sell.cancelRemoval} onApproved={sell.approveRemoval} />}
       {billOpen && session ? (
         <BillSheet
           onClose={() => setBillOpen(false)}
@@ -580,7 +595,7 @@ export function RestaurantSellScreen() {
           busy={visit.busy}
           canCancel={!readOnly && !session.rounds.some((round) => round.status !== "Cancelled")}
           currency={currency}
-          onAssignWaiter={() => afterRoundsClose(() => setWaiterOpen(true))}
+          onAssignWaiter={() => { pickerVersion.current = session.modified; afterRoundsClose(() => setWaiterOpen(true)); }}
           onCancelVisit={cancelVisit}
           onClose={closeRounds}
           onOpenTicket={(name) => afterRoundsClose(() => setTicket(name))}
@@ -599,7 +614,7 @@ export function RestaurantSellScreen() {
               mode={user.name === session.waiter ? "contained-tonal" : "outlined"}
               onPress={() => {
                 setWaiterOpen(false);
-                if (user.name !== session.waiter) void visit.setWaiter(user.name);
+                if (user.name !== session.waiter) void visit.setWaiter(user.name, pickerVersion.current);
               }}
             >
               {user.full_name || user.name}
@@ -612,7 +627,7 @@ export function RestaurantSellScreen() {
           onClose={() => setCustomerOpen(false)}
           onPick={(customer) => {
             setCustomerOpen(false);
-            if (session) void visit.setCustomer(customer.customer);
+            if (session) void visit.setCustomer(customer.customer, pickerVersion.current);
             else sell.setDraftCustomer(customer);
           }}
         />

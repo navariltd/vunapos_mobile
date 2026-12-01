@@ -2,27 +2,40 @@ import { act, renderHook, waitFor } from "@testing-library/react-native";
 
 import { RestaurantApiError } from "@/features/restaurant/api/restaurantClient";
 import { activeDraftFor, defaultCustomer, roundDraftFor, useSellController } from "@/features/restaurant/hooks/useSellController";
-import { draftStore } from "@/features/restaurant/state/draftStore";
+import { createDraftStore, draftStore, type DraftStore } from "@/features/restaurant/state/draftStore";
+import { restaurantDraftJournal } from "@/features/restaurant/state/draftJournal";
+
+const mockDisk = new Map<string, string>();
+jest.mock("expo-sqlite/kv-store", () => ({
+  getItemSync: (key: string) => mockDisk.get(key) ?? null,
+  setItemSync: (key: string, value: string) => mockDisk.set(key, value),
+  removeItemSync: (key: string) => mockDisk.delete(key),
+}));
 
 jest.mock("expo-router", () => ({ useIsFocused: () => true }));
 
 const mockApi = {
+  approveCartRemoval: jest.fn(),
   getMenu: jest.fn(),
   validateCart: jest.fn(),
   openSession: jest.fn(),
   createSessionRound: jest.fn(),
+  recoverSessionRound: jest.fn(),
 };
 jest.mock("@/features/restaurant/api/restaurantApi", () => ({
+  approveCartRemoval: (...args: unknown[]) => mockApi.approveCartRemoval(...args),
   getMenu: (...args: unknown[]) => mockApi.getMenu(...args),
   validateCart: (...args: unknown[]) => mockApi.validateCart(...args),
   openSession: (...args: unknown[]) => mockApi.openSession(...args),
   createSessionRound: (...args: unknown[]) => mockApi.createSessionRound(...args),
+  recoverSessionRound: (...args: unknown[]) => mockApi.recoverSessionRound(...args),
 }));
 
 const mockRestaurant = {
+  cartStore: undefined as DraftStore | undefined,
   connection: { companyUrl: "https://vuna.example.com", sessionId: "sid" },
   posProfile: "Nairobi",
-  profile: { name: "Nairobi", default_customer: { customer: "Walk-in", customer_name: "Walk-in" } },
+  profile: { name: "Nairobi", require_manager_pin_item_removal: false, default_customer: { customer: "Walk-in", customer_name: "Walk-in" } },
   settings: {
     service_types: [
       { name: "Dine In", service_type_name: "Dine In", requires_table: true, display_order: 1, is_default: true },
@@ -45,7 +58,11 @@ async function setup() {
 
 describe("restaurant sell controller", () => {
   beforeEach(() => {
+    mockDisk.clear();
+    mockRestaurant.cartStore = undefined;
+    mockRestaurant.profile.require_manager_pin_item_removal = false;
     jest.clearAllMocks();
+    mockApi.recoverSessionRound.mockResolvedValue({ session: null, order: null });
     draftStore.reset();
     mockApi.getMenu.mockResolvedValue({ items: [biryani], categories: [] });
     mockApi.validateCart.mockResolvedValue({ valid: true, qsr_items: [], invoice });
@@ -111,6 +128,71 @@ describe("restaurant sell controller", () => {
     const roundKeys = mockApi.createSessionRound.mock.calls.map((call) => call[1].idempotency_key);
     expect(new Set(roundKeys).size).toBe(1);
     expect(draftStore.getState().draft).toMatchObject({ restaurant_session: "VRS-1", unsent: [] });
+  });
+
+  it("restores an interrupted placement after restart and accepts its receipt without sending another ticket", async () => {
+    const journal = restaurantDraftJournal("cafe/waiter/till");
+    mockRestaurant.cartStore = createDraftStore(undefined, journal);
+    const first = await setup();
+    await act(async () => { await first.result.current.chooseTable({ name: "T4", table_label: "4" }); });
+    await act(async () => { await first.result.current.addItem(biryani as never); });
+    const visit = { name: "VRS-2", pos_profile: "Nairobi", tables: [], service_type: "Dine In", rounds: [] };
+    mockApi.openSession.mockResolvedValue(visit);
+    mockApi.createSessionRound.mockRejectedValueOnce(new RestaurantApiError("Lost reply", { isConnection: true }));
+    await act(async () => { await first.result.current.placeOrder(); });
+    await first.unmount();
+    expect(restaurantDraftJournal("cafe/other/till").read(null)).toBeNull();
+    expect(journal.read("VRS-other")).toBeNull();
+    mockRestaurant.cartStore = createDraftStore(undefined, journal);
+    const second = await setup();
+    expect(second.result.current.draft?.unsent[0].item_code).toBe("BIRYANI");
+    mockApi.recoverSessionRound.mockResolvedValueOnce({ session: visit, order: { name: "SO-2" } });
+    await act(async () => { expect(await second.result.current.placeOrder()).toBe("VRS-2"); });
+    expect(mockApi.recoverSessionRound.mock.calls[0][1]).toMatchObject(mockApi.createSessionRound.mock.calls[0][1]);
+    expect(mockApi.openSession).toHaveBeenCalledTimes(1);
+    expect(mockApi.createSessionRound).toHaveBeenCalledTimes(1);
+    expect(journal.read(null)).toBeNull();
+  });
+
+  it("guards zero quantity and ignores late approvals for a changed or cancelled cart", async () => {
+    mockRestaurant.profile.require_manager_pin_item_removal = true;
+    const { result } = await setup();
+    await waitFor(() => expect(result.current.draft).not.toBeNull());
+    await act(async () => { await result.current.chooseTable({ name: "T4", table_label: "4" }); });
+    await act(async () => { await result.current.addItem(biryani as never); });
+    const before = result.current.draft!;
+    await act(async () => { await result.current.setQty(before.unsent[0].line_id, 0); });
+    expect(result.current.removalDescription).toContain("Chicken Biryani");
+    const staleApproval = result.current.approveRemoval;
+    await act(async () => { result.current.cancelRemoval(); });
+    await act(async () => { await staleApproval("cancelled"); });
+    expect(mockApi.approveCartRemoval).not.toHaveBeenCalled();
+    expect(result.current.draft).toBe(before);
+    const leave = jest.fn();
+    await act(async () => { result.current.discardAndContinue(leave); });
+    mockApi.approveCartRemoval.mockRejectedValueOnce(new Error("Expired token"));
+    await act(async () => { await result.current.approveRemoval("expired"); });
+    expect(leave).not.toHaveBeenCalled();
+    expect(result.current.draft).toBe(before);
+    await act(async () => { result.current.discardAndContinue(leave); });
+    mockApi.approveCartRemoval.mockImplementationOnce(async () => {
+      draftStore.updateDraft(current => ({ ...current }));
+      return { approved: true };
+    });
+    await act(async () => { await result.current.approveRemoval("changed"); });
+    expect(result.current.draft?.unsent).toEqual(before.unsent);
+    expect(leave).not.toHaveBeenCalled();
+  });
+
+  it("removes immediately without an approval call when the profile setting is off", async () => {
+    const { result } = await setup();
+    await waitFor(() => expect(result.current.draft).not.toBeNull());
+    await act(async () => { await result.current.chooseTable({ name: "T4", table_label: "4" }); });
+    await act(async () => { await result.current.addItem(biryani as never); });
+    await act(async () => { result.current.removeLine(result.current.draft!.unsent[0].line_id); });
+    expect(result.current.draft?.unsent).toHaveLength(0);
+    expect(result.current.removalDescription).toBeUndefined();
+    expect(mockApi.approveCartRemoval).not.toHaveBeenCalled();
   });
 
   it("asks for kitchen stations when routing is missing", async () => {

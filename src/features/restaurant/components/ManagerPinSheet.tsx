@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Button, HelperText, TextInput } from "react-native-paper";
+import { Button, HelperText, Text, TextInput } from "react-native-paper";
+import { PosCartBody } from "@/features/pos/components/PosCartLayout";
 
 import { verifyManagerPin, type ManagerPinAction } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
@@ -13,11 +14,13 @@ export function ManagerPinSheet({
   description = "A manager enters their PIN to approve this.",
   onApproved,
   onClose,
+  inline = false,
 }: {
   action: ManagerPinAction;
   title?: string;
   description?: string;
-  onApproved: (token: string) => void;
+  onApproved: (token: string) => void | Promise<void>;
+  inline?: boolean;
   onClose: () => void;
 }) {
   const { connection, posProfile } = useRestaurant();
@@ -31,7 +34,8 @@ export function ManagerPinSheet({
     setError(null);
     try {
       const result = await verifyManagerPin(connection, { pos_profile: posProfile, pin: pin.trim(), action });
-      onApproved(result.token);
+      setPin("");
+      await onApproved(result.token);
     } catch (caught) {
       setError(restaurantErrorMessage(caught, "The PIN could not be verified."));
       setPin("");
@@ -40,22 +44,17 @@ export function ManagerPinSheet({
     }
   }
 
-  return (
-    <Sheet
-      description={description}
-      footer={
+  const actions = (
         <>
           <Button onPress={onClose}>Cancel</Button>
           <Button disabled={!pin.trim()} loading={verifying} mode="contained" onPress={() => void verify()}>
             Approve
           </Button>
         </>
-      }
-      onClose={onClose}
-      title={title}
-      visible
-    >
+  );
+  const fields = <>
       <TextInput
+        accessibilityLabel="Manager PIN"
         autoFocus
         keyboardType="number-pad"
         label="Manager PIN"
@@ -66,6 +65,10 @@ export function ManagerPinSheet({
         value={pin}
       />
       {error ? <HelperText type="error">{error}</HelperText> : null}
-    </Sheet>
-  );
+  </>;
+  return inline ? <PosCartBody>
+    <Text variant="titleMedium">{title}</Text>
+    <Text>{description}</Text>
+    {fields}{actions}
+  </PosCartBody> : <Sheet description={description} footer={actions} onClose={onClose} title={title} visible>{fields}</Sheet>;
 }

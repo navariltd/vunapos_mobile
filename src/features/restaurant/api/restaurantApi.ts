@@ -141,6 +141,9 @@ export const createSessionRound = (
   },
 ) => restaurantWrite<RestaurantOrderDTO>(c, "create_session_round", params);
 
+export const recoverSessionRound = (c: C, params: Omit<Parameters<typeof createSessionRound>[1], "session" | "salesperson_token"> & { session?: string }) =>
+  restaurantWrite<{ session: RestaurantSessionDTO | null; order: RestaurantOrderDTO | null }>(c, "recover_session_round", params);
+
 // ---- open orders ----
 
 export const listOrders = (c: C, params: { pos_profile: string; status?: string; table?: string; service_type?: string }) =>
@@ -205,6 +208,9 @@ export const cancelKitchenOrder = (
 // ---- supervisor approval ----
 
 export type ManagerPinAction = "item_removal" | "order_cancel";
+
+export const approveCartRemoval = (c: C, pos_profile: string, manager_pin_token: string) =>
+  restaurantWrite<{ approved: boolean }>(c, "approve_cart_removal", { pos_profile, manager_pin_token });
 
 export const verifyManagerPin = (c: C, params: { pos_profile: string; pin: string; action: ManagerPinAction }) =>
   restaurantWrite<{ token: string; manager?: string; display_name?: string; expires_in?: number }>(

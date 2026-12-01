@@ -26,6 +26,9 @@ export type OrderHeader = {
 };
 
 export type OrderDraft = {
+	/** Written before the first network request; never contains a PIN or token. */
+	placement?: { salesperson?: string };
+	opened_visit?: string;
 	kitchen_routing?: Record<string, string>;
 	restaurant_session?: string;
 	order: RestaurantOrderDTO | null;

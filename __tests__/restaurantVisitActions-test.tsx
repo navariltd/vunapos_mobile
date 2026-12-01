@@ -14,7 +14,7 @@ jest.mock("@/features/restaurant/context/RestaurantContext", () => ({
   useRestaurant: () => ({ connection: { companyUrl: "https://vuna.example.com", sessionId: "sid" } }),
 }));
 
-const session = { name: "VRS-1", guest_count: 2 } as never;
+const session = { name: "VRS-1", guest_count: 2, modified: "v2" } as never;
 
 describe("visit actions", () => {
   beforeEach(() => jest.clearAllMocks());
@@ -27,7 +27,7 @@ describe("visit actions", () => {
     await act(async () => {
       await result.current.setTables(["T6", "T7"]);
     });
-    expect(mockUpdateSession.mock.calls[0][1]).toEqual({ session: "VRS-1", tables: ["T6", "T7"] });
+    expect(mockUpdateSession.mock.calls[0][1]).toEqual({ session: "VRS-1", tables: ["T6", "T7"], expected_modified: "v2" });
     expect(refresh).toHaveBeenCalled();
     expect(draftStore.getState().ordersVersion).toBe(before + 1);
   });
@@ -38,7 +38,17 @@ describe("visit actions", () => {
     await act(async () => {
       await result.current.setGuests(-2.5);
     });
-    expect(mockUpdateSession.mock.calls[0][1]).toEqual({ session: "VRS-1", guest_count: 0 });
+    expect(mockUpdateSession.mock.calls[0][1]).toEqual({ session: "VRS-1", guest_count: 0, expected_modified: "v2" });
+  });
+
+  it("refreshes a stale table selection without replaying it against the new visit", async () => {
+    mockUpdateSession.mockRejectedValueOnce(new RestaurantApiError("Review the visit", { code: "SESSION_CHANGED" }));
+    const refresh = jest.fn().mockResolvedValue(undefined);
+    const { result } = await renderHook(() => useVisitActions(session, refresh));
+    await act(async () => { await result.current.setTables(["T2"], "v1"); });
+    expect(mockUpdateSession.mock.calls[0][1].expected_modified).toBe("v1");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(mockUpdateSession).toHaveBeenCalledTimes(1);
   });
 
   it("reports the server's message when a table is taken", async () => {

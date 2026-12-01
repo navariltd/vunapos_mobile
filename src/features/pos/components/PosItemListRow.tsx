@@ -12,6 +12,8 @@ import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosItemListRowProps = {
   currency: string;
+  /** Menu availability is validated by the kitchen, not retail stock. */
+  menuPresentation?: { disabled: boolean; hint: string; detail: import("react").ReactNode };
   currencyPrecision?: number;
   ignoreStock?: boolean;
   isAdding?: boolean;
@@ -33,6 +35,7 @@ function taxLabel(item: PosCatalogueItem) {
 export const PosItemListRow = memo(function PosItemListRow({
   currency,
   currencyPrecision = 2,
+  menuPresentation,
   ignoreStock = false,
   isAdding = false,
   isOffline = false,
@@ -46,11 +49,11 @@ export const PosItemListRow = memo(function PosItemListRow({
     !item.is_product_bundle &&
     !item.allow_negative_stock &&
     Number(item.actual_qty || 0) <= 0;
-  const stockBlocked = outOfStock && !ignoreStock;
+  const stockBlocked = menuPresentation ? menuPresentation.disabled : outOfStock && !ignoreStock;
 
   return (
     <Pressable
-      accessibilityHint={
+      accessibilityHint={menuPresentation?.hint ?? (
         stockBlocked
           ? "This item is out of stock"
           : outOfStock
@@ -58,7 +61,7 @@ export const PosItemListRow = memo(function PosItemListRow({
           : isAdding
             ? "This item is being added to the cart"
             : "Adds this item to the cart"
-      }
+      )}
       accessibilityLabel={
         isAdding ? `Adding ${item.item_name}` : `Add ${item.item_name}`
       }
@@ -112,7 +115,7 @@ export const PosItemListRow = memo(function PosItemListRow({
             currencyPrecision,
           )}
         </Text>
-        <View style={styles.quantityRow}>
+        {menuPresentation ? menuPresentation.detail : (<View style={styles.quantityRow}>
           <Text
             style={[
               styles.quantity,
@@ -128,7 +131,7 @@ export const PosItemListRow = memo(function PosItemListRow({
           {item.actual_qty !== undefined && item.actual_qty !== null ? (
             <PosStockBalanceInfo item={item} />
           ) : null}
-        </View>
+        </View>)}
       </View>
       <View
         style={[

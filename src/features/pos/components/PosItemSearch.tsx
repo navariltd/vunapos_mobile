@@ -6,8 +6,9 @@ import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosItemSearchProps = {
   onChangeText: (value: string) => void;
-  onScanBarcode: () => void;
-  onSubmit: () => void;
+  onScanBarcode?: () => void;
+  onSubmit?: () => void;
+  placeholder?: string;
   scanDisabled?: boolean;
   value: string;
 };
@@ -17,6 +18,7 @@ export function PosItemSearch({
   onScanBarcode,
   onSubmit,
   scanDisabled = false,
+  placeholder = "Search by item name, code, or barcode",
   value,
 }: PosItemSearchProps) {
   const { palette } = useAppearance();
@@ -48,14 +50,14 @@ export function PosItemSearch({
           autoCorrect={false}
           onChangeText={onChangeText}
           onSubmitEditing={onSubmit}
-          placeholder="Search by item name, code, or barcode"
+          placeholder={placeholder}
           placeholderTextColor={palette.onSurfaceMuted}
           returnKeyType="search"
           style={[styles.input, { color: palette.onSurface }]}
           value={value}
         />
       </View>
-      <Pressable
+      {onScanBarcode && <Pressable
         accessibilityHint={
           scanDisabled ? "Reconnect to scan a barcode" : undefined
         }
@@ -73,7 +75,7 @@ export function PosItemSearch({
           name="camera-outline"
           size={20}
         />
-      </Pressable>
+      </Pressable>}
     </View>
   );
 }

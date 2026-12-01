@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  FlatList,
   ListRenderItem,
   Pressable,
   RefreshControl,
@@ -10,7 +9,7 @@ import {
 } from "react-native";
 import { Text } from "react-native-paper";
 
-import { PosCartButton } from "@/features/pos/components/PosCartButton";
+import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspace";
 import { PosCustomerComboBox } from "@/features/pos/components/PosCustomerComboBox";
 import type { PosCustomerComboBoxHandle } from "@/features/pos/components/PosCustomerComboBox";
 import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScannerModal";
@@ -387,13 +386,11 @@ export function PosHomeScreen({
 
   return (
     <View onTouchStart={() => customerComboRef.current?.dismiss()} style={styles.content}>
-      <FlatList
-        columnWrapperStyle={hideImages ? undefined : styles.row}
-        contentContainerStyle={styles.listContent}
+      <PosSellingWorkspace
+        columns={hideImages ? 1 : 2}
+        cartItemCount={cartItemCount}
+        onOpenCart={onOpenCart}
         data={visibleItems}
-        initialNumToRender={hideImages ? 12 : 8}
-        keyExtractor={(item) => item.item_code}
-        key={`catalogue-${hideImages ? "list" : "grid"}`}
         ListHeaderComponentStyle={showCustomerSelector ? styles.listHeaderLayer : undefined}
         ListEmptyComponent={
           <View>
@@ -457,10 +454,6 @@ export function PosHomeScreen({
             ) : null}
           </View>
         }
-        numColumns={hideImages ? 1 : 2}
-        keyboardShouldPersistTaps="handled"
-        maxToRenderPerBatch={8}
-        removeClippedSubviews
         renderItem={renderItem}
         refreshControl={
           <RefreshControl
@@ -470,12 +463,7 @@ export function PosHomeScreen({
             tintColor={palette.primary}
           />
         }
-        showsVerticalScrollIndicator={false}
-        testID="pos-home-catalogue-list"
-        updateCellsBatchingPeriod={50}
-        windowSize={7}
       />
-      <PosCartButton itemCount={cartItemCount} onPress={onOpenCart} />
       <PosBarcodeScannerModal
         isResolving={barcodeScan.isResolving}
         onClose={() => setBarcodeScannerVisible(false)}
@@ -552,14 +540,6 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.body,
     textAlign: "center",
-  },
-  listContent: {
-    paddingBottom: 88,
-  },
-  row: {
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
   },
   retryButton: {
     borderRadius: radii.md,

@@ -3,6 +3,7 @@ import { Modal, ScrollView, StyleSheet, View } from "react-native";
 import { Button, IconButton, Text, TextInput } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { PosCartBody, PosCartFooter, PosCartHeader } from "@/features/pos/components/PosCartLayout";
 import { formatMoney } from "@/features/restaurant/format";
 import { MAX_NOTE_LENGTH, type OrderDraft } from "@/features/restaurant/logic/orderDraft";
 import type { InvoiceDTO } from "@/features/restaurant/types";
@@ -58,19 +59,10 @@ export function OrderSheet({
   return (
     <Modal animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet" visible={visible}>
       <SafeAreaView edges={["top", "bottom"]} style={[styles.root, { backgroundColor: palette.background }]}>
-        <View style={[styles.header, { borderBottomColor: palette.border }]}>
-          <View style={styles.headerText}>
-            <Text style={[styles.title, { color: palette.onSurface }]}>New items</Text>
-            <Text style={[styles.subtitle, { color: palette.onSurfaceMuted }]}>{title}</Text>
-          </View>
-          {draft.unsent.length && !locked ? (
-            <Button compact mode="text" onPress={onClear} textColor={palette.error}>
-              Clear
-            </Button>
-          ) : null}
-          <IconButton accessibilityLabel="Close" icon="close" onPress={onClose} />
-        </View>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <PosCartHeader subtitle={title} onBack={onClose} action={draft.unsent.length > 0 && !locked ? (
+          <Button compact mode="text" onPress={onClear} textColor={palette.error}>Clear</Button>
+        ) : null} />
+        <PosCartBody>
           {draft.unsent.length ? (
             draft.unsent.map((line) => (
               <View key={line.line_id} style={[styles.line, { backgroundColor: palette.surface, borderColor: palette.border }]}>
@@ -132,9 +124,10 @@ export function OrderSheet({
               value={draft.headerEdits.order_note ?? draft.header.order_note}
             />
           ) : null}
-        </ScrollView>
+        </PosCartBody>
         {draft.unsent.length ? (
-          <View style={[styles.footer, { backgroundColor: palette.surface, borderTopColor: palette.border }]}>
+          <PosCartFooter>
+            <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 4, paddingTop: spacing.sm }}>
             {invoice ? (
               <>
                 <Row label="Subtotal" value={money(invoice.totals.net_total)} />
@@ -146,6 +139,7 @@ export function OrderSheet({
             ) : (
               <Row label={checking ? "Checking prices…" : "Estimated subtotal"} value={money(localSubtotal)} />
             )}
+            </ScrollView>
             <Button
               disabled={locked || checking}
               icon="send"
@@ -156,7 +150,7 @@ export function OrderSheet({
             >
               Place order
             </Button>
-          </View>
+          </PosCartFooter>
         ) : null}
       </SafeAreaView>
     </Modal>
@@ -175,11 +169,7 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
 }
 
 const styles = StyleSheet.create({
-  content: { gap: spacing.sm, padding: spacing.md },
   empty: { alignItems: "center", gap: spacing.xs, paddingVertical: spacing.xxxl },
-  footer: { borderTopWidth: 1, gap: 4, padding: spacing.md },
-  header: { alignItems: "center", borderBottomWidth: 1, flexDirection: "row", paddingLeft: spacing.md },
-  headerText: { flex: 1 },
   itemName: { fontFamily: typography.fontFamily.semibold, fontSize: typography.size.body },
   line: { borderRadius: radii.lg, borderWidth: 1, gap: spacing.xs, padding: spacing.sm },
   lineName: { flex: 1, gap: 2 },
@@ -191,6 +181,4 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", justifyContent: "space-between" },
   rowText: { fontSize: typography.size.body },
   stepper: { alignItems: "center", flexDirection: "row" },
-  subtitle: { fontFamily: typography.fontFamily.regular, fontSize: typography.size.small },
-  title: { fontFamily: typography.fontFamily.semibold, fontSize: 18 },
 });

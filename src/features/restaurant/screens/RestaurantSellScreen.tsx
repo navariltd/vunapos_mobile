@@ -1,9 +1,10 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlashList } from "@shopify/flash-list";
+import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspace";
+import { PosItemSearch } from "@/features/pos/components/PosItemSearch";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { Button, IconButton, ProgressBar, Searchbar, Text } from "react-native-paper";
+import { Button, IconButton, ProgressBar, Text } from "react-native-paper";
 
 import { useToast } from "@/components/feedback/ToastProvider";
 import { getSession, getTemplateVariants } from "@/features/restaurant/api/restaurantApi";
@@ -274,9 +275,6 @@ export function RestaurantSellScreen() {
     );
   });
   const count = unsentCount(draft);
-  const total = sell.pricedInvoice
-    ? sell.pricedInvoice.totals.rounded_total || sell.pricedInvoice.totals.grand_total
-    : sell.localSubtotal;
 
   function modifierGroupsFor(item: MenuItemDTO) {
     const groups = menu.menu?.modifier_groups;
@@ -454,79 +452,48 @@ export function RestaurantSellScreen() {
           ) : null}
         </>
       ) : (
-        <>
-          {menu.menu?.categories.length ? (
-            <ChipRow
-              accessibilityLabel="Menu categories"
-              activeKey={category}
-              chips={[{ key: "", label: "All" }, ...menu.menu.categories.map((row) => ({ key: row.item_group, label: row.label }))]}
-              onChange={setCategory}
-            />
-          ) : null}
-          {/* Switching service type, table or customer keeps the current menu (dimmed) until the new one arrives. */}
-          <ProgressBar indeterminate style={styles.progress} visible={menu.isStale} />
-          <Searchbar
-            onChangeText={setQuery}
-            placeholder="Search the menu"
-            style={[styles.search, { backgroundColor: palette.surface }]}
-            value={query}
-          />
-          {!menu.menu && menu.isLoading ? (
-            <RestaurantPlaceholder icon="book-open-variant" title="Loading menu" />
-          ) : !menu.menu ? (
-            <RestaurantPlaceholder description={menu.error ?? undefined} icon="alert-circle-outline" title="Menu unavailable">
-              <Button mode="contained" onPress={menu.reload}>
-                Try again
-              </Button>
-            </RestaurantPlaceholder>
-          ) : (
-            <View pointerEvents={menu.isStale ? "none" : "auto"} style={[styles.root, menu.isStale && styles.stale]}>
-            <FlashList
-              contentContainerStyle={styles.grid}
-              data={items}
-              // Cells are recycled: re-render them when quantities or busy state change.
-              extraData={[sell.quantities, sell.pendingItem, sell.busy, readOnly]}
-              keyboardShouldPersistTaps="handled"
-              keyExtractor={(item) => item.item_code}
-              ListEmptyComponent={
-                <RestaurantPlaceholder icon="magnify" title={query ? "No matching items" : "Nothing on this menu"} />
-              }
-              numColumns={2}
-              renderItem={({ item }) => (
-                <View style={styles.cell}>
-                <MenuItemCard
-                  busy={sell.pendingItem === item.item_code}
-                  currency={currency}
-                  customizable={modifierGroupsFor(item).length > 0}
-                  disabled={readOnly || sell.busy}
-                  imageUrl={restaurant.profile.hide_images ? null : itemImageUrl(item.image, restaurant.connection.companyUrl)}
-                  item={item}
-                  onPress={() => tapItem(item)}
-                  precision={precision}
-                  quantity={sell.quantities.get(item.item_code) ?? 0}
-                />
-                </View>
-              )}
-            />
+        <PosSellingWorkspace
+          columns={restaurant.profile.hide_images ? 1 : 2}
+          data={items}
+          cartItemCount={count}
+          onOpenCart={() => setSheetOpen(true)}
+          ListHeaderComponent={<>
+            {menu.menu?.categories.length ? (
+              <ChipRow
+                accessibilityLabel="Menu categories"
+                activeKey={category}
+                chips={[{ key: "", label: "All" }, ...menu.menu.categories.map((row) => ({ key: row.item_group, label: row.label }))]}
+                onChange={setCategory}
+              />
+            ) : null}
+            <ProgressBar indeterminate style={styles.progress} visible={menu.isStale} />
+            <PosItemSearch onChangeText={setQuery} placeholder="Search the menu" value={query} />
+          </>}
+          ListEmptyComponent={
+            !menu.menu && menu.isLoading ? <RestaurantPlaceholder icon="book-open-variant" title="Loading menu" />
+            : !menu.menu ? <RestaurantPlaceholder description={menu.error ?? undefined} icon="alert-circle-outline" title="Menu unavailable">
+                <Button mode="contained" onPress={menu.reload}>Try again</Button>
+              </RestaurantPlaceholder>
+            : <RestaurantPlaceholder icon="magnify" title={query ? "No matching items" : "Nothing on this menu"} />
+          }
+          renderItem={({ item }) => (
+            <View style={[styles.menuCell, restaurant.profile.hide_images && styles.menuListCell]}>
+              <MenuItemCard
+                list={Boolean(restaurant.profile.hide_images)}
+                busy={sell.pendingItem === item.item_code}
+                currency={currency}
+                customizable={modifierGroupsFor(item).length > 0}
+                disabled={readOnly || sell.busy || menu.isStale}
+                imageUrl={restaurant.profile.hide_images ? null : itemImageUrl(item.image, restaurant.connection.companyUrl)}
+                item={item}
+                onPress={() => tapItem(item)}
+                precision={precision}
+                quantity={sell.quantities.get(item.item_code) ?? 0}
+              />
             </View>
           )}
-        </>
+        />
       )}
-
-      {count && !showTablePicker ? (
-        <Pressable
-          accessibilityLabel={`Review ${count} new items`}
-          accessibilityRole="button"
-          onPress={() => setSheetOpen(true)}
-          style={[styles.cartBar, { backgroundColor: palette.primary }]}
-        >
-          <View style={[styles.cartCount, { backgroundColor: palette.onPrimary }]}>
-            <Text style={[styles.cartCountText, { color: palette.primary }]}>{count}</Text>
-          </View>
-          <Text style={[styles.cartText, { color: palette.onPrimary }]}>{sell.checking ? "Checking…" : "Review order"}</Text>
-          <Text style={[styles.cartText, { color: palette.onPrimary }]}>{formatMoney(total, currency, precision)}</Text>
-        </Pressable>
-      ) : null}
 
       <OrderSheet
         busy={sell.busy}
@@ -696,25 +663,8 @@ export function RestaurantSellScreen() {
 }
 
 const styles = StyleSheet.create({
-  cartBar: {
-    alignItems: "center",
-    borderRadius: radii.lg,
-    bottom: spacing.sm,
-    elevation: 4,
-    flexDirection: "row",
-    gap: spacing.sm,
-    left: spacing.md,
-    minHeight: 52,
-    paddingHorizontal: spacing.md,
-    position: "absolute",
-    right: spacing.md,
-  },
-  cartCount: { alignItems: "center", borderRadius: radii.pill, height: 26, justifyContent: "center", minWidth: 26, paddingHorizontal: 6 },
-  cartCountText: { fontFamily: typography.fontFamily.semibold, fontSize: typography.size.small },
-  cartText: { flex: 1, fontFamily: typography.fontFamily.semibold, fontSize: typography.size.body },
-  // FlashList has no column gap: each cell pads half the gap on every side. No flex:
-  // FlashList sizes the column, and flex would stretch cells vertically and break measuring.
-  cell: { padding: spacing.sm / 2 },
+  menuCell: { flexBasis: "48%", flexGrow: 0 },
+  menuListCell: { marginHorizontal: spacing.md, marginTop: spacing.sm, flexBasis: "auto" },
   confirmBar: {
     alignItems: "center",
     borderTopWidth: 1,
@@ -733,12 +683,9 @@ const styles = StyleSheet.create({
   contextMuted: { flex: 1, fontFamily: typography.fontFamily.regular, fontSize: typography.size.small },
   contextRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingHorizontal: spacing.md },
   contextText: { fontFamily: typography.fontFamily.medium, fontSize: typography.size.small },
-  grid: { padding: spacing.md - spacing.sm / 2, paddingBottom: 96 },
   readOnly: { paddingHorizontal: spacing.md, paddingTop: spacing.xs },
   progress: { height: 2 },
   root: { flex: 1 },
-  stale: { opacity: 0.5 },
-  search: { elevation: 0, marginHorizontal: spacing.md, marginBottom: spacing.xs },
   tableChip: {
     alignItems: "center",
     borderRadius: radii.pill,

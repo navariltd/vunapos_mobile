@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Provider as PaperProvider } from "react-native-paper";
 
 import { RestaurantSellScreen } from "@/features/restaurant/screens/RestaurantSellScreen";
@@ -24,6 +24,8 @@ const mockApi = {
   getFloorPlan: jest.fn(),
   getTableStatus: jest.fn(),
   validateCart: jest.fn(),
+  openSession: jest.fn(),
+  createSessionRound: jest.fn(),
   getSession: jest.fn(),
 };
 jest.mock("@/features/restaurant/api/restaurantApi", () => ({
@@ -32,8 +34,8 @@ jest.mock("@/features/restaurant/api/restaurantApi", () => ({
   getTableStatus: (...args: unknown[]) => mockApi.getTableStatus(...args),
   validateCart: (...args: unknown[]) => mockApi.validateCart(...args),
   getSession: (...args: unknown[]) => mockApi.getSession(...args),
-  openSession: jest.fn(),
-  createSessionRound: jest.fn(),
+  openSession: (...args: unknown[]) => mockApi.openSession(...args),
+  createSessionRound: (...args: unknown[]) => mockApi.createSessionRound(...args),
   getTemplateVariants: jest.fn(),
   updateSession: jest.fn(),
   cancelEmptySession: jest.fn(),
@@ -94,6 +96,24 @@ describe("restaurant Sell screen", () => {
     await waitFor(() => expect(screen.getByText("Beef Burger")).toBeTruthy());
     expect(mockApi.getMenu).toHaveBeenCalledTimes(1);
     await flushListLayout();
+  });
+
+  it("places a takeaway round through the shared catalogue and cart", async () => {
+    mockApi.validateCart.mockResolvedValue({ valid: true, qsr_items: [], invoice: {
+      items: [], taxes: [], totals: { net_total: 1010, grand_total: 1010 },
+    } });
+    mockApi.openSession.mockResolvedValue({ name: "VISIT-1", service_type: "Takeaway", tables: [], rounds: [] });
+    mockApi.createSessionRound.mockResolvedValue({ name: "SO-1" });
+    await render(<PaperProvider><RestaurantSellScreen /></PaperProvider>);
+    await fireEvent.press(await screen.findByLabelText("Add Beef Burger"));
+    await fireEvent.press(await screen.findByLabelText("Cart, 1 items"));
+    expect(screen.getByText("Cart")).toBeTruthy();
+    expect(screen.queryByText("Proceed to checkout")).toBeNull();
+    await fireEvent.press(screen.getByText("Place order"));
+    await waitFor(() => expect(mockApi.createSessionRound).toHaveBeenCalledTimes(1));
+    expect(mockApi.createSessionRound.mock.calls[0][1]).toMatchObject({
+      session: "VISIT-1", items: [expect.objectContaining({ item_code: "BURGER", qty: 1 })],
+    });
   });
 
   it("asks for a table first on a dine-in default without looping", async () => {

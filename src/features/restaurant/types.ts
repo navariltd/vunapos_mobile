@@ -16,6 +16,7 @@ export type ServiceType = {
 };
 
 export type RestaurantSettings = {
+  sound_settings?: Partial<Record<"newKot" | "ready", { enabled?: boolean; tone?: string; volume?: number }>>;
   restaurant?: string | null;
   restaurant_name?: string | null;
   branch?: string | null;

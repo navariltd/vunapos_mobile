@@ -5,6 +5,7 @@ import { AppLaunchScreen } from "@/components/splash/AppLaunchScreen";
 import { LaunchReadyRoute } from "@/components/splash/LaunchReadiness";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { RestaurantChrome } from "@/features/restaurant/components/RestaurantChrome";
+import { WaiterAlerts } from "@/features/restaurant/components/RestaurantAlerts";
 import { RestaurantTabBar } from "@/features/restaurant/components/RestaurantTabBar";
 import { RestaurantThemeProvider } from "@/features/restaurant/components/RestaurantThemeProvider";
 import {
@@ -57,6 +58,7 @@ function RestaurantShell() {
   const workspace = (
     <LaunchReadyRoute>
       <RestaurantChrome>
+        {!restaurant.kitchenOnly && <WaiterAlerts />}
         <Tabs
           initialRouteName={restaurant.kitchenOnly ? "kitchen" : "sell"}
           screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: palette.background } }}

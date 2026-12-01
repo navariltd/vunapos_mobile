@@ -53,7 +53,9 @@ export type RealtimeDiagnostics = {
   status: ConnectionStatus;
 };
 
-type SocketLike = {
+export type SocketLike = {
+  connected?: boolean;
+  emit(event: string, ...args: string[]): unknown;
   disconnect(): unknown;
   off(event: string, listener: (payload?: unknown) => void): unknown;
   on(event: string, listener: (payload?: unknown) => void): unknown;
@@ -131,6 +133,16 @@ export class FrappeRealtimeClient {
   private configurationRefreshTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly gatewayPaymentListeners = new Set<(payload?: unknown) => void>();
   private socket: SocketLike | undefined;
+  private scope = "";
+  private readonly bindings = new Set<{ scope: string; bind: (socket: SocketLike) => () => void; release?: () => void }>();
+
+  /** Attach feature listeners regardless of whether the screen or root socket starts first. */
+  bindSocket(site: string, sid: string, bind: (socket: SocketLike) => () => void) {
+    const entry = { scope: JSON.stringify([site, sid]), bind, release: undefined as (() => void) | undefined };
+    this.bindings.add(entry);
+    if (this.socket && entry.scope === this.scope) entry.release = bind(this.socket);
+    return () => { entry.release?.(); this.bindings.delete(entry); };
+  }
 
   constructor(
     private readonly socketFactory: SocketFactory = (url, options) => io(url, options),
@@ -161,6 +173,8 @@ export class FrappeRealtimeClient {
     this.socket.on(CONFIGURATION_EVENT, this.handleConfigurationChange);
     this.socket.on(CHECKOUT_QUEUE_EVENT, this.handleCheckoutQueueChange);
     this.socket.on(GATEWAY_PAYMENT_EVENT, this.handleGatewayPaymentChange);
+    this.scope = JSON.stringify([companyUrl, sessionId]);
+    for (const entry of this.bindings) if (entry.scope === this.scope) entry.release = entry.bind(this.socket);
   }
 
   /** Feature screens observe the root socket without creating connections. */
@@ -172,6 +186,8 @@ export class FrappeRealtimeClient {
   }
 
   stop() {
+    for (const entry of this.bindings) { entry.release?.(); entry.release = undefined; }
+    this.scope = "";
     this.connectionGeneration += 1;
     if (this.configurationRefreshTimer) {
       clearTimeout(this.configurationRefreshTimer);

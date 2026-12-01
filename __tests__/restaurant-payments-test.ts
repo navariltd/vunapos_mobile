@@ -22,9 +22,13 @@ describe("restaurant payments", () => {
 
   it("refuses electronic overpayment and a missing bank reference", () => {
     expect(summarizePayments([row("M-Pesa", "7000", "QWE123")], modes as never, rules).error).toMatch(/cannot exceed/);
-    expect(summarizePayments([row("M-Pesa", "6094")], modes as never, rules).error).toMatch(/transaction code/);
-    expect(summarizePayments([row("M-Pesa", "6094", "QWE123")], modes as never, rules).payments).toEqual([
-      { mode_of_payment: "M-Pesa", amount: 6094, reference_no: "QWE123", reference_date: "2026-11-20" },
+    expect(summarizePayments([row("M-Pesa", "6094")], modes as never, rules)).toMatchObject({
+      error: null, payments: [{ mode_of_payment: "M-Pesa", amount: 6094 }],
+    });
+    const required = { ...rules, requireBankReference: true };
+    expect(summarizePayments([row("M-Pesa", "6094")], modes as never, required).error).toMatch(/transaction code/);
+    expect(summarizePayments([row("M-Pesa", "6094", " QWE123 ", "")], modes as never, required).payments).toEqual([
+      { mode_of_payment: "M-Pesa", amount: 6094, reference_no: "QWE123" },
     ]);
   });
 

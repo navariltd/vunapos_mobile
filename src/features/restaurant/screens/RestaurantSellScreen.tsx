@@ -404,7 +404,7 @@ export function RestaurantSellScreen() {
             <Button compact icon="clipboard-text-outline" mode="text" onPress={() => setRoundsOpen(true)}>
               Orders ({session.rounds.filter((round) => round.status !== "Cancelled").length})
             </Button>
-            {session.rounds.some((round) => round.status !== "Cancelled") && !readOnly ? (
+            {session.rounds.some((round) => round.status !== "Cancelled") && (!readOnly || session.status === "Settling") ? (
               <Button compact icon="receipt-text-outline" mode="text" onPress={() => setBillOpen(true)}>
                 Bill
               </Button>
@@ -539,7 +539,8 @@ export function RestaurantSellScreen() {
         description={sell.removalDescription} onClose={sell.cancelRemoval} onApproved={sell.approveRemoval} />}
       {billOpen && session ? (
         <BillSheet
-          onClose={() => setBillOpen(false)}
+          key={JSON.stringify([restaurant.connection.companyUrl,restaurant.posProfile,session.name])}
+          onClose={() => {setBillOpen(false); void sessionResult.refresh();}}
           onSettled={(settlement) => {
             setBillOpen(false);
             // Let the bill sheet finish dismissing before the receipt sheet presents.
@@ -555,6 +556,7 @@ export function RestaurantSellScreen() {
           description={`${settled.invoice.doctype} ${settled.invoice.name}`}
           footer={
             <>
+              {settled.invoice.docstatus === 0 ? <Button onPress={()=>{setSettled(null);setTimeout(()=>setBillOpen(true),MODAL_SETTLE_MS);}}>Review approval</Button> : <>
               <Button disabled={Boolean(receipt.working)} loading={receipt.working === "share"} onPress={() => void receipt.share(settled.invoice)}>
                 Share
               </Button>
@@ -566,7 +568,7 @@ export function RestaurantSellScreen() {
                 onPress={() => void receipt.print(settled.invoice)}
               >
                 Print
-              </Button>
+              </Button></>}
               <Button
                 mode="contained"
                 onPress={() => {
@@ -582,14 +584,19 @@ export function RestaurantSellScreen() {
             setSettled(null);
             startNewSale();
           }}
-          title="Paid"
+          title={settled.invoice.docstatus === 0 ? "Awaiting approval" : settled.session.walkout_reason ? "Walkout recorded" :
+            settled.invoice.totals.outstanding_amount ? "Invoice submitted" : "Paid"}
           visible
         >
           <Text style={[styles.contextText, { color: palette.onSurface }]}>
-            {formatMoney(settled.invoice.totals.rounded_total || settled.invoice.totals.grand_total, currency, precision)} received.
+            {settled.invoice.docstatus === 0 ? "Saved for workflow approval. Do not collect payment again." :
+              settled.session.walkout_reason ? "The unpaid balance remains due from the customer." :
+              settled.invoice.totals.outstanding_amount ? `Outstanding: ${formatMoney(settled.invoice.totals.outstanding_amount, currency, precision)}.` :
+              `${formatMoney(settled.invoice.totals.paid_amount ?? settled.invoice.totals.grand_total, currency, precision)} received.`}
             {settled.invoice.totals.change_amount ? ` Change: ${formatMoney(settled.invoice.totals.change_amount, currency, precision)}.` : ""}
           </Text>
-          <Text style={[styles.contextMuted, { color: palette.onSurfaceMuted }]}>The tables are free for the next guests.</Text>
+          <Text style={[styles.contextMuted, { color: palette.onSurfaceMuted }]}>{settled.invoice.docstatus === 0
+            ? "Workflow approval is still required. The tables remain assigned." : "The tables are free for the next guests."}</Text>
           {receipt.error ? <Text style={{ color: palette.error }}>{receipt.error}</Text> : null}
         </Sheet>
       ) : null}

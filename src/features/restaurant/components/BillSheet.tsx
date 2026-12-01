@@ -1,8 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { ActivityIndicator, Button, HelperText, IconButton, Switch, Text, TextInput } from "react-native-paper";
 
-import { checkoutSession, getSession, previewSessionBill } from "@/features/restaurant/api/restaurantApi";
+import { checkoutSession, previewSessionBill, recordWalkout } from "@/features/restaurant/api/restaurantApi";
+import { VisitGateway } from "./VisitGateway";
+import { VisitFields, VisitLoyalty, VisitWorkflow } from "./VisitBillOptions";
+import { visitReceipts } from "../logic/visitReceipts";
 import { useRestaurantPin } from "@/features/restaurant/context/RestaurantPin";
 import { restaurantErrorCode, restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
 import { ChipRow } from "@/features/restaurant/components/ChipRow";
@@ -38,12 +41,16 @@ export function BillSheet({
 }) {
   const { palette } = useAppearance();
   const restaurant = useRestaurant();
+  const [points,setPoints] = useState(0);
+  const [gatewayBusy,setGatewayBusy] = useState(false);
+  const [uncertain,setUncertain] = useState(false);
   const fetcher = useCallback(
-    () => previewSessionBill(restaurant.connection, { session: session.name, pos_profile: restaurant.posProfile }),
-    [restaurant.connection, restaurant.posProfile, session.name],
+    () => previewSessionBill(restaurant.connection, { session: session.name, pos_profile: restaurant.posProfile, loyalty_points:points || undefined }),
+    [restaurant.connection, restaurant.posProfile, session.name, points],
   );
-  const preview = usePolledResource(`bill:${session.name}`, fetcher, { intervalMs: 0 });
+  const preview = usePolledResource(JSON.stringify([session.name,restaurant.posProfile,points]), fetcher, { intervalMs: 0 });
   const [paying, setPaying] = useState(false);
+  const [walkout, setWalkout] = useState<SessionBillDTO | null>(null);
   const output = useReceipt();
   const bill = preview.data;
   const currency = session.currency || restaurant.currency;
@@ -57,6 +64,7 @@ export function BillSheet({
           <>
             <Text style={{ color: palette.error }}>{preview.error}</Text>
             <Button onPress={() => void preview.refresh()}>Try again</Button>
+            {!!points && <Button onPress={()=>setPoints(0)}>Clear loyalty points</Button>}
           </>
         ) : (
           <ActivityIndicator style={styles.loading} />
@@ -65,6 +73,10 @@ export function BillSheet({
     );
   }
 
+  if (walkout) return <WalkoutReview bill={walkout} onSettled={onSettled} back={() => { setWalkout(null); void preview.refresh(); }} />;
+  if (bill.session.status === "Settling") return <Sheet visible title={`Bill · ${bill.invoice.name}`} onClose={onClose}>
+    <VisitWorkflow bill={bill} changed={onClose} />
+  </Sheet>;
   if (paying) {
     return (
       <PaymentStep
@@ -85,19 +97,20 @@ export function BillSheet({
   const invoice = bill.invoice;
   const total = invoice.totals.rounded_total || invoice.totals.grand_total || 0;
   const taxes = (invoice.taxes ?? []).filter((row) => Number(row.tax_amount || 0) !== 0);
-  const gatewayPending = (bill.gateway_links ?? []).length > 0;
+  const recovered = visitReceipts(bill, restaurant.paymentModes ?? [], precision);
+  const blocked = gatewayBusy || uncertain || preview.isLoading || !!preview.error || !!recovered.error;
 
   return (
     <Sheet
       description={`${session.name} · ${session.customer_name}`}
       footer={
         <>
-          <Button icon="refresh" onPress={() => void preview.refresh()}>
+          <Button icon="refresh" disabled={gatewayBusy} onPress={() => void preview.refresh()}>
             Refresh
           </Button>
           {restaurant.canTakePayment ? (
             <Button
-              disabled={bill.can_checkout === false || gatewayPending || !restaurant.shiftReady || !!output.working}
+              disabled={bill.can_checkout === false || blocked || !restaurant.shiftReady || !!output.working}
               icon="cash-register"
               mode="contained"
               onPress={() => setPaying(true)}
@@ -107,7 +120,7 @@ export function BillSheet({
           ) : null}
         </>
       }
-      onClose={onClose}
+      onClose={gatewayBusy ? () => undefined : onClose}
       title="Unpaid bill"
       visible
     >
@@ -125,7 +138,7 @@ export function BillSheet({
         ))}
         <TotalRow bold label="Total" value={money(total)} />
       </View>
-      {session.status === "Open" && bill.fingerprint ? (
+      {session.status === "Open" && bill.fingerprint && (!points || !!bill.gateway_links?.length) ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
           <Button icon="printer" disabled={!!output.working || preview.isLoading} loading={output.working === "print"}
             onPress={() => void output.unpaidBill(session.name, bill.fingerprint, "print", preview.refresh)}>Print bill</Button>
@@ -134,6 +147,9 @@ export function BillSheet({
         </View>
       ) : null}
       {output.error ? <HelperText type="error">{output.error}</HelperText> : null}
+      {restaurant.canTakePayment && bill.can_record_walkout && bill.session.status === "Open" &&
+        <Button disabled={!restaurant.shiftReady || blocked || !!points || !!output.working || !walkoutAllowed(bill)}
+          onPress={() => setWalkout(bill)}>Record walkout</Button>}
       {bill.checkout_block_reason ? (
         <Text style={[styles.notice, { backgroundColor: palette.warningSurface, color: palette.warning }]}>{bill.checkout_block_reason}</Text>
       ) : null}
@@ -142,11 +158,12 @@ export function BillSheet({
           Checking out completes the kitchen preparation still pending on this visit.
         </Text>
       ) : null}
-      {gatewayPending ? (
-        <Text style={[styles.notice, { backgroundColor: palette.warningSurface, color: palette.warning }]}>
-          This visit has a mobile-money payment in progress. Finish it on the web POS before checking out here.
-        </Text>
-      ) : null}
+      {restaurant.canTakePayment && <>
+        <VisitLoyalty bill={bill} apply={setPoints} disabled={!!bill.gateway_links?.length || gatewayBusy || uncertain} />
+        {(restaurant.paymentModes?.some(m=>m.payment_gateway) || !!bill.gateway_links?.length) &&
+          <VisitGateway bill={bill} refresh={preview.refresh} onBusy={setGatewayBusy} onUncertain={setUncertain} stale={!!preview.error || preview.isLoading} />}
+      </>}
+      {!!preview.error && <Text accessibilityRole="alert">{preview.error} Refresh before checkout.</Text>}
       {restaurant.canTakePayment && !restaurant.shiftReady ? (
         <HelperText type="error">Open your shift before taking payment.</HelperText>
       ) : null}
@@ -155,6 +172,50 @@ export function BillSheet({
       ) : null}
     </Sheet>
   );
+}
+
+function walkoutBalance(bill: SessionBillDTO) {
+  return Number(bill.invoice.totals.rounded_total || bill.invoice.totals.grand_total || 0) -
+    (bill.gateway_links ?? []).reduce((sum, link) => sum + Number(link.amount), 0);
+}
+export function walkoutAllowed(bill: SessionBillDTO) {
+  return !!bill.fingerprint && bill.can_checkout !== false && walkoutBalance(bill) > 0 &&
+    (bill.gateway_links ?? []).every(link => ["Paid", "Authorized"].includes(link.status) && !link.handover_required && Number(link.amount) > 0);
+}
+function WalkoutReview({ bill, onSettled, back }: { bill: SessionBillDTO; onSettled: (s: SessionSettlementDTO) => void; back: () => void }) {
+  const restaurant = useRestaurant();
+  const pin = useRestaurantPin(restaurant.profile.enable_salesperson_pin && !restaurant.kitchenOnly);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  const running = useRef(false);
+  async function submit() {
+    if (running.current || !reason.trim() || !restaurant.shiftReady || !walkoutAllowed(bill)) return;
+    running.current = true; setBusy(true); setError("");
+    try {
+      const credentials = pin.credentials();
+      setAttempted(true);
+      const settlement = await recordWalkout(restaurant.connection, {
+        ...credentials, session: bill.session.name, pos_profile: restaurant.posProfile, fingerprint: bill.fingerprint, reason: reason.trim(),
+      });
+      pin.completed(); onSettled(settlement);
+    } catch (e) {
+      pin.failed(e);
+      setError(restaurantErrorMessage(e, "Result unconfirmed. Retry this walkout or go back to review the bill."));
+    } finally { running.current = false; setBusy(false); }
+  }
+  return <Sheet visible title="Record walkout" description={bill.session.customer_name || bill.session.customer}
+    onClose={() => { if (!running.current) back(); }} footer={<>
+      <Button disabled={busy} onPress={back}>Back to bill</Button>
+      <Button mode="contained" disabled={busy || !reason.trim()} loading={busy} onPress={() => void submit()}>Confirm walkout</Button>
+    </>}>
+    <Text variant="titleMedium">Unpaid balance: {formatMoney(walkoutBalance(bill), bill.session.currency || restaurant.currency, restaurant.currencyPrecision)}</Text>
+    <Text>No cash is recorded. Confirmed receipts stay allocated and the remaining amount is due from this customer. The table is released only when the invoice is submitted.</Text>
+    <TextInput mode="outlined" label="Walkout reason" accessibilityLabel="Walkout reason" maxLength={500}
+      disabled={busy || attempted} value={reason} onChangeText={setReason} />
+    {!!error && <Text accessibilityRole="alert">{error}</Text>}
+  </Sheet>;
 }
 
 function PaymentStep({
@@ -179,17 +240,24 @@ function PaymentStep({
   const total = bill.invoice.totals.rounded_total || bill.invoice.totals.grand_total || 0;
   const pin = useRestaurantPin(restaurant.profile.enable_salesperson_pin && !restaurant.kitchenOnly);
   const modes = manualPaymentModes(restaurant.paymentModes);
-  const [rows, setRows] = useState<PaymentRow[]>(() => initialPaymentRows(restaurant.paymentModes, total, todayIso()));
+  const recovered = visitReceipts(bill, restaurant.paymentModes, precision);
+  const [rows, setRows] = useState<PaymentRow[]>(() => recovered.remaining ? initialPaymentRows(restaurant.paymentModes, recovered.remaining, todayIso()) : []);
+  const [fields,setFields] = useState<Record<string,string>>({});
+  const [address,setAddress] = useState("");
+  const missing = restaurant.profile.checkout_fields?.find(f=>f.doctype===bill.invoice.doctype && f.required &&
+    (f.fieldtype === "Check" ? fields[f.fieldname] !== "1" : !fields[f.fieldname]?.trim()));
+  const inFlight = useRef(false);
   const [creditSale, setCreditSale] = useState(false);
   const [dueDate, setDueDate] = useState(todayIso());
   const [taxId, setTaxId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const summary = summarizePayments(rows, restaurant.paymentModes, {
-    total,
+    total: recovered.remaining,
     precision,
     allowPartial: Boolean(restaurant.profile.allow_partial_payment),
-    isCreditSale: creditSale,
+    requireBankReference: Boolean(restaurant.profile.require_bank_payment_reference),
+    isCreditSale: creditSale || !recovered.remaining,
   });
   const money = (value: number) => formatMoney(value, currency, precision);
 
@@ -202,7 +270,8 @@ function PaymentStep({
   }
 
   async function submit() {
-    if (summary.error || submitting) return;
+    if (summary.error || missing || recovered.error || inFlight.current) return;
+    inFlight.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -212,7 +281,9 @@ function PaymentStep({
         session: bill.session.name,
         pos_profile: restaurant.posProfile,
         fingerprint: bill.fingerprint,
-        payments: summary.payments,
+        payments: [...recovered.payments, ...summary.payments],
+        checkout_fields: fields, shipping_address_name: address || undefined,
+        loyalty_points: bill.invoice.loyalty_points || undefined,
         is_credit_sale: creditSale || undefined,
         due_date: creditSale ? dueDate : undefined,
         tax_id: taxId.trim() || undefined,
@@ -226,21 +297,11 @@ function PaymentStep({
         onBillChanged();
         return;
       }
-      if (code === "SESSION_NOT_OPEN") {
-        // An earlier attempt may have gone through before the connection dropped.
-        const latest = await getSession(restaurant.connection, bill.session.name).catch(() => null);
-        if (latest?.billing_invoice && latest.billing_doctype) {
-          pin.completed();
-          onSettled({
-            session: latest,
-            invoice: { ...bill.invoice, doctype: latest.billing_doctype, name: latest.billing_invoice },
-          });
-          return;
-        }
-      }
+      if (code === "SESSION_NOT_OPEN" || code === "SESSION_PAYMENT_UNRESOLVED" || code === "SESSION_PAYMENT_HANDOVER_REQUIRED") { onBillChanged(); return; }
       setError(restaurantErrorMessage(caught, "Checkout failed. You can retry safely."));
     } finally {
       setSubmitting(false);
+      inFlight.current = false;
     }
   }
 
@@ -252,8 +313,8 @@ function PaymentStep({
           <Button disabled={submitting} onPress={onBack}>
             Back
           </Button>
-          <Button disabled={Boolean(summary.error)} icon="check" loading={submitting} mode="contained" onPress={() => void submit()}>
-            Confirm payment
+          <Button disabled={Boolean(summary.error || recovered.error || missing || submitting)} icon="check" loading={submitting} mode="contained" onPress={() => void submit()}>
+            {creditSale ? "Confirm credit sale" : "Confirm checkout"}
           </Button>
         </>
       }
@@ -285,7 +346,7 @@ function PaymentStep({
               right={<TextInput.Affix text={currency} />}
               value={row.amount}
             />
-            {mode?.requires_reference ? (
+            {restaurant.profile.require_bank_payment_reference && mode?.requires_reference ? (
               <View style={styles.reference}>
                 <TextInput
                   autoCapitalize="characters"
@@ -296,43 +357,38 @@ function PaymentStep({
                   style={styles.flex}
                   value={row.reference_no}
                 />
-                <TextInput
-                  dense
-                  label="Date (YYYY-MM-DD)"
-                  mode="outlined"
-                  onChangeText={(reference_date) => updateRow(index, { reference_date })}
-                  style={styles.flex}
-                  value={row.reference_date}
-                />
               </View>
             ) : null}
           </View>
         );
       })}
-      {modes.length > 1 ? (
+      {recovered.remaining > 0 && modes.some(m => !rows.some(row=>row.mode===m.mode_of_payment)) ? (
         <ChipRow
           accessibilityLabel="Add a payment mode"
           activeKey={null}
-          chips={modes.map((mode) => ({ key: mode.mode_of_payment, label: `+ ${mode.mode_of_payment}` }))}
+          chips={modes.filter(m=>!rows.some(row=>row.mode===m.mode_of_payment)).map((mode) => ({ key: mode.mode_of_payment, label: `+ ${mode.mode_of_payment}` }))}
           onChange={addMode}
         />
       ) : null}
-      {!modes.length ? (
+      {!modes.length && recovered.remaining > 0 ? (
         <Text style={{ color: palette.error }}>This POS Profile has no payment modes the mobile till can take.</Text>
       ) : null}
       <View style={[styles.totals, { borderTopColor: palette.border }]}>
-        <TotalRow label="Paid" value={money(summary.paid)} />
+        {!!recovered.allocated && <TotalRow label="Confirmed gateway receipts" value={money(recovered.allocated)} />}
+        <TotalRow label="Total allocated" value={money(summary.paid + recovered.allocated)} />
         {summary.change ? <TotalRow bold label="Change" value={money(summary.change)} /> : null}
         {summary.remaining ? <TotalRow label="Remaining" value={money(summary.remaining)} /> : null}
       </View>
       {restaurant.profile.allow_credit_sales ? (
         <View style={styles.switchRow}>
           <Text style={[styles.item, { color: palette.onSurface }]}>Credit sale (pay later)</Text>
-          <Switch onValueChange={setCreditSale} value={creditSale} />
+          <Switch onValueChange={v=>{setCreditSale(v);setRows(v || !recovered.remaining ? [] : initialPaymentRows(restaurant.paymentModes,recovered.remaining,todayIso()));}} value={creditSale} />
         </View>
       ) : null}
       {creditSale ? <TextInput dense label="Due date (YYYY-MM-DD)" mode="outlined" onChangeText={setDueDate} value={dueDate} /> : null}
       <TextInput dense label="Customer tax ID (optional)" mode="outlined" onChangeText={setTaxId} value={taxId} />
+      <VisitFields bill={bill} fields={fields} setFields={setFields} address={address} setAddress={setAddress} />
+      {!!missing && <HelperText type="info">Complete {missing.label} before checkout.</HelperText>}
       {summary.error && rows.some((row) => row.amount.trim()) ? <HelperText type="info">{summary.error}</HelperText> : null}
       {error ? <HelperText type="error">{error}</HelperText> : null}
     </Sheet>

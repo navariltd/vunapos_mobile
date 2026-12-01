@@ -7,6 +7,7 @@ export type PaymentRules = {
   total: number;
   precision: number;
   allowPartial: boolean;
+  requireBankReference?: boolean;
   isCreditSale: boolean;
 };
 
@@ -39,7 +40,7 @@ export function initialPaymentRows(modes: RestaurantPaymentMode[], total: number
 /**
  * Totals and the first problem, mirroring the server: cash may exceed the bill
  * (the excess is change), electronic payments may not, the bill must be covered
- * unless partial or credit sales are allowed, and bank modes need a reference.
+ * unless partial or credit sales are allowed. Invoice references follow POS Settings.
  */
 export function summarizePayments(rows: PaymentRow[], modes: RestaurantPaymentMode[], rules: PaymentRules): PaymentSummary {
   const { total, precision } = rules;
@@ -55,15 +56,16 @@ export function summarizePayments(rows: PaymentRow[], modes: RestaurantPaymentMo
       error ??= `Enter a valid amount for ${row.mode}.`;
       continue;
     }
-    if (mode?.requires_reference && (!row.reference_no.trim() || !row.reference_date)) {
-      error ??= `Enter the transaction code and date for ${row.mode}.`;
+    const needsReference = rules.requireBankReference && mode?.requires_reference;
+    if (needsReference && !row.reference_no.trim()) {
+      error ??= `Enter the transaction code for ${row.mode}.`;
     }
     paid += amount;
     if (!isCashMode(mode)) nonCash += amount;
     payments.push({
       mode_of_payment: row.mode,
       amount: round(amount, precision),
-      ...(mode?.requires_reference ? { reference_no: row.reference_no.trim(), reference_date: row.reference_date } : {}),
+      ...(needsReference ? { reference_no: row.reference_no.trim() } : {}),
     });
   }
   paid = round(paid, precision);

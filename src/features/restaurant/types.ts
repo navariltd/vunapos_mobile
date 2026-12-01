@@ -42,6 +42,7 @@ export type RestaurantDefaultCustomer = {
 
 /** The parts of the bootstrap profile restaurant mode reads. */
 export type RestaurantProfile = {
+  checkout_fields?: import("@/features/pos/types").PosCheckoutFieldDefinition[];
   enable_salesperson_pin?: boolean;
   require_pin_before_every_sale?: boolean;
   pin_users?: import("@/features/pos/types").PosPinUser[];
@@ -65,6 +66,7 @@ export type RestaurantProfile = {
   allow_payment_reconciliation?: boolean;
   allow_credit_sales?: boolean;
   allow_partial_payment?: boolean;
+  require_bank_payment_reference?: boolean;
   hide_images?: boolean;
   require_manager_pin_item_removal?: boolean;
   print_format?: string | null;
@@ -255,6 +257,7 @@ export type PaymentInput = {
 };
 
 export type GatewayPaymentLinkDTO = {
+  currency?: string | null;
   name: string;
   status: string;
   mode_of_payment: string;

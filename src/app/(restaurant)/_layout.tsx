@@ -13,6 +13,7 @@ import {
 } from "@/features/restaurant/context/RestaurantContext";
 import { RESTAURANT_TABS, visibleRestaurantTabs } from "@/features/restaurant/navigation";
 import { RestaurantShiftGate } from "@/features/restaurant/screens/RestaurantShiftGate";
+import { RestaurantPinProvider } from "@/features/restaurant/context/RestaurantPin";
 import { useRootPosBootstrapSnapshot } from "@/sync/PosBootstrapSnapshot";
 import { useAppearance } from "@/theme/AppearanceProvider";
 
@@ -53,7 +54,7 @@ function RestaurantShell() {
   }
 
   const visible = visibleRestaurantTabs(restaurant.kitchenOnly);
-  return (
+  const workspace = (
     <LaunchReadyRoute>
       <RestaurantChrome>
         <Tabs
@@ -73,5 +74,11 @@ function RestaurantShell() {
         </Tabs>
       </RestaurantChrome>
     </LaunchReadyRoute>
+  );
+  if (!restaurant.profile.enable_salesperson_pin || restaurant.kitchenOnly) return workspace;
+  return (
+    <RestaurantPinProvider key={JSON.stringify([restaurant.connection.companyUrl, restaurant.connection.sessionId, restaurant.posProfile, restaurant.shift?.opening_entry])} profile={restaurant.profile}>
+      {workspace}
+    </RestaurantPinProvider>
   );
 }

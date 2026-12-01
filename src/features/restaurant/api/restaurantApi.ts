@@ -133,6 +133,8 @@ export const createSessionRound = (
     session: string;
     items: OrderLineInput[];
     idempotency_key: string;
+    salesperson?: string;
+    salesperson_token?: string;
     order_note?: string | null;
     pos_profile: string;
     kitchen_routing?: KitchenRouting;
@@ -161,6 +163,8 @@ export const checkoutSession = (
     pos_profile: string;
     fingerprint: string;
     payments: PaymentInput[];
+    salesperson?: string;
+    salesperson_token?: string;
     is_credit_sale?: boolean;
     due_date?: string;
     loyalty_points?: number;

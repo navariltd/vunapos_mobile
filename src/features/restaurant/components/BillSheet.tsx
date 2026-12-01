@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { ActivityIndicator, Button, HelperText, IconButton, Switch, Text, TextInput } from "react-native-paper";
 
 import { checkoutSession, getSession, previewSessionBill } from "@/features/restaurant/api/restaurantApi";
+import { useRestaurantPin } from "@/features/restaurant/context/RestaurantPin";
 import { restaurantErrorCode, restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
 import { ChipRow } from "@/features/restaurant/components/ChipRow";
 import { Sheet } from "@/features/restaurant/components/Sheet";
@@ -165,6 +166,7 @@ function PaymentStep({
   const { palette } = useAppearance();
   const restaurant = useRestaurant();
   const total = bill.invoice.totals.rounded_total || bill.invoice.totals.grand_total || 0;
+  const pin = useRestaurantPin(restaurant.profile.enable_salesperson_pin && !restaurant.kitchenOnly);
   const modes = manualPaymentModes(restaurant.paymentModes);
   const [rows, setRows] = useState<PaymentRow[]>(() => initialPaymentRows(restaurant.paymentModes, total, todayIso()));
   const [creditSale, setCreditSale] = useState(false);
@@ -195,6 +197,7 @@ function PaymentStep({
     try {
       // The fingerprint ties payment to the reviewed bill; retrying with it never charges twice.
       const settlement = await checkoutSession(restaurant.connection, {
+        ...pin.credentials(),
         session: bill.session.name,
         pos_profile: restaurant.posProfile,
         fingerprint: bill.fingerprint,
@@ -203,8 +206,10 @@ function PaymentStep({
         due_date: creditSale ? dueDate : undefined,
         tax_id: taxId.trim() || undefined,
       });
+      pin.completed();
       onSettled(settlement);
     } catch (caught) {
+      pin.failed(caught);
       const code = restaurantErrorCode(caught);
       if (code === "SESSION_BILL_CHANGED") {
         onBillChanged();
@@ -214,6 +219,7 @@ function PaymentStep({
         // An earlier attempt may have gone through before the connection dropped.
         const latest = await getSession(restaurant.connection, bill.session.name).catch(() => null);
         if (latest?.billing_invoice && latest.billing_doctype) {
+          pin.completed();
           onSettled({
             session: latest,
             invoice: { ...bill.invoice, doctype: latest.billing_doctype, name: latest.billing_invoice },

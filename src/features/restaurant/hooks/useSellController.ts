@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createSessionRound, openSession, validateCart } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorCode, restaurantErrorMessage, RestaurantApiError } from "@/features/restaurant/api/restaurantClient";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
+import { useRestaurantPin } from "@/features/restaurant/context/RestaurantPin";
 import { useMenu } from "@/features/restaurant/hooks/useMenu";
 import { newId } from "@/features/restaurant/logic/ids";
 import { parseKitchenRoutingIssue } from "@/features/restaurant/logic/kitchenRouting";
@@ -72,6 +73,7 @@ export function useSellController({
   session: RestaurantSessionDTO | null;
 }) {
   const restaurant = useRestaurant();
+  const pin = useRestaurantPin(restaurant.profile.enable_salesperson_pin && !restaurant.kitchenOnly);
   const { connection, posProfile, profile } = restaurant;
   const serviceTypes = sortedServiceTypes(restaurant.settings.service_types);
   const storeDraft = useDraftState((state) => state.draft);
@@ -255,6 +257,7 @@ export function useSellController({
     setError(null);
     try {
       const opened = openedVisit.current?.key === current.idempotency_key ? openedVisit.current.session : null;
+      const credentials = pin.credentials();
       const visit =
         session ??
         opened ??
@@ -268,6 +271,7 @@ export function useSellController({
         }));
       if (!session) openedVisit.current = { key: current.idempotency_key, session: visit };
       await createSessionRound(connection, {
+        ...credentials,
         session: visit.name,
         items: step.params.items,
         idempotency_key: current.idempotency_key,
@@ -276,11 +280,13 @@ export function useSellController({
         kitchen_routing: kitchenRouting ?? current.kitchen_routing,
       });
       openedVisit.current = null;
+      pin.completed();
       if (!session) handoff.current = visit.name;
       draftStore.setDraft(roundDraftFor(visit, posProfile, newId()));
       draftStore.markOrdersChanged();
       return visit.name;
     } catch (caught) {
+      pin.failed(caught);
       const code = restaurantErrorCode(caught);
       if (code && ROUTING_CODES.includes(code) && caught instanceof RestaurantApiError) {
         setRoutingIssue(parseKitchenRoutingIssue(caught.meta));

@@ -41,6 +41,9 @@ export type RestaurantDefaultCustomer = {
 
 /** The parts of the bootstrap profile restaurant mode reads. */
 export type RestaurantProfile = {
+  enable_salesperson_pin?: boolean;
+  require_pin_before_every_sale?: boolean;
+  pin_users?: import("@/features/pos/types").PosPinUser[];
   name: string;
   company?: string;
   warehouse?: string;

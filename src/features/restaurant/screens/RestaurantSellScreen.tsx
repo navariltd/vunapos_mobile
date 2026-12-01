@@ -20,6 +20,8 @@ import { ModifierPickerSheet } from "@/features/restaurant/components/ModifierPi
 import { OrderSheet } from "@/features/restaurant/components/OrderSheet";
 import { RestaurantPlaceholder } from "@/features/restaurant/components/RestaurantPlaceholder";
 import { RoundsSheet } from "@/features/restaurant/components/RoundsSheet";
+import { PlacedCancellationSheet } from "@/features/restaurant/components/PlacedCancellationSheet";
+import { cancellationJournal } from "@/features/restaurant/state/cancellationJournal";
 import { Sheet } from "@/features/restaurant/components/Sheet";
 import { TablePicker } from "@/features/restaurant/components/TablePicker";
 import { VariantPickerSheet } from "@/features/restaurant/components/VariantPickerSheet";
@@ -81,6 +83,7 @@ export function RestaurantSellScreen() {
   const [tableAction, setTableAction] = useState<{ kind: "join" | "transfer"; selection: string[]; version?: string } | null>(null);
   const pickerVersion = useRef<string | undefined>(undefined);
   const [roundsOpen, setRoundsOpen] = useState(false);
+  const [cancelOrder, setCancelOrder] = useState<string | null>(null);
   const [waiterOpen, setWaiterOpen] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [ticket, setTicket] = useState<string | null>(null);
@@ -597,6 +600,12 @@ export function RestaurantSellScreen() {
           currency={currency}
           onAssignWaiter={() => { pickerVersion.current = session.modified; afterRoundsClose(() => setWaiterOpen(true)); }}
           onCancelVisit={cancelVisit}
+          onCancelItems={name => afterRoundsClose(() => setCancelOrder(name))}
+          hasPendingCancellation={name => {
+            if (!restaurant.shift?.cashier) return false;
+            try { return cancellationJournal(restaurant.connection.companyUrl, restaurant.shift.cashier, restaurant.posProfile, name).exists(); }
+            catch { return true; } // Allow the review to explain a storage failure.
+          }}
           onClose={closeRounds}
           onOpenTicket={(name) => afterRoundsClose(() => setTicket(name))}
           precision={precision}
@@ -604,6 +613,11 @@ export function RestaurantSellScreen() {
           visible={roundsOpen}
         />
       ) : null}
+      {cancelOrder && session && <PlacedCancellationSheet key={cancelOrder} order={cancelOrder}
+        onClose={() => setCancelOrder(null)} onApplied={() => {
+          setCancelOrder(null); void sessionResult.refresh();
+          toast.success("Items cancelled. The remaining order and bill have been updated.");
+        }} />}
       {waiterOpen && session ? (
         <Sheet onClose={() => setWaiterOpen(false)} title="Assign waiter" visible>
           {(session.available_waiters ?? []).map((user) => (

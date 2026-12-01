@@ -18,6 +18,8 @@ export function RoundsSheet({
   canCancel,
   onAssignWaiter,
   onCancelVisit,
+  onCancelItems,
+  hasPendingCancellation,
   onOpenTicket,
   onClose,
 }: {
@@ -30,6 +32,8 @@ export function RoundsSheet({
   canCancel: boolean;
   onAssignWaiter: () => void;
   onCancelVisit: () => void;
+  onCancelItems: (order: string) => void;
+  hasPendingCancellation: (order: string) => boolean;
   onOpenTicket: (ticket: string) => void;
   onClose: () => void;
 }) {
@@ -59,6 +63,7 @@ export function RoundsSheet({
       {session.rounds.map((round, index) => {
         const tickets = (session.kitchen_tickets ?? []).filter((ticket) => ticket.sales_order === round.name);
         const cancelled = round.status === "Cancelled";
+        const pending = visible && hasPendingCancellation(round.name);
         return (
           <View key={round.name} style={[styles.round, { backgroundColor: palette.surface, borderColor: palette.border }, cancelled && { opacity: 0.55 }]}>
             <View style={styles.roundHeader}>
@@ -84,6 +89,11 @@ export function RoundsSheet({
                   </View>
                 </View>
               ))}
+            {pending || (session.status === "Open" && round.can_cancel_items && !cancelled) ? (
+              <Button disabled={busy} textColor={palette.error} onPress={() => onCancelItems(round.name)}>
+                {pending ? "Review cancellation" : "Cancel items"}
+              </Button>
+            ) : null}
             {tickets.length ? (
               <View style={styles.tickets}>
                 {tickets.map((ticket) => {

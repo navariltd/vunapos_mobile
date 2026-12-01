@@ -15,12 +15,14 @@ export function ManagerPinSheet({
   onApproved,
   onClose,
   inline = false,
+  approvalProfile,
 }: {
   action: ManagerPinAction;
   title?: string;
   description?: string;
   onApproved: (token: string) => void | Promise<void>;
   inline?: boolean;
+  approvalProfile?: string;
   onClose: () => void;
 }) {
   const { connection, posProfile } = useRestaurant();
@@ -33,7 +35,7 @@ export function ManagerPinSheet({
     setVerifying(true);
     setError(null);
     try {
-      const result = await verifyManagerPin(connection, { pos_profile: posProfile, pin: pin.trim(), action });
+      const result = await verifyManagerPin(connection, { pos_profile: approvalProfile ?? posProfile, pin: pin.trim(), action });
       setPin("");
       await onApproved(result.token);
     } catch (caught) {

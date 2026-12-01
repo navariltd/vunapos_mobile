@@ -187,6 +187,11 @@ export const getKitchenBoard = (
 export const getKitchenTicket = (c: C, ticket: string) =>
   restaurantRead<KitchenTicketDTO>(c, "get_kitchen_ticket", { ticket });
 
+export const getItemsToPrepare = (c: C, pos_profile: string, station?: string) =>
+  restaurantRawWrite<{ partial: boolean; items: { item_code: string; item_name: string; uom: string; remaining: number }[] }>(
+    c, "vunapos.api.kitchen_printing.all_day", { pos_profile, station },
+  );
+
 export const kitchenAction = (
   c: C,
   params: {
@@ -208,6 +213,25 @@ export const cancelKitchenOrder = (
 // ---- supervisor approval ----
 
 export type ManagerPinAction = "item_removal" | "order_cancel";
+
+export const reviewFood = (c: C, method: "preview_remake" | "preview_rejection" | "preview_restaurant_waste", ticket: string) =>
+  restaurantWrite<import("../logic/foodException").FoodQuote>(c, method, { ticket });
+export const applyFoodException = (c: C, method: "request_remake" | "cancel_remake" | "reject_prepared_items" | "record_restaurant_waste",
+  command: ReturnType<typeof import("../logic/foodException").foodCommand>) => restaurantWrite<KitchenTicketDTO>(c, method, command);
+
+export const recordWalkout = (c: C, params: { session: string; pos_profile: string; fingerprint: string; reason: string; salesperson?: string; salesperson_token?: string }) =>
+  restaurantWrite<SessionSettlementDTO>(c, "record_walkout", params);
+
+export const previewPreparationStop = (c: C, ticket: string) =>
+  restaurantWrite<import("../logic/preparationStop").StopQuote>(c, "preview_preparation_stop", { ticket });
+export const stopPreparation = (c: C, command: import("../logic/preparationStop").StopCommand) =>
+  restaurantWrite<KitchenTicketDTO>(c, "stop_preparation", command);
+
+export const previewItemCancellation = (c: C, order: string) =>
+  restaurantWrite<import("../logic/placedCancellation").CancellationQuote>(c, "preview_item_cancellation", { order });
+
+export const cancelOrderItems = (c: C, command: import("../logic/placedCancellation").CancellationCommand, token?: string) =>
+  restaurantWrite<RestaurantOrderDTO>(c, "cancel_order_items", { ...command, manager_pin_token: token });
 
 export const approveCartRemoval = (c: C, pos_profile: string, manager_pin_token: string) =>
   restaurantWrite<{ approved: boolean }>(c, "approve_cart_removal", { pos_profile, manager_pin_token });

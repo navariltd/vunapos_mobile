@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { ActivityIndicator, Text } from "react-native-paper";
 
 import { getKitchenTicket } from "@/features/restaurant/api/restaurantApi";
+import { TicketTimings } from "@/features/restaurant/components/KitchenVisibility";
 import { Sheet } from "@/features/restaurant/components/Sheet";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource";
@@ -69,7 +70,7 @@ export function KitchenTicketSheet({
           </View>
           {ticket.production_completed_at_billing ? (
             <Text style={[styles.notice, { backgroundColor: palette.warningSurface, color: palette.warning }]}>
-              Billed before it was made: stock has already moved, so later steps only record progress.
+              Production was completed at billing. Stock has already moved.
             </Text>
           ) : null}
           {ticket.remake_of ? (
@@ -114,6 +115,7 @@ export function KitchenTicketSheet({
               );
             })}
           {renderActions ? renderActions(ticket, result.refresh) : null}
+          <TicketTimings key={ticket.name} ticket={ticket} />
           {ticket.actions?.length ? (
             <View style={styles.history}>
               <Text style={[styles.item, { color: palette.onSurface }]}>History</Text>

@@ -1,4 +1,6 @@
 import { useCallback, useState } from "react";
+import { useIsFocused } from "expo-router";
+import { KitchenAlerts } from "@/features/restaurant/components/RestaurantAlerts";
 import { FlashList } from "@shopify/flash-list";
 import { Pressable, RefreshControl, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Button, ProgressBar, Text } from "react-native-paper";
@@ -7,12 +9,16 @@ import { getKitchenBoard } from "@/features/restaurant/api/restaurantApi";
 import { ChipRow } from "@/features/restaurant/components/ChipRow";
 import { KitchenRoutineButtons, KitchenTicketActions } from "@/features/restaurant/components/KitchenTicketActions";
 import { KitchenTicketSheet, lineProgress } from "@/features/restaurant/components/KitchenTicketSheet";
+import { PreparationStop } from "@/features/restaurant/components/PreparationStop";
+import { FoodExceptions } from "@/features/restaurant/components/FoodExceptions";
+import { useSignedInUser } from "@/features/restaurant/hooks/useSignedInUser";
 import { RestaurantPlaceholder } from "@/features/restaurant/components/RestaurantPlaceholder";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { useKitchenActions } from "@/features/restaurant/hooks/useKitchenActions";
 import { useNow } from "@/features/restaurant/hooks/useNow";
 import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource";
-import { minutesSince, timeSince } from "@/features/restaurant/logic/timeLabels";
+import { cardTiming } from "@/features/restaurant/logic/kitchenTiming";
+import { PreparationSheet } from "@/features/restaurant/components/KitchenVisibility";
 import { kitchenStatusTone } from "@/features/restaurant/theme";
 import type { KitchenTicketDTO } from "@/features/restaurant/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
@@ -26,11 +32,14 @@ export function RestaurantKitchenScreen() {
   const { palette } = useAppearance();
   const { width } = useWindowDimensions();
   const restaurant = useRestaurant();
-  const now = useNow(15_000);
+  const focused = useIsFocused();
+  const now = useNow(15_000, "absolute");
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const [station, setStation] = useState<string | null>(null);
   const [history, setHistory] = useState(false);
   const [pages, setPages] = useState(1);
   const [opened, setOpened] = useState<string | null>(null);
+  const signedInUser = useSignedInUser();
   const fetcher = useCallback(async () => {
     // Older pages are re-read with the first so the board stays one consistent list.
     const first = await getKitchenBoard(restaurant.connection, {
@@ -76,6 +85,7 @@ export function RestaurantKitchenScreen() {
   const stations = board.data.stations.filter((row) => row.enabled);
   return (
     <View style={styles.root}>
+      {focused && !board.isStale && <KitchenAlerts stations={stations.filter(row => !station || row.name === station).map(row => row.name)} refresh={board.refresh} />}
       <ChipRow
         accessibilityLabel="Kitchen station"
         activeKey={station ?? ""}
@@ -97,6 +107,7 @@ export function RestaurantKitchenScreen() {
               ? "Not refreshed. Retrying."
               : `${board.data.tickets.length} ticket${board.data.tickets.length === 1 ? "" : "s"}`}
         </Text>
+        <Button compact onPress={() => setSummaryOpen(true)}>Items to prepare</Button>
         <Button
           compact
           icon={history ? "history" : "clock-outline"}
@@ -139,13 +150,19 @@ export function RestaurantKitchenScreen() {
         )}
       />
       </View>
+      {summaryOpen && <PreparationSheet station={station} label={stations.find(s => s.name === station)?.station_name ?? "All stations"} onClose={() => setSummaryOpen(false)} />}
       {opened ? (
         <KitchenTicketSheet
           name={opened}
           onClose={() => setOpened(null)}
-          renderActions={(ticket) => (
+          renderActions={(ticket, refreshTicket) => (<>
             <KitchenTicketActions actions={actions} onClose={() => setOpened(null)} ticket={ticket} />
-          )}
+            {signedInUser && <FoodExceptions key={JSON.stringify(["food", restaurant.connection.companyUrl, signedInUser, restaurant.posProfile, ticket.name])}
+              ticket={ticket} user={signedInUser} changed={() => { void refreshTicket(); void board.refresh(); }} />}
+            {signedInUser && <PreparationStop key={JSON.stringify([restaurant.connection.companyUrl, signedInUser, restaurant.posProfile, ticket.name])}
+              ticket={ticket.name} user={signedInUser} allowed={!!ticket.can_stop_preparation}
+              onChanged={() => { void refreshTicket(); void board.refresh(); }} />}
+          </>)}
         />
       ) : null}
     </View>
@@ -165,9 +182,7 @@ function TicketCard({
 }) {
   const { appearance, palette } = useAppearance();
   const tone = kitchenStatusTone(ticket.status, appearance === "dark");
-  const minutes = minutesSince(ticket.sent_at, now) ?? 0;
-  const late = minutes >= 20 && !["Ready", "Served", "Completed", "Cancelled"].includes(ticket.status);
-  const sent = timeSince(ticket.sent_at, now);
+  const { text: sent, late } = cardTiming(ticket, now);
   const where = ticket.table_labels ? `Table ${ticket.table_labels}` : ticket.service_type || ticket.restaurant_session;
 
   return (
@@ -239,6 +254,6 @@ const styles = StyleSheet.create({
   stale: { opacity: 0.5 },
   status: { borderRadius: radii.pill, borderWidth: 1, paddingHorizontal: spacing.xs, paddingVertical: 2 },
   statusText: { fontFamily: typography.fontFamily.semibold, fontSize: typography.size.tiny },
-  toolbar: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", paddingLeft: spacing.md },
+  toolbar: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", paddingLeft: spacing.md },
   where: { fontFamily: typography.fontFamily.semibold, fontSize: 16 },
 });

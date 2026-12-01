@@ -326,6 +326,7 @@ export type RestaurantOrderLineDTO = {
 export type RestaurantOrderStatus = "Open" | "Billed" | "Cancelled";
 
 export type RestaurantOrderDTO = {
+  can_cancel_items?: boolean;
   name: string;
   status: RestaurantOrderStatus;
   pos_profile: string;
@@ -491,6 +492,13 @@ export type KitchenTicketActionDTO = {
 };
 
 export type KitchenTicketDTO = KitchenTicketSummaryDTO & {
+  timing?: {
+    sent_at: string | null;
+    finished_at: string | null;
+    current: KitchenStageWait | null;
+    stages?: KitchenStageWait[];
+    batches?: { stage: KitchenStage; line_id: string; qty: number; seconds: number | null }[];
+  };
   modified?: string;
   pos_profile?: string;
   restaurant_session: string;
@@ -523,6 +531,9 @@ export type KitchenStationDTO = {
   availability_reason?: string | null;
   unavailable_until?: string | null;
 };
+
+export type KitchenStage = "acceptance" | "queue" | "preparation" | "service";
+export type KitchenStageWait = { stage: KitchenStage; pending: boolean; since: string | null };
 
 export type KitchenBoardDTO = {
   can_manage_availability?: boolean;

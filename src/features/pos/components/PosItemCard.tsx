@@ -18,6 +18,8 @@ import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosItemCardProps = {
   currency: string;
+  /** Menu availability is validated by the kitchen, not retail stock. */
+  menuPresentation?: { disabled: boolean; hint: string; detail: import("react").ReactNode };
   currencyPrecision?: number;
   imageUrl?: string | null;
   ignoreStock?: boolean;
@@ -44,6 +46,7 @@ function quantityLabel(item: PosCatalogueItem) {
 export const PosItemCard = memo(function PosItemCard({
   currency,
   currencyPrecision = 2,
+  menuPresentation,
   imageUrl,
   ignoreStock = false,
   isAdding = false,
@@ -58,7 +61,7 @@ export const PosItemCard = memo(function PosItemCard({
     !item.is_product_bundle &&
     !item.allow_negative_stock &&
     Number(item.actual_qty || 0) <= 0;
-  const stockBlocked = outOfStock && !ignoreStock;
+  const stockBlocked = menuPresentation ? menuPresentation.disabled : outOfStock && !ignoreStock;
 
   return (
     <View
@@ -68,13 +71,13 @@ export const PosItemCard = memo(function PosItemCard({
       ]}
     >
       <Pressable
-        accessibilityHint={
+        accessibilityHint={menuPresentation?.hint ?? (
           stockBlocked
             ? "This item is out of stock"
             : outOfStock
               ? "Out of stock; adds this item to the Sales Order"
             : "Adds this item to the cart"
-        }
+        )}
         accessibilityLabel={item.item_name}
         disabled={stockBlocked || isAdding}
         onPress={() => onAdd(item)}
@@ -139,7 +142,7 @@ export const PosItemCard = memo(function PosItemCard({
                 currencyPrecision,
               )}
             </Text>
-            <View style={styles.quantityRow}>
+            {menuPresentation ? menuPresentation.detail : (<View style={styles.quantityRow}>
               <Text
                 style={[
                   styles.quantity,
@@ -151,10 +154,10 @@ export const PosItemCard = memo(function PosItemCard({
               {item.actual_qty !== undefined && item.actual_qty !== null ? (
                 <PosStockBalanceInfo item={item} />
               ) : null}
-            </View>
+            </View>)}
           </View>
           <Pressable
-            accessibilityHint={
+            accessibilityHint={menuPresentation?.hint ?? (
               stockBlocked
                 ? "This item is out of stock"
                 : outOfStock
@@ -162,7 +165,7 @@ export const PosItemCard = memo(function PosItemCard({
                 : isAdding
                   ? "This item is being added to the cart"
                   : "Adds this item to the cart"
-            }
+            )}
             accessibilityLabel={
               isAdding ? `Adding ${item.item_name}` : `Add ${item.item_name}`
             }

@@ -50,7 +50,8 @@
           "recordAudioAndroid": false
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      ["expo-audio", { "recordAudioAndroid": false, "microphonePermission": false, "enableBackgroundPlayback": false }]
     ],
     "experiments": {
       "typedRoutes": true,

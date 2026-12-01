@@ -7,14 +7,13 @@ import { ClearCartConfirmationDialog } from "@/features/pos/components/ClearCart
 import { filterShippingAddresses } from "@/features/pos/shippingAddressSearch";
 import { PosCustomerComboBox } from "@/features/pos/components/PosCustomerComboBox";
 import type { PosCustomerComboBoxHandle } from "@/features/pos/components/PosCustomerComboBox";
-import { PosFixedPageHeader } from "@/features/pos/components/PosFixedPageHeader";
+import { PosCartBody, PosCartFooter, PosCartHeader } from "@/features/pos/components/PosCartLayout";
 import { ManagerPinApprovalDialog } from "@/features/pos/components/ManagerPinApprovalDialog";
 import { PosPriceListPickerSheet } from "@/features/pos/components/PosPriceListPickerSheet";
 import { PosUomPickerSheet } from "@/features/pos/components/PosUomPickerSheet";
 import { formatPosCurrency } from "@/features/pos/currency";
 import { usePosItemBatches } from "@/features/pos/hooks/usePosItemBatches";
 import { usePosCustomerLoyalty } from "@/features/pos/hooks/usePosCustomerLoyalty";
-import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import {
@@ -1247,32 +1246,8 @@ export function PosCartScreen({
       }}
       style={styles.screen}
     >
-      {showHeader ? (
-        <PosFixedPageHeader>
-          <View style={styles.header}>
-            <Pressable
-              accessibilityLabel="Back to items"
-              onPress={onBack}
-              style={styles.backButton}
-            >
-              <MaterialCommunityIcons
-                color={palette.onSurface}
-                name="arrow-left"
-                size={22}
-              />
-            </Pressable>
-            <View style={styles.heading}>
-              <Text style={styles.title}>Cart</Text>
-              <Text style={styles.subtitle}>{orderType}</Text>
-            </View>
-          </View>
-        </PosFixedPageHeader>
-      ) : null}
-      <KeyboardAwareFormScroll
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        style={styles.scrollView}
-      >
+      {showHeader && <PosCartHeader subtitle={orderType} onBack={onBack} />}
+      <PosCartBody>
       {items.length ? (
         <>
           <View style={styles.requiredField}>
@@ -1568,9 +1543,9 @@ export function PosCartScreen({
           </Pressable>
         </View>
       )}
-      </KeyboardAwareFormScroll>
+      </PosCartBody>
       {items.length ? (
-        <View style={styles.cartFooter} testID="cart-footer">
+        <PosCartFooter>
           <ScrollView
             contentContainerStyle={styles.footerSummaryContent}
             showsVerticalScrollIndicator={false}
@@ -1663,7 +1638,7 @@ export function PosCartScreen({
               </Text>
             </Pressable>
           </View>
-        </View>
+        </PosCartFooter>
       ) : null}
       <PosPriceListPickerSheet
         defaultPriceList={defaultPriceList}
@@ -1865,15 +1840,6 @@ function createStyles(palette: AppPalette) {
     fontSize: typography.size.small,
     marginTop: 2,
   },
-  backButton: {
-    alignItems: "center",
-    borderColor: palette.border,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    height: 40,
-    justifyContent: "center",
-    width: 40,
-  },
   browseButton: {
     borderColor: palette.border,
     borderRadius: radii.md,
@@ -1960,19 +1926,10 @@ function createStyles(palette: AppPalette) {
     fontSize: typography.size.small,
   },
   cartActions: { gap: spacing.xs, paddingTop: spacing.sm },
-  cartFooter: {
-    backgroundColor: palette.surface,
-    borderTopColor: palette.border,
-    borderTopWidth: 1,
-    maxHeight: "52%",
-    paddingHorizontal: spacing.md,
-    paddingBottom: spacing.sm,
-  },
   footerSummaryContent: { gap: spacing.xs, paddingTop: spacing.sm },
   footerSummaryScroll: { flexShrink: 1 },
   secondaryActions: { flexDirection: "row", gap: spacing.xs },
   controlDisabled: { opacity: 0.5 },
-  content: { gap: spacing.sm, padding: spacing.sm, paddingBottom: spacing.md },
   customerSelectorMeta: {
     color: palette.onSurfaceMuted,
     fontFamily: typography.fontFamily.regular,
@@ -2082,8 +2039,6 @@ function createStyles(palette: AppPalette) {
     fontFamily: typography.fontFamily.semibold,
     fontSize: 20,
   },
-  header: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
-  heading: { flex: 1, gap: 2 },
   item: {
     backgroundColor: palette.surfaceContainer,
     borderColor: palette.border,
@@ -2405,7 +2360,6 @@ function createStyles(palette: AppPalette) {
     paddingVertical: 2,
     textTransform: "uppercase",
   },
-  scrollView: { flex: 1 },
   screen: { flex: 1 },
   serialEditor: {
     borderTopColor: palette.border,
@@ -2509,11 +2463,6 @@ function createStyles(palette: AppPalette) {
     flexDirection: "row",
     justifyContent: "space-between",
   },
-  subtitle: {
-    color: palette.onSurfaceMuted,
-    fontFamily: typography.fontFamily.regular,
-    fontSize: typography.size.small,
-  },
   summary: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -2535,11 +2484,6 @@ function createStyles(palette: AppPalette) {
     flex: 1,
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.small,
-  },
-  title: {
-    color: palette.onSurface,
-    fontFamily: typography.fontFamily.semibold,
-    fontSize: 20,
   },
   updatingText: {
     color: palette.onSurfaceMuted,

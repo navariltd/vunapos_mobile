@@ -1,0 +1,61 @@
+import { render, screen, fireEvent, waitFor } from "@testing-library/react-native";
+import { BillSheet, walkoutAllowed } from "@/features/restaurant/components/BillSheet";
+import { checkoutSession, recordWalkout } from "@/features/restaurant/api/restaurantApi";
+import type { SessionBillDTO, SessionSettlementDTO } from "@/features/restaurant/types";
+
+const mockBill = { can_record_walkout:true, can_checkout:true,fingerprint:"review",
+  session:{name:"visit",status:"Open",customer_name:"Guest",currency:"KES"},
+  invoice:{items:[],totals:{grand_total:150}}, gateway_links:[] } as unknown as SessionBillDTO;
+jest.mock("@/features/pos/hooks/usePosCustomerLoyalty",()=>({usePosCustomerLoyalty:()=>({data:null})}));
+jest.mock("@/features/pos/hooks/usePosCustomerShippingAddresses",()=>({usePosCustomerShippingAddresses:()=>({data:[]})}));
+jest.mock("@/features/pos/hooks/usePosWorkflowActions",()=>({usePosWorkflowActions:()=>({actions:[{action:"Approve",next_state:"Approved"}],apply:jest.fn().mockResolvedValue(true)})}));
+jest.mock("@/features/restaurant/hooks/usePolledResource", () => ({ usePolledResource: () => ({data:mockBill,refresh:jest.fn()}) }));
+jest.mock("@/features/restaurant/hooks/useReceipt", () => ({useReceipt:()=>({})}));
+jest.mock("@/features/restaurant/api/restaurantApi", () => ({recordWalkout:jest.fn(),checkoutSession:jest.fn()}));
+jest.mock("@/features/restaurant/components/Sheet", () => ({Sheet:({children,footer}:{children:React.ReactNode;footer:React.ReactNode})=><>{children}{footer}</>}));
+jest.mock("@/features/restaurant/context/RestaurantContext", () => ({useRestaurant:()=>({
+  connection:{companyUrl:"site",sessionId:"sid"}, shiftReady:true,canTakePayment:true,currencyPrecision:2,posProfile:"Till",profile:{allow_credit_sales:true},paymentModes:[{mode_of_payment:"Cash",type:"Cash"}],
+})}));
+jest.mock("@/features/restaurant/context/RestaurantPin", () => ({useRestaurantPin:()=>({credentials:()=>({salesperson:"Pat",salesperson_token:"pin"}),completed:jest.fn(),failed:jest.fn()})}));
+jest.mock("expo-font", () => ({ ...jest.requireActual("expo-font"), isLoaded: () => true }));
+
+it("blocks walkout for a blocked checkout, pending payment, handover or fully covered bill", () => {
+  expect(walkoutAllowed({...mockBill,can_checkout:false})).toBe(false);
+  const link = {name:"P",mode_of_payment:"Card",payment_gateway:"Bank",amount:50,status:"Paid"};
+  for (const extra of [{status:"Pending"},{handover_required:true},{amount:150}])
+    expect(walkoutAllowed({...mockBill,gateway_links:[{...link,...extra}]})).toBe(false);
+  expect(walkoutAllowed({...mockBill,gateway_links:[link]})).toBe(true);
+});
+it("sends a reviewed unpaid bill and reason, with PIN credentials but no invented payment", async () => {
+  const result = {session:{walkout_reason:"Guest left",status:"Settling"},invoice:{docstatus:0}} as SessionSettlementDTO;
+  jest.mocked(recordWalkout).mockResolvedValue(result);
+  const settled = jest.fn();
+  await render(<BillSheet session={mockBill.session} onClose={jest.fn()} onSettled={settled} />);
+  await fireEvent.press(screen.getByText("Record walkout"));
+  await fireEvent.changeText(screen.getByLabelText("Walkout reason")," Guest left ");
+  await fireEvent.press(screen.getByText("Confirm walkout"));
+  await waitFor(()=>expect(settled).toHaveBeenCalledWith(result));
+  expect(jest.mocked(recordWalkout).mock.calls[0][1]).toEqual({session:"visit",pos_profile:"Till",fingerprint:"review",reason:"Guest left",salesperson:"Pat",salesperson_token:"pin"});
+});
+it("a credit checkout does not retain the default cash allocation",async()=>{
+  const result={session:{status:"Settling"},invoice:{docstatus:0}} as SessionSettlementDTO;
+  jest.mocked(checkoutSession).mockResolvedValue(result);
+  const settled=jest.fn();
+  await render(<BillSheet session={mockBill.session} onClose={jest.fn()} onSettled={settled}/>);
+  await fireEvent.press(screen.getByText("Checkout"));
+  await fireEvent(screen.getByRole("switch"),"valueChange",true);
+  await fireEvent.press(screen.getByText("Confirm credit sale"));
+  await waitFor(()=>expect(settled).toHaveBeenCalledWith(result));
+  expect(jest.mocked(checkoutSession).mock.calls[0][1]).toMatchObject({is_credit_sale:true,payments:[],fingerprint:"review"});
+});
+it("reopens a workflow bill without offering collection again",async()=>{
+  const original=mockBill.session.status;
+  try {
+    mockBill.session.status="Settling"; mockBill.invoice.docstatus=0;
+    const close=jest.fn();
+    await render(<BillSheet session={mockBill.session} onClose={close} onSettled={jest.fn()}/>);
+    expect(screen.queryByText("Checkout")).toBeNull();
+    await fireEvent.press(screen.getByText("Approve → Approved"));
+    expect(close).toHaveBeenCalled();
+  } finally { mockBill.session.status=original; }
+});

@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import type { ComponentProps } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
 
@@ -42,6 +43,19 @@ export function PosBottomNavigation({
   onTabChange,
   paymentsEnabled = false,
 }: PosBottomNavigationProps) {
+  return <WorkspaceBottomBar
+    activeTab={activeTab}
+    items={navigationItems.map(item => ({ ...item, disabled: !isImplementedTab(item.tab, customersEnabled, paymentsEnabled) }))}
+    onTabChange={onTabChange}
+  />;
+}
+
+export function WorkspaceBottomBar<T extends string>({ activeTab, items, onTabChange, bottomInset = 0 }: {
+  activeTab: string | undefined;
+  items: readonly { tab: T; label: string; icon: ComponentProps<typeof MaterialCommunityIcons>["name"]; disabled?: boolean; menuExpanded?: boolean }[];
+  onTabChange: (tab: T) => void;
+  bottomInset?: number;
+}) {
   const { palette } = useAppearance();
 
   return (
@@ -49,11 +63,11 @@ export function PosBottomNavigation({
       accessibilityRole="tablist"
       style={[
         styles.navigation,
-        { backgroundColor: palette.surface, borderTopColor: palette.border },
+        { backgroundColor: palette.surface, borderTopColor: palette.border, paddingBottom: bottomInset },
       ]}
     >
-      {navigationItems.map(({ icon, label, tab }) => {
-        const isActive = tab === activeTab;
+      {items.map(({ icon, label, tab, disabled, menuExpanded }) => {
+        const isActive = menuExpanded === undefined && tab === activeTab;
         const color = isActive ? palette.onPrimary : palette.onSurfaceMuted;
         const itemContent = (
           <>
@@ -62,12 +76,12 @@ export function PosBottomNavigation({
           </>
         );
 
-        if (isImplementedTab(tab, customersEnabled, paymentsEnabled)) {
+        if (!disabled) {
           return (
             <Pressable
               accessibilityLabel={label}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isActive }}
+              accessibilityRole={menuExpanded === undefined ? "tab" : "button"}
+              accessibilityState={menuExpanded === undefined ? { selected: isActive } : { expanded: menuExpanded }}
               key={tab}
               onPress={() => onTabChange(tab)}
               style={[

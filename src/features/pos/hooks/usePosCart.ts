@@ -353,7 +353,7 @@ export function usePosCart({
       if (background) setIsBackgroundRefreshing(true);
       else setIsUpdating(true);
       try {
-        const response = await getVunaMethod<CartResponse>(
+        const response = await postVunaMethod<CartResponse>(
           companyUrl,
           sessionId,
           "vunapos.api.sales.preview_invoice",

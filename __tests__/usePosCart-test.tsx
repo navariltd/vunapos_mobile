@@ -12,6 +12,8 @@ jest.mock("@/features/auth/AppSessionProvider", () => ({
 const mockUseNetworkStatus = jest.fn();
 const mockPosCacheRead = jest.fn();
 const mockPosCacheWrite = jest.fn();
+const mockPreviewVunaMethod = jest.fn();
+const mockOtherPostVunaMethod = jest.fn();
 
 jest.mock("@/services/NetworkStatusProvider", () => ({
   useNetworkStatus: () => mockUseNetworkStatus(),
@@ -20,7 +22,10 @@ jest.mock("@/services/NetworkStatusProvider", () => ({
 jest.mock("@/services/frappeClient", () => ({
   FrappeClientError: class FrappeClientError extends Error {},
   getVunaMethod: jest.fn(),
-  postVunaMethod: jest.fn(),
+  postVunaMethod: jest.fn((...args: unknown[]) =>
+    args[2] === "vunapos.api.sales.preview_invoice"
+      ? mockPreviewVunaMethod(...args)
+      : mockOtherPostVunaMethod(...args)),
 }));
 
 const mockInvalidateHeldInvoiceCache = jest.fn();
@@ -40,10 +45,10 @@ jest.mock("@/services/posCache", () => ({
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
 import { PosSaleCustomer } from "@/features/pos/types";
-import { getVunaMethod, postVunaMethod } from "@/services/frappeClient";
+import { getVunaMethod } from "@/services/frappeClient";
 
 const mockGetVunaMethod = jest.mocked(getVunaMethod);
-const mockPostVunaMethod = jest.mocked(postVunaMethod);
+const mockPostVunaMethod = mockOtherPostVunaMethod;
 const mockUseAppSession = jest.mocked(useAppSession);
 const invalidateSession = jest.fn();
 const item = {
@@ -66,7 +71,7 @@ describe("usePosCart", () => {
       invalidateSession,
       sessionId: "sid-1",
     } as unknown as ReturnType<typeof useAppSession>);
-    mockGetVunaMethod.mockImplementation(
+    mockPreviewVunaMethod.mockImplementation(
       async (_companyUrl, _sessionId, _method, params) => {
         const cartItems = String(params?.items ?? "");
         const isQuantityThree = cartItems.includes('"qty":3');
@@ -112,7 +117,7 @@ describe("usePosCart", () => {
       await hook.result.current.add(item);
     });
 
-    expect(mockGetVunaMethod).toHaveBeenCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -134,6 +139,47 @@ describe("usePosCart", () => {
     expect(hook.result.current.taxes).toEqual([
       { description: "VAT", tax_amount: 20 },
     ]);
+  });
+
+  it("sends a large restored cart preview in a POST body, not a GET URL", async () => {
+    const customer = { customer: "CUST-001", customerName: "Example customer" };
+    const items = Array.from({ length: 25 }, (_, index) => ({
+      ...item,
+      item_code: `ITEM-${String(index).padStart(3, "0")}-${"X".repeat(130)}`,
+      qty: 1,
+      uom: "Nos",
+    }));
+    mockPosCacheRead.mockResolvedValueOnce({
+      data: {
+        customer,
+        data: { items, taxes: [], totals: { grand_total: 3125, net_total: 3125 } },
+        sourceInvoice: null,
+      },
+      expiresAt: Date.now() + 60_000,
+      fetchedAt: Date.now(),
+      isStale: false,
+    });
+    mockPreviewVunaMethod.mockImplementation(async (_url, _sid, _method, params) => ({
+      items: JSON.parse(String(params.items)),
+      taxes: [],
+      totals: { grand_total: 3125, net_total: 3125 },
+    }));
+
+    const hook = await renderHook(() => usePosCart({
+      customer, posProfile: "POS-001",
+      profileCompany: "Company A", profileWarehouse: "Warehouse A",
+    }));
+    await waitFor(() => expect(hook.result.current.items).toHaveLength(25));
+    await act(async () => { await hook.result.current.retry(); });
+
+    const preview = mockPreviewVunaMethod.mock.calls.find((call) =>
+      call[2] === "vunapos.api.sales.preview_invoice");
+    expect(preview).toBeDefined();
+    expect(String(preview?.[3]?.items).length).toBeGreaterThan(4096);
+    expect(mockGetVunaMethod).not.toHaveBeenCalledWith(
+      expect.anything(), expect.anything(), "vunapos.api.sales.preview_invoice", expect.anything(),
+    );
+    expect(hook.result.current.items).toHaveLength(25);
   });
 
   it("keeps and persists a newer user add when durable-cart hydration finishes late", async () => {
@@ -211,7 +257,7 @@ describe("usePosCart", () => {
       }) }),
       expect.any(Number),
     ));
-    expect(mockGetVunaMethod).not.toHaveBeenCalled();
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
   });
 
   it("retries initial durable-cart restoration if connectivity changes during the read", async () => {
@@ -251,7 +297,7 @@ describe("usePosCart", () => {
     const pendingPreview = new Promise((resolve) => {
       resolvePreview = resolve;
     });
-    mockGetVunaMethod.mockImplementationOnce(async () => pendingPreview);
+    mockPreviewVunaMethod.mockImplementationOnce(async () => pendingPreview);
     const hook = await renderHook(() =>
       usePosCart({
         customer: { customer: "CUST-001", customerName: "Example customer" },
@@ -308,11 +354,11 @@ describe("usePosCart", () => {
     await act(async () => {
       await hook.result.current.add(item);
     });
-    expect(mockGetVunaMethod).toHaveBeenCalledTimes(1);
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(1);
 
     await hook.rerender({ configurationRefreshKey: 1 });
-    await waitFor(() => expect(mockGetVunaMethod).toHaveBeenCalledTimes(2));
-    expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+    await waitFor(() => expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2));
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -336,7 +382,7 @@ describe("usePosCart", () => {
       await hook.result.current.add(item);
     });
 
-    expect(mockGetVunaMethod).toHaveBeenCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -379,7 +425,7 @@ describe("usePosCart", () => {
     expect(result).toBe(
       "Only 22 Pcs available; 1 Carton requires 24 Pcs. Added as Pcs.",
     );
-    expect(mockGetVunaMethod).toHaveBeenCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -419,7 +465,7 @@ describe("usePosCart", () => {
     });
 
     expect(result).toBe(true);
-    expect(mockGetVunaMethod).toHaveBeenCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -441,7 +487,7 @@ describe("usePosCart", () => {
       await hook.result.current.add(item);
     });
     expect(hook.result.current.items).toHaveLength(1);
-    const requestCount = mockGetVunaMethod.mock.calls.length;
+    const requestCount = mockPreviewVunaMethod.mock.calls.length;
 
     mockUseNetworkStatus.mockReturnValue({ connectionStatus: "offline" });
     await hook.rerender(undefined);
@@ -458,7 +504,7 @@ describe("usePosCart", () => {
     });
 
     expect(hook.result.current.items).toHaveLength(0);
-    expect(mockGetVunaMethod.mock.calls.length).toBeGreaterThanOrEqual(requestCount);
+    expect(mockPreviewVunaMethod.mock.calls.length).toBeGreaterThanOrEqual(requestCount);
     expect(mockPostVunaMethod).not.toHaveBeenCalled();
   });
 
@@ -517,7 +563,7 @@ describe("usePosCart", () => {
     await waitFor(() => expect(hook.result.current.items).toHaveLength(1));
     expect(hook.result.current.cartCacheIsStale).toBe(true);
     expect(hook.result.current.cartCacheLastUpdated).toBeGreaterThan(0);
-    expect(mockGetVunaMethod).not.toHaveBeenCalled();
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
     expect(mockPosCacheWrite).not.toHaveBeenCalled();
   });
 
@@ -632,7 +678,7 @@ describe("usePosCart", () => {
     await waitFor(() => expect(hook.result.current.items[0]?.qty).toBe(2));
 
     mockUseNetworkStatus.mockReturnValue({ connectionStatus: "online" });
-    mockGetVunaMethod.mockResolvedValueOnce({
+    mockPreviewVunaMethod.mockResolvedValueOnce({
       items: [
         {
           actual_qty: 3,
@@ -648,7 +694,7 @@ describe("usePosCart", () => {
     });
     await hook.rerender(undefined);
 
-    await waitFor(() => expect(mockGetVunaMethod).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(1));
     expect(hook.result.current.items[0]).toEqual(
       expect.objectContaining({ item_code: "ITEM-001", qty: 2, available_qty: 3 }),
     );
@@ -663,7 +709,7 @@ describe("usePosCart", () => {
     });
 
     await act(async () => hook.result.current.add(item));
-    expect(mockGetVunaMethod).not.toHaveBeenCalled();
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
     expect(hook.result.current.items).toEqual([
       expect.objectContaining({ item_code: "ITEM-001", qty: 1 }),
     ]);
@@ -674,7 +720,7 @@ describe("usePosCart", () => {
       customer: { customer: "CUST-001", customerName: "Example customer" },
     });
     await waitFor(() =>
-      expect(mockGetVunaMethod).toHaveBeenCalledWith(
+      expect(mockPreviewVunaMethod).toHaveBeenCalledWith(
         "https://vuna.example.com",
         "sid-1",
         "vunapos.api.sales.preview_invoice",
@@ -685,7 +731,7 @@ describe("usePosCart", () => {
 
     await act(async () => hook.result.current.updateQuantity("ITEM-001", 3));
     expect(hook.result.current.subtotal).toBe(375);
-    expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -713,7 +759,7 @@ describe("usePosCart", () => {
       stock_uom: "Pcs",
       uom: "Carton",
     };
-    mockGetVunaMethod.mockImplementation(
+    mockPreviewVunaMethod.mockImplementation(
       async (_companyUrl, _sessionId, _method, params) => {
         const sentItems = String(params?.items ?? "");
         if (sentItems.includes('"item_code":"F61"')) {
@@ -754,7 +800,7 @@ describe("usePosCart", () => {
       customer: { customer: "ABC-CORPS", customerName: "ABC Corps" },
     });
     await waitFor(() =>
-      expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+      expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
         "https://vuna.example.com",
         "sid-1",
         "vunapos.api.sales.preview_invoice",
@@ -797,7 +843,7 @@ describe("usePosCart", () => {
     });
 
     await waitFor(() =>
-      expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+      expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
         "https://vuna.example.com",
         "sid-1",
         "vunapos.api.sales.preview_invoice",
@@ -815,7 +861,7 @@ describe("usePosCart", () => {
       }),
     );
     await act(async () => hook.result.current.add(item));
-    mockGetVunaMethod.mockRejectedValueOnce(new Error("Network error"));
+    mockPreviewVunaMethod.mockRejectedValueOnce(new Error("Network error"));
 
     let addPromise: Promise<boolean | string>;
     await act(async () => {
@@ -833,7 +879,7 @@ describe("usePosCart", () => {
     await act(async () => {
       await hook.result.current.retry();
     });
-    const retryParams = mockGetVunaMethod.mock.calls.at(-1)?.[3] as Record<
+    const retryParams = mockPreviewVunaMethod.mock.calls.at(-1)?.[3] as Record<
       string,
       unknown
     >;
@@ -1030,7 +1076,7 @@ describe("usePosCart", () => {
     await hook.rerender({ priceList: "Wholesale" });
 
     await waitFor(() =>
-      expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+      expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
         "https://vuna.example.com",
         "sid-1",
         "vunapos.api.sales.preview_invoice",
@@ -1056,7 +1102,7 @@ describe("usePosCart", () => {
     await act(async () => hook.result.current.add(item));
 
     let resolvePreview!: (value: unknown) => void;
-    mockGetVunaMethod.mockImplementationOnce(
+    mockPreviewVunaMethod.mockImplementationOnce(
       () => new Promise((resolve) => {
         resolvePreview = resolve;
       }),
@@ -1066,7 +1112,7 @@ describe("usePosCart", () => {
       priceList: "Wholesale",
     });
 
-    await waitFor(() => expect(mockGetVunaMethod).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2));
     expect(hook.result.current.isUpdating).toBe(true);
     expect(hook.result.current.isBackgroundRefreshing).toBe(false);
 
@@ -1088,7 +1134,7 @@ describe("usePosCart", () => {
   });
 
   it("refreshes the cart with a selected Item UOM and lets Frappe provide its conversion factor", async () => {
-    mockGetVunaMethod.mockImplementation(
+    mockPreviewVunaMethod.mockImplementation(
       async (_companyUrl, _sessionId, _method, params) => {
         const cartItems = JSON.parse(String(params?.items ?? "[]"));
         const uom = cartItems[0]?.uom || "Nos";
@@ -1133,7 +1179,7 @@ describe("usePosCart", () => {
       await hook.result.current.updateUom("ITEM-001", "Box");
     });
 
-    expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -1151,7 +1197,7 @@ describe("usePosCart", () => {
   });
 
   it("validates and persists a trimmed item note through the cart preview", async () => {
-    mockGetVunaMethod.mockImplementation(
+    mockPreviewVunaMethod.mockImplementation(
       async (_companyUrl, _sessionId, _method, params) => {
         const cartItem = JSON.parse(String(params?.items ?? "[]"))[0];
         return {
@@ -1191,7 +1237,7 @@ describe("usePosCart", () => {
       );
     });
 
-    expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -1210,11 +1256,11 @@ describe("usePosCart", () => {
     expect(hook.result.current.error).toBe(
       "Item notes cannot exceed 500 characters.",
     );
-    expect(mockGetVunaMethod).toHaveBeenCalledTimes(2);
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2);
   });
 
   it("sends permitted manual pricing overrides through the authoritative cart preview", async () => {
-    mockGetVunaMethod.mockImplementation(
+    mockPreviewVunaMethod.mockImplementation(
       async (_companyUrl, _sessionId, _method, params) => {
         const cartItem = JSON.parse(String(params?.items ?? "[]"))[0];
         const override = cartItem.pricing_override;
@@ -1261,7 +1307,7 @@ describe("usePosCart", () => {
       });
     });
 
-    expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -1288,11 +1334,11 @@ describe("usePosCart", () => {
     expect(hook.result.current.error).toBe(
       "Enter a valid non-negative pricing value.",
     );
-    expect(mockGetVunaMethod).toHaveBeenCalledTimes(2);
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2);
   });
 
   it("persists a manual batch allocation through Frappe before checkout", async () => {
-    mockGetVunaMethod.mockImplementation(
+    mockPreviewVunaMethod.mockImplementation(
       async (_companyUrl, _sessionId, _method, params) => {
         const cartItem = JSON.parse(String(params?.items ?? "[]"))[0];
         return {
@@ -1337,7 +1383,7 @@ describe("usePosCart", () => {
       ]);
     });
 
-    expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -1356,7 +1402,7 @@ describe("usePosCart", () => {
   });
 
   it("clears tracking allocations when quantity increases or the same item is added again", async () => {
-    mockGetVunaMethod.mockImplementation(
+    mockPreviewVunaMethod.mockImplementation(
       async (_companyUrl, _sessionId, _method, params) => {
         const cartItem = JSON.parse(String(params?.items ?? "[]"))[0];
         const quantity = Number(cartItem.qty);
@@ -1401,7 +1447,7 @@ describe("usePosCart", () => {
       await hook.result.current.add(item);
     });
 
-    expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -1437,13 +1483,13 @@ describe("usePosCart", () => {
     });
 
     let resolveRefresh!: (value: unknown) => void;
-    mockGetVunaMethod.mockImplementationOnce(
+    mockPreviewVunaMethod.mockImplementationOnce(
       () => new Promise((resolve) => {
         resolveRefresh = resolve;
       }),
     );
     await hook.rerender({ configurationRefreshKey: 1 });
-    await waitFor(() => expect(mockGetVunaMethod).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2));
     expect(hook.result.current.isUpdating).toBe(false);
     expect(hook.result.current.isBackgroundRefreshing).toBe(true);
 
@@ -1465,7 +1511,7 @@ describe("usePosCart", () => {
   });
 
   it("clears batch and serial allocations when changing UOM", async () => {
-    mockGetVunaMethod.mockImplementation(
+    mockPreviewVunaMethod.mockImplementation(
       async (_companyUrl, _sessionId, _method, params) => {
         const cartItem = JSON.parse(String(params?.items ?? "[]"))[0];
         const uom = cartItem.uom || "Nos";
@@ -1517,7 +1563,7 @@ describe("usePosCart", () => {
       await hook.result.current.updateUom("ITEM-001", "Box");
     });
 
-    expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -1528,7 +1574,7 @@ describe("usePosCart", () => {
   });
 
   it("persists an exact serial selection through Frappe before checkout", async () => {
-    mockGetVunaMethod.mockImplementation(
+    mockPreviewVunaMethod.mockImplementation(
       async (_companyUrl, _sessionId, _method, params) => {
         const cartItem = JSON.parse(String(params?.items ?? "[]"))[0];
         return {
@@ -1568,7 +1614,7 @@ describe("usePosCart", () => {
       ]);
     });
 
-    expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -1585,18 +1631,16 @@ describe("usePosCart", () => {
   });
 
   it("adds the configured delivery item with its server-approved rate override", async () => {
-    mockGetVunaMethod.mockImplementation(
-      async (_companyUrl, _sessionId, method, params) => {
-        if (method === "vunapos.api.item.get_item_details") {
-          return {
-            actual_qty: null,
-            is_stock_item: false,
-            item_code: "DELIVERY",
-            item_name: "Delivery charge",
-            rate: 0,
-            stock_uom: "Nos",
-          };
-        }
+    mockGetVunaMethod.mockResolvedValue({
+      actual_qty: null,
+      is_stock_item: false,
+      item_code: "DELIVERY",
+      item_name: "Delivery charge",
+      rate: 0,
+      stock_uom: "Nos",
+    });
+    mockPreviewVunaMethod.mockImplementation(
+      async (_companyUrl, _sessionId, _method, params) => {
         const cartItems = JSON.parse(String(params?.items ?? "[]"));
         return {
           items: cartItems.map(
@@ -1649,7 +1693,7 @@ describe("usePosCart", () => {
         pos_profile: "POS-001",
       },
     );
-    expect(mockGetVunaMethod).toHaveBeenLastCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",

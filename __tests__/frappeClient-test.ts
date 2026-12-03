@@ -635,6 +635,33 @@ describe("frappeClient", () => {
   });
 
   describe("postVunaMethod", () => {
+    it("keeps a large cart preview out of the request URL", async () => {
+      fetchMock
+        .mockResolvedValueOnce(mockResponse({
+          json: { message: { data: { csrf_token: "csrf-1" }, ok: true } },
+        }))
+        .mockResolvedValueOnce(mockResponse({
+          json: { message: { data: { items: [] }, ok: true } },
+        }));
+      const items = JSON.stringify(Array.from({ length: 25 }, (_, index) => ({
+        item_code: `ITEM-${index}-${"X".repeat(160)}`,
+        qty: 1,
+      })));
+      expect(items.length).toBeGreaterThan(4096);
+
+      await expect(postVunaMethod(
+        "https://vuna.example.com",
+        "sid-1",
+        "vunapos.api.sales.preview_invoice",
+        { items, pos_profile: "POS-001" },
+      )).resolves.toEqual({ items: [] });
+
+      const [url, options] = fetchMock.mock.calls[1];
+      expect(url).toBe("https://vuna.example.com/api/method/vunapos.api.sales.preview_invoice");
+      expect(options.method).toBe("POST");
+      expect(new URLSearchParams(String(options.body)).get("items")).toBe(items);
+    });
+
     it("gets a CSRF token then posts the authenticated Vuna request", async () => {
       fetchMock
         .mockResolvedValueOnce(

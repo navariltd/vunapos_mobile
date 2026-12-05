@@ -10,6 +10,8 @@ jest.mock("@/features/auth/AppSessionProvider", () => ({
 }));
 
 const mockUseNetworkStatus = jest.fn();
+const mockPreviewVunaMethod = jest.fn();
+const mockOtherPostVunaMethod = jest.fn();
 jest.mock("@/services/NetworkStatusProvider", () => ({
   useNetworkStatus: () => mockUseNetworkStatus(),
 }));
@@ -17,7 +19,10 @@ jest.mock("@/services/NetworkStatusProvider", () => ({
 jest.mock("@/services/frappeClient", () => ({
   FrappeClientError: class FrappeClientError extends Error {},
   getVunaMethod: jest.fn(),
-  postVunaMethod: jest.fn(),
+  postVunaMethod: jest.fn((...args: unknown[]) =>
+    args[2] === "vunapos.api.sales.preview_invoice"
+      ? mockPreviewVunaMethod(...args)
+      : mockOtherPostVunaMethod(...args)),
 }));
 
 const mockInvalidateSaleCache = jest.fn();
@@ -39,11 +44,11 @@ import {
   usePosCheckoutPreview,
   useSubmitPosCheckout,
 } from "@/features/pos/hooks/usePosCheckout";
-import { FrappeClientError, getVunaMethod, postVunaMethod } from "@/services/frappeClient";
+import { FrappeClientError, getVunaMethod } from "@/services/frappeClient";
 
 const mockUseAppSession = jest.mocked(useAppSession);
 const mockGetVunaMethod = jest.mocked(getVunaMethod);
-const mockPostVunaMethod = jest.mocked(postVunaMethod);
+const mockPostVunaMethod = mockOtherPostVunaMethod;
 const invalidateSession = jest.fn();
 const item = {
   allow_negative_stock: false,
@@ -74,7 +79,7 @@ describe("POS checkout hooks", () => {
   });
 
   it("requests a server preview with only cart data needed for pricing and stock validation", async () => {
-    mockGetVunaMethod.mockResolvedValue({
+    mockPreviewVunaMethod.mockResolvedValue({
       totals: { grand_total: 290, net_total: 250 },
     });
     const hook = await renderHook(() =>
@@ -90,7 +95,7 @@ describe("POS checkout hooks", () => {
         totals: { grand_total: 290, net_total: 250 },
       }),
     );
-    expect(mockGetVunaMethod).toHaveBeenCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -103,8 +108,64 @@ describe("POS checkout hooks", () => {
     );
   });
 
-  it("re-previews the cart with requested loyalty points so the server validates the redemption", async () => {
+  it("previews a large checkout cart in a POST body instead of a GET URL", async () => {
+    const items = Array.from({ length: 25 }, (_, index) => ({
+      ...item,
+      item_code: `ITEM-${index}-${"X".repeat(160)}`,
+      qty: index + 1,
+    }));
+    mockPreviewVunaMethod.mockResolvedValue({
+      totals: { grand_total: 290, net_total: 250 },
+    });
     mockGetVunaMethod.mockResolvedValue({
+      totals: { grand_total: 290, net_total: 250 },
+    });
+
+    const hook = await renderHook(() => usePosCheckoutPreview({
+      customer: "CUST-001", items, posProfile: "POS-001",
+    }));
+    await waitFor(() => expect(hook.result.current.data?.totals.grand_total).toBe(290));
+
+    const request = mockPreviewVunaMethod.mock.calls.find((call) =>
+      call[2] === "vunapos.api.sales.preview_invoice");
+    expect(request).toBeDefined();
+    expect(String(request?.[3]?.items).length).toBeGreaterThan(4096);
+    expect(mockGetVunaMethod).not.toHaveBeenCalledWith(
+      expect.anything(), expect.anything(), "vunapos.api.sales.preview_invoice", expect.anything(),
+    );
+    expect(mockPostVunaMethod).not.toHaveBeenCalled();
+  });
+
+  it("recalculates loyalty for a large cart without putting it in a GET URL", async () => {
+    const items = Array.from({ length: 25 }, (_, index) => ({
+      ...item,
+      item_code: `ITEM-${index}-${"X".repeat(160)}`,
+    }));
+    mockPreviewVunaMethod.mockResolvedValue({
+      totals: { grand_total: 290, net_total: 250 },
+    });
+    const hook = await renderHook(() => usePosCheckoutPreview({
+      customer: "CUST-001", items, posProfile: "POS-001",
+    }));
+    await waitFor(() => expect(hook.result.current.data).not.toBeNull());
+
+    await act(async () => hook.result.current.previewLoyalty(10));
+    expect(mockPreviewVunaMethod).toHaveBeenLastCalledWith(
+      "https://vuna.example.com",
+      "sid-1",
+      "vunapos.api.sales.preview_invoice",
+      expect.objectContaining({
+        items: expect.any(String),
+        loyalty_points: 10,
+      }),
+    );
+    expect(String(mockPreviewVunaMethod.mock.calls.at(-1)?.[3]?.items).length)
+      .toBeGreaterThan(4096);
+    expect(mockGetVunaMethod).not.toHaveBeenCalled();
+  });
+
+  it("re-previews the cart with requested loyalty points so the server validates the redemption", async () => {
+    mockPreviewVunaMethod.mockResolvedValue({
       loyalty_amount: 20,
       loyalty_points: 10,
       totals: { grand_total: 290, net_total: 250 },
@@ -121,7 +182,7 @@ describe("POS checkout hooks", () => {
     await waitFor(() =>
       expect(hook.result.current.data?.loyalty_amount).toBe(20),
     );
-    expect(mockGetVunaMethod).toHaveBeenCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",
@@ -140,7 +201,7 @@ describe("POS checkout hooks", () => {
       items: [{ item_code: "ITEM-001", item_name: "Stock item", amount: 250, qty: 2 }],
       totals: { grand_total: 290, net_total: 250 },
     };
-    mockGetVunaMethod.mockResolvedValueOnce(initial);
+    mockPreviewVunaMethod.mockResolvedValueOnce(initial);
     const hook = await renderHook(
       ({ quantity }: { quantity: number }) =>
         usePosCheckoutPreview({
@@ -153,7 +214,7 @@ describe("POS checkout hooks", () => {
     await waitFor(() => expect(hook.result.current.data).toEqual(initial));
 
     let resolveNext!: (value: unknown) => void;
-    mockGetVunaMethod.mockImplementationOnce(
+    mockPreviewVunaMethod.mockImplementationOnce(
       () => new Promise((resolve) => {
         resolveNext = resolve;
       }),
@@ -173,7 +234,7 @@ describe("POS checkout hooks", () => {
 
   it("requires a fresh preview after session closure and recovery, even for the same opening", async () => {
     const original = { totals: { grand_total: 290, net_total: 250 } };
-    mockGetVunaMethod.mockResolvedValueOnce(original);
+    mockPreviewVunaMethod.mockResolvedValueOnce(original);
     const hook = await renderHook(
       ({ ready }: { ready: boolean }) => usePosCheckoutPreview(ready ? {
         customer: "CUST-001",
@@ -188,7 +249,7 @@ describe("POS checkout hooks", () => {
     expect(hook.result.current.data).toBeNull();
 
     let finishRecovery!: (value: unknown) => void;
-    mockGetVunaMethod.mockImplementationOnce(() => new Promise((resolve) => {
+    mockPreviewVunaMethod.mockImplementationOnce(() => new Promise((resolve) => {
       finishRecovery = resolve;
     }));
     await hook.rerender({ ready: true });
@@ -197,12 +258,12 @@ describe("POS checkout hooks", () => {
     await act(async () => finishRecovery({ totals: { grand_total: 300, net_total: 259 } }));
     await waitFor(() => expect(hook.result.current.data?.totals.grand_total).toBe(300));
     expect(hook.result.current.isLoading).toBe(false);
-    expect(mockGetVunaMethod).toHaveBeenCalledTimes(2);
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2);
   });
 
   it("revalidates an unchanged cart when transaction-affecting configuration changes", async () => {
     const original = { totals: { grand_total: 290, net_total: 250 } };
-    mockGetVunaMethod.mockResolvedValueOnce(original);
+    mockPreviewVunaMethod.mockResolvedValueOnce(original);
     const hook = await renderHook(
       ({ configuration }: { configuration: string }) => usePosCheckoutPreview({
         customer: "CUST-001",
@@ -214,7 +275,7 @@ describe("POS checkout hooks", () => {
     );
     await waitFor(() => expect(hook.result.current.data).toEqual(original));
     let finishRevalidation!: (value: unknown) => void;
-    mockGetVunaMethod.mockImplementationOnce(() => new Promise((resolve) => {
+    mockPreviewVunaMethod.mockImplementationOnce(() => new Promise((resolve) => {
       finishRevalidation = resolve;
     }));
     await hook.rerender({ configuration: "tax-b" });
@@ -222,12 +283,12 @@ describe("POS checkout hooks", () => {
     expect(hook.result.current.isLoading).toBe(true);
     await act(async () => finishRevalidation({ totals: { grand_total: 310, net_total: 250 } }));
     await waitFor(() => expect(hook.result.current.data?.totals.grand_total).toBe(310));
-    expect(mockGetVunaMethod).toHaveBeenCalledTimes(2);
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the last valid preview when revalidation fails", async () => {
     const initial = { totals: { grand_total: 290, net_total: 250 } };
-    mockGetVunaMethod.mockResolvedValueOnce(initial);
+    mockPreviewVunaMethod.mockResolvedValueOnce(initial);
     const hook = await renderHook(
       ({ quantity }: { quantity: number }) =>
         usePosCheckoutPreview({
@@ -238,7 +299,7 @@ describe("POS checkout hooks", () => {
       { initialProps: { quantity: 2 } },
     );
     await waitFor(() => expect(hook.result.current.data).toEqual(initial));
-    mockGetVunaMethod.mockRejectedValueOnce(new Error("Connection interrupted"));
+    mockPreviewVunaMethod.mockRejectedValueOnce(new Error("Connection interrupted"));
     await hook.rerender({ quantity: 3 });
 
     await waitFor(() =>
@@ -250,7 +311,7 @@ describe("POS checkout hooks", () => {
 
   it("does not let an aborted, out-of-order preview overwrite the newer result", async () => {
     const resolvers: Array<(value: unknown) => void> = [];
-    mockGetVunaMethod.mockImplementation(
+    mockPreviewVunaMethod.mockImplementation(
       () =>
         new Promise((resolve) => {
           resolvers.push(resolve);
@@ -341,7 +402,7 @@ describe("POS checkout hooks", () => {
       });
     });
 
-    expect(mockGetVunaMethod).not.toHaveBeenCalled();
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
     expect(mockRefreshSoldItemStock).toHaveBeenCalledWith({
       companyUrl: "https://vuna.example.com",
       items: [item, { ...item, qty: 1 }],
@@ -815,7 +876,7 @@ describe("POS checkout hooks", () => {
   });
 
   it("preserves the selected price list through preview and final submission", async () => {
-    mockGetVunaMethod.mockResolvedValue({
+    mockPreviewVunaMethod.mockResolvedValue({
       totals: { grand_total: 180, net_total: 180 },
     });
     const preview = await renderHook(() =>
@@ -829,7 +890,7 @@ describe("POS checkout hooks", () => {
     await waitFor(() =>
       expect(preview.result.current.data?.totals.grand_total).toBe(180),
     );
-    expect(mockGetVunaMethod).toHaveBeenCalledWith(
+    expect(mockPreviewVunaMethod).toHaveBeenCalledWith(
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.preview_invoice",

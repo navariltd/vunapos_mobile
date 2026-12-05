@@ -11,7 +11,6 @@ import {
 } from "@/features/pos/types";
 import {
   FrappeClientError,
-  getVunaMethod,
   postVunaMethod,
 } from "@/services/frappeClient";
 import {
@@ -140,7 +139,7 @@ export function usePosCheckoutPreview(input: PreviewInput | null) {
         );
       }
       try {
-        return await getVunaMethod<PosCheckoutPreview>(
+        return await postVunaMethod<PosCheckoutPreview>(
           companyUrl,
           sessionId,
           "vunapos.api.sales.preview_invoice",
@@ -184,7 +183,7 @@ export function usePosCheckoutPreview(input: PreviewInput | null) {
       return;
 
     const controller = new AbortController();
-    void getVunaMethod<PosCheckoutPreview>(
+    void postVunaMethod<PosCheckoutPreview>(
       companyUrl,
       sessionId,
       "vunapos.api.sales.preview_invoice",

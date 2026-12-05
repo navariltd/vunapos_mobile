@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 const mockInvalidateSession = jest.fn();
+const mockPreview = jest.fn();
+const mockSubmit = jest.fn();
 
 jest.mock("@react-native-community/datetimepicker", () => ({
   __esModule: true,
@@ -20,7 +22,10 @@ jest.mock("@/services/NetworkStatusProvider", () => ({
 jest.mock("@/services/frappeClient", () => ({
   FrappeClientError: class FrappeClientError extends Error {},
   getVunaMethod: jest.fn(),
-  postVunaMethod: jest.fn(),
+  postVunaMethod: jest.fn((...args: unknown[]) =>
+    args[2] === "vunapos.api.sales.preview_invoice"
+      ? mockPreview(...args)
+      : mockSubmit(...args)),
 }));
 jest.mock("@/services/posCacheInvalidation", () => ({
   invalidateSaleCache: jest.fn().mockResolvedValue(undefined),
@@ -47,14 +52,11 @@ jest.mock("@/features/pos/hooks/useGatewayPaymentRealtime", () => ({
 
 import type { PosBootstrapState } from "@/features/pos/hooks/usePosBootstrap";
 import { PosCheckoutScreen } from "@/features/pos/screens/PosCheckoutScreen";
-import { getVunaMethod, postVunaMethod } from "@/services/frappeClient";
 import {
   PosBootstrapSnapshotBoundary,
   useRootPosBootstrapSnapshot,
 } from "@/sync/PosBootstrapSnapshot";
 
-const mockPreview = jest.mocked(getVunaMethod);
-const mockSubmit = jest.mocked(postVunaMethod);
 const item = {
   allow_negative_stock: false,
   available_qty: 4,
@@ -66,13 +68,13 @@ const item = {
   uom: "Nos",
 };
 
-function Checkout() {
+function Checkout({ items = [item] }: { items?: typeof item[] }) {
   const snapshot = useRootPosBootstrapSnapshot();
   const session = snapshot?.data?.pos_session;
   return <PosCheckoutScreen
     bootstrapData={snapshot?.data}
     currency="KES"
-    items={[item]}
+    items={items}
     onBack={jest.fn()}
     onComplete={jest.fn()}
     orderType="Invoice"
@@ -82,6 +84,8 @@ function Checkout() {
     transactionReady={Boolean(session?.ready && !snapshot?.isScopeInvalidated)}
   />;
 }
+
+beforeEach(() => jest.clearAllMocks());
 
 function snapshot(ready: boolean): PosBootstrapState {
   return {
@@ -140,4 +144,28 @@ it("keeps checkout mounted but never submits across closure until a new server p
   mockSubmit.mockResolvedValueOnce({ doctype: "Sales Invoice", name: "SINV-001" } as never);
   await fireEvent.press(screen.getByLabelText("Complete sale"));
   await waitFor(() => expect(mockSubmit).toHaveBeenCalledTimes(1));
+});
+
+it("renders checkout for a large cart after its POST preview succeeds", async () => {
+  const items = Array.from({ length: 25 }, (_, index) => ({
+    ...item,
+    item_code: `ITEM-${index}-${"X".repeat(160)}`,
+  }));
+  mockPreview.mockResolvedValue({
+    items: [], totals: { grand_total: 116, net_total: 100 },
+  });
+
+  await render(
+    <PosBootstrapSnapshotBoundary authState="signedIn" value={snapshot(true)}>
+      <Checkout items={items} />
+    </PosBootstrapSnapshotBoundary>,
+  );
+
+  await waitFor(() => expect(screen.getByLabelText("Complete sale")).toBeTruthy());
+  expect(mockPreview).toHaveBeenCalledWith(
+    "https://vuna.example.com", "sid-1", "vunapos.api.sales.preview_invoice",
+    expect.objectContaining({ items: expect.any(String) }), expect.any(AbortSignal),
+  );
+  expect(String(mockPreview.mock.calls[0]?.[3]?.items).length).toBeGreaterThan(4096);
+  expect(screen.queryByText(/non-JSON response/i)).toBeNull();
 });

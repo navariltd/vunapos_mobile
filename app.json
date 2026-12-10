@@ -32,6 +32,7 @@
         }
       ],
       "expo-secure-store",
+      ["expo-location", {"locationWhenInUsePermission": "Allow VunaPOS to fill in coordinates for this customer address."}],
       "expo-sharing",
       "expo-system-ui",
       [

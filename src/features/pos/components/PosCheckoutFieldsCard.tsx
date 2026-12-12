@@ -289,7 +289,8 @@ export function PosCheckoutFieldsCard({
  * choose-from-a-popup interaction as Select fields without allowing arbitrary
  * values to be submitted.
  */
-function PosCheckoutLinkComboBox({
+export function PosCheckoutLinkComboBox({
+  filters,
   disabled,
   field,
   invalid,
@@ -297,7 +298,8 @@ function PosCheckoutLinkComboBox({
   value,
 }: {
   disabled?: boolean;
-  field: PosCheckoutFieldDefinition;
+  field: import("../hooks/useCheckoutLinkOptions").SearchField;
+  filters?: string;
   invalid?: boolean;
   onChange: (fieldname: string, value: string) => void;
   value: string;
@@ -309,12 +311,16 @@ function PosCheckoutLinkComboBox({
   const linkSearch = useCheckoutLinkOptions(
     isVisible ? field : undefined,
     query,
+    filters,
   );
 
   function dismiss() {
     setIsVisible(false);
     setQuery("");
   }
+  const choices = field.fieldtype === "Select"
+    ? (field.options || "").split("\n").filter(v => v && v.toLowerCase().includes(query.toLowerCase())).map(value => ({value,label:value}))
+    : linkSearch.options;
 
   return (
     <>
@@ -377,14 +383,16 @@ function PosCheckoutLinkComboBox({
             {linkSearch.isLoading ? (
               <Text style={styles.fieldHelp}>Searching…</Text>
             ) : linkSearch.error ? (
-              <Text style={styles.errorText}>{linkSearch.error}</Text>
-            ) : linkSearch.options.length ? (
+              <View><Text style={styles.errorText}>{linkSearch.error}</Text>
+                <Pressable accessibilityRole="button" onPress={linkSearch.retry} style={styles.option}><Text style={styles.optionLabel}>Retry search</Text></Pressable>
+              </View>
+            ) : choices.length ? (
               <ScrollView
                 keyboardShouldPersistTaps="handled"
                 nestedScrollEnabled
                 style={styles.comboResultsScroll}
               >
-                {linkSearch.options.map((option) => (
+                {choices.map((option) => (
                   <Pressable
                   accessibilityLabel={`Select ${option.label}`}
                   key={option.value}

@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Text } from "react-native-paper";
 
 import { usePosBootstrap } from "@/features/pos/hooks/usePosBootstrap";
+import { CustomerAddressBook } from "../components/CustomerAddressBook";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { usePosCustomerDetails } from "@/features/pos/hooks/usePosCustomerDetails";
 import { PosFixedPageHeader } from "@/features/pos/components/PosFixedPageHeader";
@@ -436,11 +437,14 @@ export function PosCustomerDetailsScreen({
         ) : null}
       </DetailCard>
 
-      <DetailCard title="Primary address">
+      {details.data.addresses && bootstrap.data ? <DetailCard title="Addresses">
+        <CustomerAddressBook key={JSON.stringify([customer, bootstrap.data.pos_profile.name])} details={details.data}
+          profile={bootstrap.data.pos_profile.name} online={!isOffline} refresh={details.reload} />
+      </DetailCard> : <DetailCard title="Primary address">
         <Text style={[styles.detailText, { color: palette.onSurfaceMuted }]}>
           {address || "No permitted primary address available."}
         </Text>
-      </DetailCard>
+      </DetailCard>}
 
       <DetailCard title="Recent invoices">
         {details.data.invoices?.length ? (

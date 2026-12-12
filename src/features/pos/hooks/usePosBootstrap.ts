@@ -308,9 +308,9 @@ export function usePosBootstrap(options?: {
         // second request is a normal full snapshot, matching the SPA recovery path.
         if (
           since &&
-          cached?.bootstrap_version !== undefined &&
-          data.bootstrap_version !== undefined &&
-          data.bootstrap_version !== cached.bootstrap_version
+          ((cached?.bootstrap_version !== undefined && data.bootstrap_version !== undefined &&
+          data.bootstrap_version !== cached.bootstrap_version) ||
+          JSON.stringify(cached?.pos_profile.item_groups ?? null) !== JSON.stringify(data.pos_profile.item_groups ?? null))
         ) {
           data = requireBootstrapPayload(
             await getVunaMethod<PosBootstrapData>(

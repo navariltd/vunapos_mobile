@@ -2,7 +2,12 @@ import { cleanup, fireEvent, render } from "@testing-library/react-native";
 
 jest.mock("react-native-paper", () => ({
   Text: require("react-native").Text,
+  List: {Item: ({title,onPress}: {title:string;onPress:()=>void}) => {
+    const Text = require("react-native").Text;
+    return <Text accessibilityRole="button" onPress={onPress}>{title}</Text>;
+  }},
 }));
+jest.mock("@/features/restaurant/components/Sheet", () => ({Sheet: ({children}: React.PropsWithChildren) => children}));
 
 jest.mock("@/theme/AppearanceProvider", () => ({
   useAppearance: () => ({
@@ -33,9 +38,7 @@ describe("PosBottomNavigation", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Payments").props.accessibilityState).toEqual({
-      disabled: true,
-    });
+    expect(screen.queryByLabelText("Payments")).toBeNull();
   });
 
   it("opens Payments when customer payments are enabled", async () => {
@@ -47,6 +50,8 @@ describe("PosBottomNavigation", () => {
       />,
     );
 
+    expect(screen.getAllByLabelText(/^(Home|Sales|Payments|More|Close Shift)$/)
+      .map(item => item.props.accessibilityLabel)).toEqual(["Home", "Sales", "Payments", "More", "Close Shift"]);
     await fireEvent.press(screen.getByRole("tab", { name: "Payments" }));
 
     expect(onTabChange).toHaveBeenCalledWith("Payments");
@@ -86,9 +91,8 @@ describe("PosBottomNavigation", () => {
       />,
     );
 
-    expect(screen.getByLabelText("Customers").props.accessibilityState).toEqual({
-      disabled: true,
-    });
+    await fireEvent.press(screen.getByRole("button", { name: "More" }));
+    expect(screen.queryByText("Customers")).toBeNull();
   });
 
   it("opens Customers when customer management is enabled", async () => {
@@ -100,7 +104,8 @@ describe("PosBottomNavigation", () => {
       />,
     );
 
-    await fireEvent.press(screen.getByRole("tab", { name: "Customers" }));
+    await fireEvent.press(screen.getByRole("button", { name: "More" }));
+    await fireEvent.press(screen.getByText("Customers"));
 
     expect(onTabChange).toHaveBeenCalledWith("Customers");
   });

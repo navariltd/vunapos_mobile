@@ -179,15 +179,16 @@ export function SignInScreen() {
           >
             Forgot password?
           </Button>
-          <Button
-            mode="text"
-            onPress={() => router.push("/(auth)/company-url")}
-            style={styles.changeCompanyButton}
-          >
-            Change company URL
-          </Button>
         </FadeIn>
       </KeyboardAwareFormScroll>
+      <Button
+        mode="text"
+        textColor={palette.onSurfaceMuted}
+        onPress={() => router.push("/(auth)/company-url")}
+        style={styles.changeSiteButton}
+      >
+        Change site
+      </Button>
     </Screen>
   );
 }
@@ -254,8 +255,9 @@ const styles = StyleSheet.create({
   submitContent: {
     height: 46,
   },
-  changeCompanyButton: {
+  changeSiteButton: {
     alignSelf: "center",
+    marginBottom: spacing.xs,
   },
   forgotPasswordButton: {
     alignSelf: "center",

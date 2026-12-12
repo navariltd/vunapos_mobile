@@ -244,6 +244,7 @@ export type PosBootstrapData = {
   payment_modes: PosPaymentMode[];
   pos_session?: PosSession;
   pos_profile: {
+    item_groups?: string[] | null;
     allow_credit_sales?: boolean;
     company?: string;
     warehouse?: string;
@@ -573,7 +574,13 @@ export type PosInvoicePaymentEntry = {
   unallocated_amount: number;
 };
 
+export type AddressField = { name: string; type: string; label: string; options?: string; readonly?: boolean; required?: boolean };
+export type AddressForm = { fields: AddressField[]; values: Record<string, string> };
+export type AddressBookRow = PosCustomerShippingAddress & { modified: string; address_type?: string; can_edit?: boolean; form?: AddressForm };
 export type PosCustomerDetails = {
+  addresses?: AddressBookRow[];
+  can_add_address?: boolean;
+  new_address_form?: AddressForm | null;
   address?: PosCustomerAddress | null;
   as_of: string;
   balance: number;

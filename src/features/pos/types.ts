@@ -244,6 +244,7 @@ export type PosBootstrapData = {
   payment_modes: PosPaymentMode[];
   pos_session?: PosSession;
   pos_profile: {
+    item_groups?: string[] | null;
     allow_credit_sales?: boolean;
     company?: string;
     warehouse?: string;

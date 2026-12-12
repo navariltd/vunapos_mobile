@@ -176,7 +176,7 @@ describe('authentication screens', () => {
       await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
       await waitFor(() => expect(screen.getByText('Sign-in failed. Check your details and try again.')).toBeTruthy());
-      await fireEvent.press(screen.getByRole('button', { name: 'Change company URL' }));
+      await fireEvent.press(screen.getByRole('button', { name: 'Change site' }));
       expect(mockRouter.push).toHaveBeenCalledWith('/(auth)/company-url');
     });
   });

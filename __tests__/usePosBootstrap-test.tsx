@@ -633,7 +633,10 @@ describe("usePosBootstrap", () => {
     );
   });
 
-  it("falls back to a full snapshot when the bootstrap version changes", async () => {
+  it.each([
+    { change: "bootstrap version", version: 7, groups: undefined },
+    { change: "allowed item groups", version: 6, groups: ["Fresh Milk"] },
+  ])("falls back to a full snapshot when the $change changes", async ({version,groups}) => {
     await posCache.write(
       {
         resource: "workspace-configuration",
@@ -664,19 +667,19 @@ describe("usePosBootstrap", () => {
     mockGetVunaMethod
       .mockResolvedValueOnce({
         server_time: "2026-09-26 09:01:00",
-        bootstrap_version: 7,
+        bootstrap_version: version,
         mode: "delta",
         items: [{ item_code: "DELTA-001", item_name: "Delta item" }],
         payment_modes: [],
-        pos_profile: { name: "POS-001" },
+        pos_profile: { name: "POS-001", item_groups: groups },
       })
       .mockResolvedValueOnce({
         server_time: "2026-09-26 09:02:00",
-        bootstrap_version: 7,
+        bootstrap_version: version,
         mode: "full",
         items: [{ item_code: "FRESH-001", item_name: "Fresh item" }],
         payment_modes: [],
-        pos_profile: { name: "POS-001" },
+        pos_profile: { name: "POS-001", item_groups: groups },
       });
 
     const hook = await renderHook(() => usePosBootstrap());

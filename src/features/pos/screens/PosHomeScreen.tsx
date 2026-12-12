@@ -103,6 +103,7 @@ export function PosHomeScreen({
     manageFreshness: false,
   });
   const itemSearch = usePosItemSearch({
+    itemGroups: bootstrap.data?.pos_profile.item_groups,
     customer: useBootstrapCatalogue ? undefined : pricingContext?.customer,
     enabled: true,
     // Bootstrap rows are the local-first catalogue. The hook only falls back

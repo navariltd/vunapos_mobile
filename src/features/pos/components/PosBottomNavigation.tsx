@@ -1,7 +1,8 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { Text } from "react-native-paper";
+import { List, Text } from "react-native-paper";
+import { StockMoreSheet } from "@/features/stock/StockMoreSheet";
 
 import { PosNavigationTab } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
@@ -11,43 +12,53 @@ const navigationItems = [
   { icon: "home-outline", label: "Home", tab: "Home" },
   { icon: "receipt-text-outline", label: "Sales", tab: "Invoices" },
   { icon: "credit-card-outline", label: "Payments", tab: "Payments" },
-  { icon: "account-group-outline", label: "Customers", tab: "Customers" },
-  { icon: "logout-variant", label: "Close Shift", tab: "Close Shift" },
 ] as const;
 
 type PosBottomNavigationProps = {
+  onOpenSettings?: () => void;
+  stockProfile?: string;
   activeTab: PosNavigationTab;
   customersEnabled?: boolean;
   onTabChange: (tab: PosNavigationTab) => void;
   paymentsEnabled?: boolean;
 };
 
-function isImplementedTab(
-  tab: PosNavigationTab,
-  customersEnabled: boolean,
-  paymentsEnabled: boolean,
-): boolean {
-  return (
-    tab === "Home" ||
-    tab === "Invoices" ||
-    tab === "Close Shift" ||
-    (tab === "Customers" && customersEnabled) ||
-    (tab === "Payments" && paymentsEnabled)
-  );
-}
-
-/** Native tabs become interactive only when their required profile feature is available. */
 export function PosBottomNavigation({
+  onOpenSettings,
+  stockProfile,
   activeTab,
   customersEnabled = false,
   onTabChange,
   paymentsEnabled = false,
 }: PosBottomNavigationProps) {
-  return <WorkspaceBottomBar
-    activeTab={activeTab}
-    items={navigationItems.map(item => ({ ...item, disabled: !isImplementedTab(item.tab, customersEnabled, paymentsEnabled) }))}
-    onTabChange={onTabChange}
-  />;
+  return <WorkspaceNavigation<PosNavigationTab> activeTab={activeTab} stockProfile={stockProfile}
+    primary={navigationItems.filter(item=>item.tab !== "Payments" || paymentsEnabled)}
+    closeShift="Close Shift" showMore onTabChange={onTabChange}
+    actions={[
+      ...(customersEnabled ? [{label:"Customers",icon:"account-group-outline" as const, run:()=>onTabChange("Customers")}] : []),
+      ...(onOpenSettings ? [{label:"Profile & settings",icon:"account-circle-outline" as const,run:onOpenSettings}] : []),
+    ]}/>;
+}
+
+type Icon = ComponentProps<typeof MaterialCommunityIcons>["name"];
+/** Shared order and behavior; each workspace supplies only authorized destinations. */
+export function WorkspaceNavigation<T extends string>({activeTab,primary,closeShift,showMore,
+  actions,onTabChange,stockProfile,bottomInset}:{
+  activeTab?:string; primary: readonly {tab:T;label:string;icon:Icon}[];
+  closeShift?:T; showMore:boolean; actions:{label:string;icon:Icon;run:()=>void}[];
+  onTabChange:(tab:T)=>void; stockProfile?:string; bottomInset?:number;
+}) {
+  const [open,setOpen]=useState(false);
+  return <><WorkspaceBottomBar<T | "__more"> activeTab={activeTab} bottomInset={bottomInset}
+    items={[...primary,
+      ...(showMore ? [{tab:"__more" as const,label:"More",icon:"dots-horizontal" as const,menuExpanded:open}] : []),
+      ...(closeShift ? [{tab:closeShift,label:"Close Shift",icon:"logout-variant" as const}] : [])]}
+    onTabChange={tab=>tab==="__more" ? setOpen(true) : onTabChange(tab as T)} />
+    {showMore && <StockMoreSheet profile={stockProfile} visible={open} onClose={()=>setOpen(false)}>
+      {actions.map(({label,icon,run})=><List.Item key={label} title={label}
+        left={p=><List.Icon {...p} icon={icon}/>} onPress={()=>{setOpen(false);run()}}/>)}
+    </StockMoreSheet>}
+  </>;
 }
 
 export function WorkspaceBottomBar<T extends string>({ activeTab, items, onTabChange, bottomInset = 0 }: {

@@ -1,15 +1,16 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { Text } from "react-native-paper";
+import { BrandMark } from "@/components/brand/BrandMark";
 
 import { WorkspaceSettingsSheet } from "@/features/shell/components/WorkspaceSettingsSheet";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { PosOrderType } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
-import { radii, spacing, typography } from "@/theme/tokens";
+import { radii, spacing } from "@/theme/tokens";
 
 type PosTopBarProps = {
+  settingsVisible:boolean;
+  setSettingsVisible:(visible:boolean)=>void;
   orderType: PosOrderType;
   onLocalDataCleared: () => void;
   onOrderTypeChange: (orderType: PosOrderType) => void;
@@ -17,12 +18,12 @@ type PosTopBarProps = {
 };
 
 export function PosTopBar({
+  settingsVisible,setSettingsVisible,
   orderType,
   onLocalDataCleared,
   onOrderTypeChange,
   allowOrderTypeChange,
 }: PosTopBarProps) {
-  const [settingsVisible, setSettingsVisible] = useState(false);
   const { clearLocalPosData, signOut } = useAppSession();
   const { palette } = useAppearance();
 
@@ -43,7 +44,9 @@ export function PosTopBar({
         { backgroundColor: palette.surface, borderBottomColor: palette.border },
       ]}
     >
-      <Text style={[styles.brand, { color: palette.onSurface }]}>VunaPOS</Text>
+      <View accessible accessibilityRole="image" accessibilityLabel="VunaPOS">
+        <BrandMark size="small" />
+      </View>
       <Pressable
         accessibilityLabel="Open workspace settings"
         onPress={() => setSettingsVisible(true)}
@@ -82,10 +85,6 @@ const styles = StyleSheet.create({
     height: 48,
     justifyContent: "space-between",
     paddingHorizontal: spacing.md,
-  },
-  brand: {
-    fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.body,
   },
   profileButton: {
     alignItems: "center",

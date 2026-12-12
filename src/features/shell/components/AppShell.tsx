@@ -8,6 +8,7 @@ import { PosNavigationTab, PosOrderType } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
 
 type AppShellProps = PropsWithChildren<{
+  stockProfile?: string;
   activeTab: PosNavigationTab;
   onOrderTypeChange: (orderType: PosOrderType) => void;
   onTabChange: (tab: PosNavigationTab) => void;
@@ -19,6 +20,7 @@ type AppShellProps = PropsWithChildren<{
 }>;
 
 export function AppShell({
+  stockProfile,
   activeTab,
   children,
   onOrderTypeChange,
@@ -31,9 +33,11 @@ export function AppShell({
 }: AppShellProps) {
   const { palette } = useAppearance();
   const [localDataGeneration, setLocalDataGeneration] = useState(0);
+  const [settingsVisible,setSettingsVisible] = useState(false);
   return (
     <Screen style={{ backgroundColor: palette.background }}>
       <PosTopBar
+        settingsVisible={settingsVisible} setSettingsVisible={setSettingsVisible}
         onLocalDataCleared={() => setLocalDataGeneration((value) => value + 1)}
         allowOrderTypeChange={allowOrderTypeChange}
         onOrderTypeChange={onOrderTypeChange}
@@ -44,6 +48,8 @@ export function AppShell({
       </View>
       {showBottomNavigation ? (
         <PosBottomNavigation
+          onOpenSettings={()=>setSettingsVisible(true)}
+          stockProfile={stockProfile}
           activeTab={activeTab}
           customersEnabled={customersEnabled}
           onTabChange={onTabChange}

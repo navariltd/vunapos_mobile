@@ -354,6 +354,7 @@ export function PosWorkspaceScreen() {
 
   return (
     <AppShell
+      stockProfile={sessionReady && !salespersonLocked ? posProfile : undefined}
       activeTab={activeTab}
       allowOrderTypeChange={posProfileConfig?.allow_order_type_change !== false}
       customersEnabled={allowsCustomerManagement}

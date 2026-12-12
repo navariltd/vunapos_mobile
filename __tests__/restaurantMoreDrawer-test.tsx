@@ -18,6 +18,7 @@ it("keeps the current destination until the user chooses a drawer item", async (
     navigation: { navigate, emit: jest.fn() },
   } as unknown as BottomTabBarProps;
   await render(<PaperProvider><RestaurantTabBar {...props} visible={tabs} /></PaperProvider>);
+  expect(screen.getByRole("tab", { name: "Close Shift" })).toBeTruthy();
   await fireEvent.press(screen.getByRole("button", { name: "More" }));
   expect(screen.getByText("Sales history")).toBeTruthy();
   expect(screen.queryByText("Payments")).toBeNull();

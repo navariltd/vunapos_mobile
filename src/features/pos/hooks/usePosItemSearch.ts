@@ -7,6 +7,7 @@ import { FrappeClientError, getVunaMethod } from "@/services/frappeClient";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
 
 type UsePosItemSearchArgs = {
+  itemGroups?: string[] | null;
   customer?: string;
   enabled?: boolean;
   initialItems?: PosCatalogueItem[];
@@ -56,6 +57,7 @@ function serverSearchTerm(query: string) {
  * authoritative catalogue once it arrives and must not silently truncate it.
  */
 export function usePosItemSearch({
+  itemGroups,
   customer,
   enabled = true,
   initialItems,
@@ -88,6 +90,7 @@ export function usePosItemSearch({
     companyUrl && sessionId && posProfile && needsServerRequest
       ? {
           query: {
+            ...(itemGroups && { itemGroups: JSON.stringify(itemGroups) }),
             customer: customer || null,
             limit: loadAll && !debouncedQuery ? 0 : 60,
             priceList: priceList || null,

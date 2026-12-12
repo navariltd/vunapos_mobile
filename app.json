@@ -12,6 +12,10 @@
       "icon": "./assets/images/vuna-logo.png"
     },
     "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundColor": "#F15D03"
+      },
       "predictiveBackGestureEnabled": false,
       "package": "ke.co.navari.vunapos",
       "versionCode": 1

@@ -13,7 +13,7 @@ export type Item = {
 	uoms?: { uom: string; conversion_factor: number }[];
 };
 export type Allocation = { batch_no?: string; serial_no?: string; qty: string };
-export type Line = { item: Item; qty: string; uom: string; rate: string; tracking?: Allocation[] };
+export type Line = { item: Item; qty: string; uom: string; rate: string; tracking?: Allocation[]; extra?:Record<string,string> };
 export const code = (item: Item) => item.item_code || item.name;
 export const factorOf = (row: Line) => row.uom === row.item.stock_uom ? 1 :
 	Number(row.item.uoms?.find(u => u.uom === row.uom)?.conversion_factor);
@@ -65,6 +65,7 @@ export function entryPayload(
 		)
 			throw Error("Enter a positive valuation rate.");
 		return {
+			...row.extra,
 			item_code: code(row.item),
 			qty,
 			...(row.uom !== row.item.stock_uom && { uom: row.uom }),

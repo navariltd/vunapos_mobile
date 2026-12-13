@@ -17,6 +17,7 @@ import {
 } from "@/services/frappeClient";
 import { Choice, code, entryPayload, Item, Line } from "./model";
 import { StockItemRow } from "./StockItemRow";
+import type { Draft, Form } from "./stockDraft";
 
 const prefix = "vunapos.api.stock.";
 type Cap = {
@@ -26,7 +27,6 @@ type Cap = {
 	can_view_entries?: boolean;
 	can_view_requests?: boolean;
 };
-type Form = { choices: Choice[]; warehouses: string[]; currency: string };
 type Saved = {
 	name: string;
 	docstatus: number;
@@ -331,7 +331,8 @@ function Items({
 	);
 }
 
-function Editor({
+export function Editor({
+	draft,
 	mode,
 	cap,
 	read,
@@ -344,15 +345,18 @@ function Editor({
 	write: Write;
 	close: () => void;
 }) {
-	const [form, configure] = useState<Form | null>(null);
+	const [form, configure] = useState<Form | null>(draft?.form ?? null);
 	const [attempt,retry] = useState(0);
-	const [choice, choose] = useState<Choice | null>(null),
-		[source, from] = useState(cap.warehouse),
-		[target, to] = useState(cap.warehouse);
+	const [choice, choose] = useState<Choice | null>(draft?.choice ?? null),
+		[source, from] = useState(draft?.source ?? cap.warehouse),
+		[target, to] = useState(draft?.target ?? cap.warehouse);
+	const [notes,setNotes] = useState(draft?.notes ?? "");
+	const itemRead:Read=useCallback((method,args,signal)=>read(method,draft && method==="stock_entry_items"?{...args,name:draft.name}:args,signal),[draft,read]);
 	const [active, activate] = useState<string|null>(null);
-	const [inputs, setInputs] = useState<Line[]>([]),
-		[outputs, setOutputs] = useState<Line[]>([]);
+	const [inputs, setInputs] = useState<Line[]>(draft?.inputs ?? []),
+		[outputs, setOutputs] = useState<Line[]>(draft?.outputs ?? []);
 	const [date, setDate] = useState(() => {
+	draft?:Draft;
 		const d = new Date();
 		return [
 			d.getFullYear(),
@@ -368,16 +372,17 @@ function Editor({
 		key = useRef<string | null>(null);
 	const req = mode === "request",
 		layout = choice?.layout;
+		if(draft?.date)return draft.date;
 	const {palette} = useAppearance();
 	const backToStock = close;
 	useEffect(()=>{
-		if (mode !== "entry") return;
+		if (mode !== "entry" || draft) return;
 		const ac = new AbortController();
 		void read<Form>("stock_entry_form",{},ac.signal)
 			.then(value=>{if (!ac.signal.aborted) configure(value)})
 			.catch(e=>{if (!ac.signal.aborted) fail(message(e))});
 		return ()=>ac.abort();
-	},[mode,read,attempt]);
+	},[mode,read,attempt,draft]);
 	async function action(fn: () => Promise<void>) {
 		if (lock.current) return;
 		lock.current = true;
@@ -418,7 +423,7 @@ function Editor({
 			);
 		else change();
 	}
-	async function save() {
+	async function save(hold=false) {
 		if (req) {
 			if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
 				throw Error("Enter the required date as YYYY-MM-DD.");
@@ -446,12 +451,14 @@ function Editor({
 		} else if (choice) {
 			const payload = entryPayload(choice, source, target, inputs, outputs);
 			try {
-				record(await write<Saved>("create_stock_entry", payload));
+				record(await write<Saved>(draft?"update_stock_entry":"create_stock_entry", draft?
+					{...payload,name:draft.name,modified:draft.modified,values:notes || draft.notes?{remarks:notes}:{}}:payload));
 			} catch (e) {
 				if (isFrappeConnectionError(e)) {
 					block(true);
 					throw Error(
-						"The save was not confirmed. Check Stock Entry in Desk before creating another draft.",
+					...(draft ? {draft_name:draft.name,draft_modified:draft.modified,notes,hold} : {}),
+						"The save was not confirmed. Reopen the stock document to check its current state.",
 					);
 				}
 				throw e;
@@ -463,7 +470,7 @@ function Editor({
 			<View style={{flexDirection:"row",alignItems:"center",backgroundColor:palette.surface,borderBottomWidth:1,borderColor:palette.borderSubtle,paddingVertical:spacing.sm}}>
 				<IconButton icon="arrow-left" accessibilityLabel={mode ? "Back to stock" : "Back to POS"} onPress={leave} disabled={busy}/>
 				<View style={{flex:1,paddingRight:spacing.md}}>
-					<Text accessibilityRole="header" variant="titleLarge">{!mode ? "Stock" : req ? "Material request" : "Stock entry"}</Text>
+					<Text accessibilityRole="header" variant="titleLarge">{draft?"Edit "+draft.name:req ? "Material request" : "Stock entry"}</Text>
 					<Text variant="bodySmall" style={{color:palette.onSurfaceMuted}}>{cap.warehouse}</Text>
 				</View>
 			</View>
@@ -600,7 +607,7 @@ function Editor({
 							}
 							request={req}
 							inward={layout === "receipt"}
-							read={read}
+							read={itemRead}
 							rows={inputs}
 							update={setInputs}
 							other={outputs}
@@ -615,7 +622,7 @@ function Editor({
 							warehouse={target}
 							request={false}
 							inward
-							read={read}
+							read={itemRead}
 							rows={outputs}
 							update={setOutputs}
 							other={inputs}
@@ -633,12 +640,18 @@ function Editor({
 							mode="contained"
 							loading={busy}
 							disabled={busy || uncertain || !inputs.length}
-							onPress={() => void action(save)}
+							onPress={() => {
+								if(req && draft?.submitRequest) Alert.alert("Submit "+draft.name+"?","This saves your changes and submits the material request.",[
+									{text:"Cancel",style:"cancel"},{text:"Submit",onPress:()=>void action(save)}]);
+								else void action(save);
+							}}
 						>
-							{req ? "Send transfer request" : "Save draft"}
+							{draft ? (req && draft.submitRequest?"Save and submit":"Save") : req ? "Send transfer request" : "Save draft"}
 						</Button>
 					</View>
+					{draft && <TextInput label={req?"Notes":"Remarks"} value={notes} onChangeText={setNotes} multiline/>}
 			)}
 		</View>
 	);
 }
+						{req && draft && <Button disabled={busy || !inputs.length} onPress={()=>void action(()=>save(true))}>Save and hold</Button>}

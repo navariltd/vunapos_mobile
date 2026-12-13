@@ -21,6 +21,7 @@ import type { Draft, Form } from "./stockDraft";
 
 const prefix = "vunapos.api.stock.";
 type Cap = {
+	can_receive?: boolean;
 	warehouse: string;
 	can_request: boolean;
 	can_create_entry: boolean;

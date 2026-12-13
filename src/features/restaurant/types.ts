@@ -228,6 +228,7 @@ export type InvoiceDTO = {
   doctype: string;
   name: string;
   docstatus: 0 | 1 | 2;
+  queue_status?: string | null;
   customer?: string;
   customer_name?: string;
   selling_price_list?: string;

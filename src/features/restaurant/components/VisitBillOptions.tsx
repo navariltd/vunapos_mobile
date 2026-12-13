@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { pendingBill } from "@/features/restaurant/logic/pendingBill";
 import { Button, Text, TextInput } from "react-native-paper";
 import { usePosCustomerLoyalty } from "@/features/pos/hooks/usePosCustomerLoyalty";
 import { usePosCustomerShippingAddresses } from "@/features/pos/hooks/usePosCustomerShippingAddresses";
@@ -115,20 +116,19 @@ export function VisitWorkflow({
 	changed: () => void;
 }) {
 	const r = useRestaurant();
+	const pending = pendingBill(bill.invoice);
 	const flow = usePosWorkflowActions({
 		doctype: bill.invoice.doctype,
 		name: bill.invoice.name,
-		posProfile: r.posProfile,
+		posProfile: pending?.workflow ? r.posProfile : undefined,
 	});
 	return (
 		<>
 			<Text>
-				{bill.invoice.docstatus === 2
-					? "This invoice was cancelled. Ask accounts to reconcile any receipts."
-					: "This invoice is saved, not submitted. Do not collect the payment again. The table stays assigned until submission."}
+				{pending ? `${pending.title}. ${pending.message}` : "Invoice submitted."}
 			</Text>
-			{!!flow.error && <Text accessibilityRole="alert">{flow.error}</Text>}
-			{bill.invoice.docstatus === 0 &&
+			{pending?.workflow && !!flow.error && <Text accessibilityRole="alert">{flow.error}</Text>}
+			{pending?.workflow &&
 				flow.actions.map((a) => (
 					<Button
 						key={a.action}
@@ -140,7 +140,7 @@ export function VisitWorkflow({
 						{a.action} → {a.next_state}
 					</Button>
 				))}
-			{!flow.isLoading && !flow.actions.length && (
+			{pending?.workflow && !flow.isLoading && !flow.actions.length && (
 				<Text>No approval action is available to you.</Text>
 			)}
 		</>

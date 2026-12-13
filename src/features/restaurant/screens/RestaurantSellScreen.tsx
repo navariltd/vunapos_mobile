@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { pendingBill } from "@/features/restaurant/logic/pendingBill";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspace";
@@ -89,6 +90,7 @@ export function RestaurantSellScreen() {
   const [ticket, setTicket] = useState<string | null>(null);
   const [billOpen, setBillOpen] = useState(false);
   const [settled, setSettled] = useState<SessionSettlementDTO | null>(null);
+  const pending = settled && pendingBill(settled.invoice);
   const receipt = useReceipt();
 
   // Opened from Orders: show the visit's placed orders once Sell is focused and the
@@ -556,7 +558,7 @@ export function RestaurantSellScreen() {
           description={`${settled.invoice.doctype} ${settled.invoice.name}`}
           footer={
             <>
-              {settled.invoice.docstatus === 0 ? <Button onPress={()=>{setSettled(null);setTimeout(()=>setBillOpen(true),MODAL_SETTLE_MS);}}>Review approval</Button> : <>
+              {pending ? (pending.workflow && <Button onPress={()=>{setSettled(null);setTimeout(()=>setBillOpen(true),MODAL_SETTLE_MS);}}>Review approval</Button>) : <>
               <Button disabled={Boolean(receipt.working)} loading={receipt.working === "share"} onPress={() => void receipt.share(settled.invoice)}>
                 Share
               </Button>
@@ -584,19 +586,18 @@ export function RestaurantSellScreen() {
             setSettled(null);
             startNewSale();
           }}
-          title={settled.invoice.docstatus === 0 ? "Awaiting approval" : settled.session.walkout_reason ? "Walkout recorded" :
+          title={pending ? pending.title : settled.session.walkout_reason ? "Walkout recorded" :
             settled.invoice.totals.outstanding_amount ? "Invoice submitted" : "Paid"}
           visible
         >
           <Text style={[styles.contextText, { color: palette.onSurface }]}>
-            {settled.invoice.docstatus === 0 ? "Saved for workflow approval. Do not collect payment again." :
+            {pending ? pending.message :
               settled.session.walkout_reason ? "The unpaid balance remains due from the customer." :
               settled.invoice.totals.outstanding_amount ? `Outstanding: ${formatMoney(settled.invoice.totals.outstanding_amount, currency, precision)}.` :
               `${formatMoney(settled.invoice.totals.paid_amount ?? settled.invoice.totals.grand_total, currency, precision)} received.`}
-            {settled.invoice.totals.change_amount ? ` Change: ${formatMoney(settled.invoice.totals.change_amount, currency, precision)}.` : ""}
+            {!pending && settled.invoice.totals.change_amount ? ` Change: ${formatMoney(settled.invoice.totals.change_amount, currency, precision)}.` : ""}
           </Text>
-          <Text style={[styles.contextMuted, { color: palette.onSurfaceMuted }]}>{settled.invoice.docstatus === 0
-            ? "Workflow approval is still required. The tables remain assigned." : "The tables are free for the next guests."}</Text>
+          {!pending && <Text style={[styles.contextMuted, { color: palette.onSurfaceMuted }]}>The tables are free for the next guests.</Text>}
           {receipt.error ? <Text style={{ color: palette.error }}>{receipt.error}</Text> : null}
         </Sheet>
       ) : null}

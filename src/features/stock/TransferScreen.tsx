@@ -8,12 +8,14 @@ import {FrappeClientError} from "@/services/frappeClient";
 import {useAppearance} from "@/theme/AppearanceProvider";
 import {spacing} from "@/theme/tokens";
 import {useStockAccess} from "./StockLauncher";
+import {ReceiptInspection} from "./ReceiptInspection";
 import {receiptQuantities,type ReceiveCommand,type Transfer,type Receipt} from "./receiveTransfer";
 
 export function TransferScreen({profile,name,scope,close}:{profile:string;name:string;scope:string|null;close:()=>void}){
   const {cap,isOnline,read,write,error:accessError,retry}=useStockAccess(profile);
   const {palette}=useAppearance();
   const [receipt,open]=useState("");
+  const [inspection,inspect]=useState("");
   const [version,refresh]=useState(0);
   const key=JSON.stringify([receipt,version]);
   const [data,setData]=useState<{key:string;transfer?:Transfer;receipt?:Receipt;error?:string}>();
@@ -81,6 +83,8 @@ export function TransferScreen({profile,name,scope,close}:{profile:string;name:s
   }
   const resumable=t?.receipts.some(p=>p.docstatus===0&&!p.has_other_warehouses);
   const accepting=!!t?.fingerprint&&!resumable&&!pending&&!recovery.error&&!!journal;
+  if(inspection && permitted)return <ReceiptInspection source={name} receipt={receipt} row={inspection}
+    online={isOnline} read={read} write={write} close={()=>{inspect("");reload()}}/>;
   return <SafeAreaView style={{flex:1,backgroundColor:palette.background}}>
     <View style={{flexDirection:"row",alignItems:"center"}}><IconButton icon="arrow-left" accessibilityLabel="Back" onPress={back} disabled={busy}/>
       <View style={{flex:1}}><Text accessibilityRole="header" variant="titleMedium">{receipt||name}</Text>
@@ -104,7 +108,10 @@ export function TransferScreen({profile,name,scope,close}:{profile:string;name:s
           {pending && <Text>A previous receipt is unconfirmed. Retry it without changing its quantities.</Text>}
           {(accepting||pending) && <Button mode="contained" disabled={busy||!journal} onPress={receive}>{pending?"Retry same receipt":"Review receipt"}</Button>}
         </>:r?<><Text variant="titleMedium">{r.workflow?.state||(r.docstatus===1?"Submitted":"Draft")}</Text>
-          {r.items.map(i=><List.Item key={i.name} title={i.item_name||i.item_code} description={i.qty+" "+i.uom}/>)}
+          {r.items.map(i=><View key={i.name}><List.Item title={i.item_name||i.item_code}
+            description={[i.qty+" "+i.uom,i.inspection?.required||i.inspection?.view_url?i.inspection.status:""].filter(Boolean).join(" · ")}/>
+            {(i.inspection?.view_url||i.inspection?.create_url)&&<Button onPress={()=>inspect(i.name)}>
+              {i.inspection.view_url?"View inspection":"Inspect item"}</Button>}</View>)}
           {!!r.blocking_reason && <Text>{r.blocking_reason}</Text>}
           {r.inspection_messages.map((m,i)=><Text key={i}>{m}</Text>)}
           {r.docstatus===0&&!r.has_other_warehouses&&!r.blocking_reason && (r.workflow?r.workflow.actions.map(a=><Button disabled={busy} key={a.action} onPress={()=>complete(a.action)}>{a.action}</Button>):

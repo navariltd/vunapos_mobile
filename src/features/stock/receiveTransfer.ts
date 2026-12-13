@@ -5,7 +5,9 @@ export type Transfer = {name:string;warehouse:string;status:string;fingerprint:s
   receipts:{name:string;docstatus:number;has_other_warehouses:boolean}[]};
 export type Receipt = {name:string;docstatus:number;review:string;blocking_reason?:string;inspection_messages:string[];
   can_submit:boolean;has_other_warehouses:boolean;workflow?:{state:string;actions:{action:string;next_state:string}[]};
-  items:{name:string;item_code:string;item_name:string;qty:number;uom:string}[]};
+  items:{name:string;item_code:string;item_name:string;qty:number;uom:string;inspection?:{
+    required:boolean;blocked:boolean;status:string;view_url?:string|null;create_url?:string|null;
+  }}[]};
 export function receiptQuantities(items:TransitItem[], amounts:Record<string,string>, parts:Record<string,string[]>) {
   const quantities=items.filter(i=>i.remaining_qty>0).map(i=>{
     const tracked=i.tracking?.length;

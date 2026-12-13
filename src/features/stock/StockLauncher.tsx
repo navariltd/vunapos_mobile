@@ -81,12 +81,17 @@ export function useStockAccess(profile: string) {
 }
 
 type Kind = "request" | "entry";
-export function StockWorkspace({profile, close, mode, onNew, focused=true}:{profile:string;close:()=>void;mode?:Kind;onNew?:(kind:Kind)=>void;focused?:boolean}) {
+export type StockHistoryNav = {
+	open:(kind:Kind|"transit",name:string)=>void;
+	restore:()=>string|null;
+	remember:(tab:string)=>void;
+};
+export function StockWorkspace({profile, close, mode, onNew, history, focused=true}:{profile:string;close:()=>void;mode?:Kind;onNew?:(kind:Kind)=>void;history?:StockHistoryNav;focused?:boolean}) {
 	const {cap,read,write,isOnline,error,retry} = useStockAccess(profile);
 	const {palette} = useAppearance();
 	const [choosing, choose] = useState(false);
 	const open = (kind:Kind) => { choose(false); onNew?.(kind); };
-	const permitted = cap && (mode === "entry" ? cap.can_create_entry : mode === "request" ? cap.can_request : cap.can_request || cap.can_create_entry || cap.can_view_entries || cap.can_view_requests);
+	const permitted = cap && (mode === "entry" ? cap.can_create_entry : mode === "request" ? cap.can_request : cap.can_receive || cap.can_request || cap.can_create_entry || cap.can_view_entries || cap.can_view_requests);
 	return <SafeAreaView style={{flex:1,backgroundColor:palette.background}}>
 		{cap && permitted ? mode ? <Editor mode={mode} cap={cap} read={read} write={write} close={close}/> : <>
 			<View style={{flexDirection:"row",alignItems:"center",paddingRight:spacing.md,paddingVertical:spacing.sm,borderBottomWidth:1,borderColor:palette.borderSubtle}}>
@@ -95,7 +100,7 @@ export function StockWorkspace({profile, close, mode, onNew, focused=true}:{prof
 				{(cap.can_create_entry || cap.can_request) && <Button mode="contained" icon="plus" onPress={()=>choose(true)}>New</Button>}
 			</View>
 			<KeyboardAwareFormScroll contentContainerStyle={{padding:spacing.md,gap:spacing.md}}>
-				{cap.can_view_entries || cap.can_view_requests ? <StockHistory read={read} cap={cap} focused={focused}/> : <Text>No stock history is available with your permissions.</Text>}
+				{cap.can_receive || cap.can_view_entries || cap.can_view_requests ? <StockHistory nav={history} read={read} cap={cap} focused={focused}/> : <Text>No stock history is available with your permissions.</Text>}
 			</KeyboardAwareFormScroll>
 			{choosing && <Sheet visible title="New stock document" onClose={()=>choose(false)}>
 				{cap.can_request && <List.Item title="Material request" onPress={()=>open("request")}/>}
@@ -111,10 +116,17 @@ export function StockWorkspace({profile, close, mode, onNew, focused=true}:{prof
 	</SafeAreaView>;
 }
 
-type RecentRow = {name:string; posting_date?:string; transaction_date?:string; stock_entry_type?:string; display_status?:string};
-function StockHistory({cap,read,focused}:{cap:Cap;read:Read;focused:boolean}) {
-	const [kind, setKind] = useState<"entries"|"requests">(cap.can_view_entries ? "entries" : "requests");
-	const [submitted, setSubmitted] = useState(false);
+type RecentRow = {name:string; posting_date?:string; transaction_date?:string; stock_entry_type?:string; display_status?:string;receipt_status?:string};
+function StockHistory({cap,read,focused,nav}:{cap:Cap;read:Read;focused:boolean;nav?:StockHistoryNav}) {
+	const [tab,setTab] = useState(()=>nav?.restore() ?? "");
+	const [savedKind,status] = tab.split(":");
+	const kinds = [cap.can_view_entries && "entries",cap.can_view_requests && "requests",cap.can_receive && "transit"].filter(Boolean);
+	const kind = kinds.includes(savedKind) ? savedKind : kinds[0];
+	const submitted = kind===savedKind && status==="submitted";
+	function select(k:string,s:boolean) {
+		const value=k+":"+(s?"submitted":"draft");
+		setTab(value);setPage(0);nav?.remember(value);
+	}
 	const [version,retry] = useState(0);
 	const [page,setPage] = useState(0);
 	const [result,setResult] = useState<{key:string;rows:RecentRow[];error?:string}>();
@@ -122,7 +134,7 @@ function StockHistory({cap,read,focused}:{cap:Cap;read:Read;focused:boolean}) {
 	useEffect(()=>{
 		const ac=new AbortController();
 		if (!focused) return;
-		void read<RecentRow[]>(kind==="entries"?"pos_stock_entries":"list_requests",{docstatus:submitted?"1":"0",start:String(page*20)},ac.signal)
+		void read<RecentRow[]>(kind==="transit"?"list_transit":kind==="entries"?"pos_stock_entries":"list_requests",{...(kind==="transit"?{}:{docstatus:submitted?"1":"0"}),start:String(page*20)},ac.signal)
 			.then(rows=>{if(!ac.signal.aborted) setResult({key,rows});})
 			.catch(e=>{if(!ac.signal.aborted) setResult({key,rows:[],error:message(e)});});
 		return ()=>ac.abort();
@@ -130,15 +142,17 @@ function StockHistory({cap,read,focused}:{cap:Cap;read:Read;focused:boolean}) {
 	return <View style={{gap:spacing.sm}}>
 		<Text variant="titleMedium">Stock history</Text>
 		<View style={{flexDirection:"row",flexWrap:"wrap"}}>
-			{cap.can_view_entries && <Button mode={kind==="entries"?"contained-tonal":"text"} onPress={()=>{setKind("entries");setPage(0)}}>Stock entries</Button>}
-			{cap.can_view_requests && <Button mode={kind==="requests"?"contained-tonal":"text"} onPress={()=>{setKind("requests");setPage(0)}}>Material requests</Button>}
+			{cap.can_view_entries && <Button mode={kind==="entries"?"contained-tonal":"text"} onPress={()=>select("entries",submitted)}>Stock entries</Button>}
+			{cap.can_view_requests && <Button mode={kind==="requests"?"contained-tonal":"text"} onPress={()=>select("requests",submitted)}>Material requests</Button>}
+			{cap.can_receive && <Button mode={kind==="transit"?"contained-tonal":"text"} onPress={()=>select("transit",false)}>Incoming transfers</Button>}
 		</View>
-		<View style={{flexDirection:"row"}}>
-			{[false,true].map(v=><Button key={String(v)} mode={submitted===v?"outlined":"text"} onPress={()=>{setSubmitted(v);setPage(0)}}>{v?"Submitted":"Drafts"}</Button>)}
-		</View>
+		{kind && kind!=="transit" && <View style={{flexDirection:"row"}}>
+			{[false,true].map(v=><Button key={String(v)} mode={submitted===v?"outlined":"text"} onPress={()=>select(kind,v)}>{v?"Submitted":"Drafts"}</Button>)}
+		</View>}
 		{result?.key!==key ? <ActivityIndicator/> : result.error ? <><Text>{result.error}</Text><Button onPress={()=>retry(n=>n+1)}>Retry</Button></> :
-			result.rows.length ? result.rows.slice(0,20).map(r=><List.Item key={r.name} title={r.name} description={[r.stock_entry_type || r.display_status,r.posting_date || r.transaction_date].filter(Boolean).join(" · ")}/>) :
-			<Text>No {submitted?"submitted documents":"drafts"} for this warehouse.</Text>}
+			result.rows.length ? result.rows.slice(0,20).map(r=><List.Item key={r.name} title={r.name} description={[r.receipt_status || r.stock_entry_type || r.display_status,r.posting_date || r.transaction_date].filter(Boolean).join(" · ")}
+				onPress={()=>nav?.open(kind==="transit"?"transit":kind==="entries"?"entry":"request",r.name)} right={p=><List.Icon {...p} icon="chevron-right"/>}/>) :
+			<Text>No {kind==="transit"?"incoming transfers":submitted?"submitted documents":"drafts"} for this warehouse.</Text>}
 		<View style={{flexDirection:"row",justifyContent:"space-between"}}>
 			{page>0 && <Button onPress={()=>setPage(page-1)}>Previous</Button>}
 			{result?.key===key && result.rows.length>20 && <Button onPress={()=>setPage(page+1)}>Next</Button>}
@@ -340,6 +354,7 @@ export function Editor({
 	write,
 	close,
 }: {
+	draft?:Draft;
 	mode: Kind;
 	cap: Cap;
 	read: Read;
@@ -357,7 +372,7 @@ export function Editor({
 	const [inputs, setInputs] = useState<Line[]>(draft?.inputs ?? []),
 		[outputs, setOutputs] = useState<Line[]>(draft?.outputs ?? []);
 	const [date, setDate] = useState(() => {
-	draft?:Draft;
+		if(draft?.date)return draft.date;
 		const d = new Date();
 		return [
 			d.getFullYear(),
@@ -373,7 +388,6 @@ export function Editor({
 		key = useRef<string | null>(null);
 	const req = mode === "request",
 		layout = choice?.layout;
-		if(draft?.date)return draft.date;
 	const {palette} = useAppearance();
 	const backToStock = close;
 	useEffect(()=>{
@@ -442,6 +456,7 @@ export function Editor({
 				await write<Saved>("create_request", {
 					items,
 					required_by: date,
+					...(draft ? {draft_name:draft.name,draft_modified:draft.modified,notes,hold} : {}),
 					request_key: (key.current ??=
 						"mobile-stock-" +
 						Date.now() +
@@ -458,7 +473,6 @@ export function Editor({
 				if (isFrappeConnectionError(e)) {
 					block(true);
 					throw Error(
-					...(draft ? {draft_name:draft.name,draft_modified:draft.modified,notes,hold} : {}),
 						"The save was not confirmed. Reopen the stock document to check its current state.",
 					);
 				}
@@ -631,12 +645,14 @@ export function Editor({
 							currency={form?.currency || ""}
 						/>
 					)}
+					{draft && <TextInput label={req?"Notes":"Remarks"} value={notes} onChangeText={setNotes} multiline/>}
 				</View>
 			)}
 			{error && <Text accessibilityRole="alert">{error}</Text>}
 			</KeyboardAwareFormScroll>
 			{!saved && mode && (req || layout) && (
 					<View style={{padding:spacing.md,backgroundColor:palette.surface,borderTopWidth:1,borderColor:palette.borderSubtle}}>
+						{req && draft && <Button disabled={busy || !inputs.length} onPress={()=>void action(()=>save(true))}>Save and hold</Button>}
 						<Button
 							mode="contained"
 							loading={busy}
@@ -650,9 +666,7 @@ export function Editor({
 							{draft ? (req && draft.submitRequest?"Save and submit":"Save") : req ? "Send transfer request" : "Save draft"}
 						</Button>
 					</View>
-					{draft && <TextInput label={req?"Notes":"Remarks"} value={notes} onChangeText={setNotes} multiline/>}
 			)}
 		</View>
 	);
 }
-						{req && draft && <Button disabled={busy || !inputs.length} onPress={()=>void action(()=>save(true))}>Save and hold</Button>}

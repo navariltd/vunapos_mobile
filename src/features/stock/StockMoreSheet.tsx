@@ -16,7 +16,7 @@ export function StockMoreSheet({profile, visible, onClose, children}: PropsWithC
 
 function StockMenuItem({ profile, onClose }: { profile: string; onClose: () => void }) {
   const { cap, isOnline } = useStockAccess(profile);
-  if (!isOnline || !(cap?.can_request || cap?.can_create_entry || cap?.can_view_entries || cap?.can_view_requests)) return null;
+  if (!isOnline || !(cap?.can_receive || cap?.can_request || cap?.can_create_entry || cap?.can_view_entries || cap?.can_view_requests)) return null;
   return <List.Item title="Stock" left={p => <List.Icon {...p} icon="warehouse" />}
     onPress={() => { onClose(); router.push("/stock"); }} />;
 }

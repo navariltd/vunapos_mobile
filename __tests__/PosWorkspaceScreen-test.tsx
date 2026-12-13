@@ -76,6 +76,7 @@ jest.mock("@/features/shell/components/AppShell", () => ({
 const mockCart = {
   add: jest.fn(),
   clear: jest.fn(() => true),
+  discardSale: jest.fn(async () => true),
   error: null,
   isUpdating: false,
   itemCount: 0,

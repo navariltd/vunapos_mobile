@@ -584,6 +584,19 @@ export function usePosCart({
     return false;
   }
 
+  // Unlike the local reset after a completed checkout, an explicit cashier
+  // clear must also clear a restored or materialized server draft.
+  async function discardSale(managerPinToken?: string) {
+    const draft = sourceInvoiceRef.current ?? holdDraftRef.current;
+    if (draft) {
+      if (!companyUrl || !sessionId || isOffline) throw Error("Reconnect before clearing this saved draft.");
+      await postVunaMethod(companyUrl, sessionId, "vunapos.api.sales.clear_invoice", {
+        invoice_doctype: draft.doctype, invoice_name: draft.name, manager_pin_token: managerPinToken,
+      });
+    }
+    return clear();
+  }
+
   function clear() {
     requestNumber.current += 1;
     const emptyCart = { items: [], taxes: [], totals: {} };
@@ -1021,6 +1034,7 @@ export function usePosCart({
     add,
     applyDeliveryCharge,
     clear,
+    discardSale,
     error,
     hasPendingHold,
     hold,

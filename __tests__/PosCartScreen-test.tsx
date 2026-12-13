@@ -1518,5 +1518,10 @@ describe("PosCartScreen", () => {
     expect(onRemove).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByLabelText("Approve protected removal"));
     expect(onRemove).toHaveBeenCalledWith("ITEM-001");
+    await fireEvent.press(screen.getByLabelText("Clear cart"));
+    expect(screen.queryByLabelText("Confirm clear cart")).toBeNull();
+    expect(onClear).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText("Approve protected removal"));
+    expect(onClear).toHaveBeenCalledWith("manager-token");
   });
 });

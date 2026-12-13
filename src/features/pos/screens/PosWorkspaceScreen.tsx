@@ -287,6 +287,10 @@ export function PosWorkspaceScreen() {
   }
 
   function startSale(customer: PosSaleCustomer) {
+    if (cart.itemCount && posProfileConfig?.require_manager_pin_item_removal) {
+      toast.info("Hold the current sale or clear it with manager approval before starting another.");
+      return;
+    }
     if (!cart.clear()) return;
     setSelectedPriceList(undefined);
     setDraftCheckoutFieldValues({});
@@ -620,13 +624,13 @@ export function PosWorkspaceScreen() {
                   if (!cart.requiresCustomer && !cart.isUpdating && !cart.error)
                     setCheckoutVisible(true);
                 }}
-                onClear={() => {
-                  if (!cart.clear()) return false;
+                onClear={async (managerPinToken) => {
+                  await cart.discardSale(managerPinToken);
+                  setHeldRefreshKey((current) => current + 1);
                   setShippingAddressName("");
                   setSelectedPriceList(undefined);
                   setDraftCheckoutFieldValues({});
                   setSelectedSaleCustomer(null);
-                  return true;
                 }}
                 onHold={async () => {
                   const heldInvoice = await cart.hold();

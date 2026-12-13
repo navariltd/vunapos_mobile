@@ -52,7 +52,7 @@ type PosCartScreenProps = {
   shippingAddressName?: string;
   onSelectShippingAddress?: (addressName: string) => void;
   onSelectPriceList?: (priceList?: string) => void;
-  onClear: () => void;
+  onClear: (managerPinToken?: string) => void | Promise<void>;
   onHold?: () => Promise<{ name: string } | null>;
   onRemove: (itemCode: string) => void;
   onRetry: () => void;
@@ -1190,6 +1190,22 @@ export function PosCartScreen({
     formatCurrency(amount, amountCurrency, currencyPrecision);
   const [clearConfirmationVisible, setClearConfirmationVisible] =
     useState(false);
+  const [clearApproval, setClearApproval] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const clearingRef = useRef(false);
+  async function discard(token?: string) {
+    if (clearingRef.current) return;
+    clearingRef.current = true;
+    setClearing(true);
+    try {
+      await onClear(token);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Clear was not confirmed. Your cart is still here.");
+    } finally {
+      clearingRef.current = false;
+      setClearing(false);
+    }
+  }
   const [shippingAddressPickerVisible, setShippingAddressPickerVisible] =
     useState(false);
   const [showRequiredFields, setShowRequiredFields] = useState(false);
@@ -1221,7 +1237,7 @@ export function PosCartScreen({
     setShippingAddressQuery("");
     Keyboard.dismiss();
   }
-  const isCartBusy = isUpdating || isHolding || hasPendingHold;
+  const isCartBusy = isUpdating || isHolding || hasPendingHold || clearing;
   const canHold = Boolean(onHold);
   const missingCustomer = requiresCustomer || !saleCustomer?.customer;
 
@@ -1596,7 +1612,11 @@ export function PosCartScreen({
               <Pressable
                 accessibilityLabel="Clear cart"
                 disabled={isCartBusy}
-                onPress={() => setClearConfirmationVisible(true)}
+                onPress={() => {
+                  if (clearing) return;
+                  if (requireManagerPinForItemRemoval) setClearApproval(true);
+                  else setClearConfirmationVisible(true);
+                }}
                 style={[styles.clearButton, isCartBusy && styles.controlDisabled]}
               >
                 <MaterialCommunityIcons
@@ -1667,18 +1687,24 @@ export function PosCartScreen({
       />
       <ManagerPinApprovalDialog
         isOffline={false}
-        onApproved={() => {
+        clearingCart={clearApproval}
+        onApproved={(token) => {
+          if (clearApproval) {
+            setClearApproval(false);
+            void discard(token);
+            return;
+          }
           if (managerPinItem) onRemove(managerPinItem.item_code);
           setManagerPinItem(null);
         }}
-        onDismiss={() => setManagerPinItem(null)}
+        onDismiss={() => { setClearApproval(false); setManagerPinItem(null); }}
         posProfile={posProfile}
-        visible={Boolean(managerPinItem)}
+        visible={clearApproval || Boolean(managerPinItem)}
       />
       <ClearCartConfirmationDialog
         isOffline={false}
         onConfirm={() => {
-          onClear();
+          void discard();
           setClearConfirmationVisible(false);
         }}
         onDismiss={() => setClearConfirmationVisible(false)}

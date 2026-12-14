@@ -105,6 +105,33 @@ describe("usePosCart", () => {
     await cleanup();
   });
 
+  it("rejects excess units across selling UOMs before changing the local cart", async () => {
+    const { result } = await renderHook(() => usePosCart({ customer: null, posProfile: "POS-001" }));
+    await act(async () => {
+      await result.current.add({ ...item, uom: "Pack", conversion_factor: 5 });
+      await expect(result.current.add(item)).rejects.toThrow("Only 5 Nos");
+    });
+    expect(result.current.items).toHaveLength(1);
+    expect(result.current.items[0]).toMatchObject({ qty: 1, uom: "Pack" });
+    expect(result.current.error).toBeNull();
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
+  });
+
+  it("keeps the priced cart usable when the server refuses a stale stock balance", async () => {
+    const { result } = await renderHook(() => usePosCart({
+      customer: { customer: "CUST-001", customerName: "Test" }, posProfile: "POS-001",
+    }));
+    await act(async () => { await result.current.add(item); });
+    const previous = result.current.items;
+    mockPreviewVunaMethod.mockRejectedValueOnce(new Error("Insufficient stock for ITEM-001."));
+    await act(async () => {
+      await expect(result.current.add(item)).rejects.toThrow("Insufficient stock");
+    });
+    expect(result.current.items).toEqual(previous);
+    expect(result.current.error).toBeNull();
+    expect(result.current.needsPricing).toBeFalsy();
+  });
+
   it("adds catalogue items through Frappe and uses its calculated item and total values", async () => {
     const hook = await renderHook(() =>
       usePosCart({

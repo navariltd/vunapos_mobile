@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAppSession } from "@/features/auth/AppSessionProvider";
+import { stockShortage } from "@/features/pos/stockAvailability";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
 import {
   PosBatchAllocation,
@@ -84,6 +85,7 @@ function toCartItem(item: PosCatalogueItem): PosCartItem {
   return {
     allow_negative_stock: Boolean(item.allow_negative_stock),
     available_qty: item.actual_qty ?? null,
+    stock_uom: item.stock_uom,
     catalogue_price_list_rate: priceListRate,
     catalogue_rate: rate,
     conversion_factor: Number(item.conversion_factor || 1),
@@ -120,7 +122,12 @@ type CartResponse = Omit<PosCartData, "items"> & {
 type CartRefreshOptions = {
   background?: boolean;
   catalogueAdd?: boolean;
+  beforeAdd?: PosCartData;
 };
+
+function isStockRefusal(message: string) {
+  return /insufficient (?:batch |reserved )?stock|out of stock|negative stock|only [\d.,]+ units? (?:are |is )?available/i.test(message);
+}
 
 type RestoredInvoiceResponse = CartResponse & {
   customer_is_walkin?: boolean;
@@ -409,8 +416,12 @@ export function usePosCart({
               : "Could not update the cart.";
           // Catalogue adds retain the cashier's draft, never a rejected server
           // response. Other edits keep their existing rollback behavior.
-          const lastValidData = rollbackData ?? dataRef.current;
+          const rejectedAdd = options.beforeAdd && (isStockRefusal(message) ||
+            (requestError instanceof FrappeClientError &&
+              ["INSUFFICIENT_BATCH_STOCK", "INSUFFICIENT_STOCK_TO_RESERVE"].includes(requestError.domainCode ?? "")));
+          const lastValidData = (rejectedAdd && options.beforeAdd) || rollbackData || dataRef.current;
           itemsRef.current = lastValidData.items;
+          dataRef.current = lastValidData;
           attemptedItemsRef.current = lastValidData.items;
           attemptedCustomerRef.current = customerRef.current;
           setData(lastValidData);
@@ -418,6 +429,10 @@ export function usePosCart({
           // A background repair must not turn a healthy active cart into a
           // blocking error. The next user mutation or explicit retry can
           // still surface the server failure normally.
+          if (rejectedAdd) {
+            setError(null);
+            throw new Error(message);
+          }
           if (!background || lastValidData.needsPricing) setError(message);
         }
         return null;
@@ -581,6 +596,13 @@ export function usePosCart({
       orderType === "Order" ? { item } : selectAvailableInitialUom(item);
     const itemForCart = initialUom.item;
     const current = itemsRef.current;
+    if (orderType !== "Order" && item.is_stock_item && !item.allow_negative_stock && !item.is_product_bundle) {
+      const matching = current.filter(row => row.item_code === item.item_code && !row.is_free_item);
+      const required = matching.reduce((qty, row) => qty + row.qty * (row.conversion_factor || 1),
+        Number(itemForCart.conversion_factor || 1));
+      const shortage = stockShortage(item.item_name, required, item.actual_qty ?? matching[0]?.available_qty, item.stock_uom);
+      if (shortage) throw new Error(shortage);
+    }
     const existing = current.find(
       (cartItem) =>
         cartItem.item_code === itemForCart.item_code &&
@@ -604,6 +626,7 @@ export function usePosCart({
     // still authoritative, but a slow network must not make adding an item
     // feel like the tap was ignored.
     if (saveOfflineEdit(nextItems, cartCustomer)) return initialUom.notice || true;
+    const beforeAdd = dataRef.current;
     const optimisticData = { ...localCart(nextItems), needsPricing: Boolean(cartCustomer) };
     itemsRef.current = nextItems;
     dataRef.current = optimisticData;
@@ -613,8 +636,15 @@ export function usePosCart({
       cartCustomer,
       priceListRef.current,
       optimisticData,
-      { catalogueAdd: true },
-    );
+      { catalogueAdd: true, beforeAdd },
+    ).catch((stockError: unknown) => {
+      // During a burst the preceding edit may itself still need a preview.
+      // Reprice that retained basket, not the quantity the server rejected.
+      if (dataRef.current === beforeAdd && beforeAdd.needsPricing && beforeAdd.items.length) {
+        void refresh(beforeAdd.items, cartCustomer, priceListRef.current);
+      }
+      throw stockError;
+    });
     if (nextData !== null) return initialUom.notice || true;
     const message = lastRefreshErrorRef.current;
     if (message) throw new Error(`Cart retained. Pricing not confirmed: ${message}`);

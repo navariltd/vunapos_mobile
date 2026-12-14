@@ -11,7 +11,7 @@ export function pendingBill({ docstatus, queue_status }: Pick<InvoiceDTO, "docst
       return { title: queue_status === "Queued" ? "Bill queued" : "Submitting bill", message: "The table stays assigned until the invoice posts. Do not collect payment again.", workflow: false };
     case "Failed":
     case "Requires Review":
-      return { title: queue_status === "Failed" ? "Submission failed" : "Bill needs review", message: "Review this invoice in the checkout queue on the web POS. Do not collect payment again.", workflow: false };
+      return { title: queue_status === "Failed" ? "Submission failed" : "Bill needs review", message: "Open Sales history → Checkout queue to review this invoice. Do not collect payment again.", workflow: false };
     default:
       return { title: "Awaiting approval", message: "Saved for workflow approval. The table stays assigned until submission. Do not collect payment again.", workflow: true };
   }

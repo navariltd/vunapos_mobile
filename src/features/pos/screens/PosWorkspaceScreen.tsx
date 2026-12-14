@@ -760,6 +760,7 @@ export function PosWorkspaceScreen() {
         />
       ) : (
         <PosInvoicesScreen
+          posProfile={posProfile}
           heldRefreshKey={heldRefreshKey}
           onOpenInvoice={setSelectedInvoice}
           onRestoreHeld={(invoice) => restoreDraft(invoice)}

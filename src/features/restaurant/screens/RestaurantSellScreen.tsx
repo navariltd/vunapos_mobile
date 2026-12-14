@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { pendingBill } from "@/features/restaurant/logic/pendingBill";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspace";
 import { PosItemSearch } from "@/features/pos/components/PosItemSearch";
 import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScannerModal";
@@ -272,6 +272,16 @@ export function RestaurantSellScreen() {
     else void sessionResult.refresh();
   }
 
+  const matchedItems = useMemo(() => {
+    const local = searchCatalogue(menu.menu?.items ?? [], query);
+    const found = new Map(local.map(item => [item.item_code, item]));
+    if (!lookup.data?.items?.length && found.size === local.length) return local;
+    for (const item of lookup.data?.items ?? []) found.set(item.item_code, item);
+    return searchCatalogue([...found.values()], query, true);
+  }, [menu.menu?.items, lookup.data?.items, query]);
+  const items = useMemo(() => category ? matchedItems.filter(item => item.menu_category === category) : matchedItems,
+    [category, matchedItems]);
+
   if (!restaurant.settings.service_types.length) {
     return (
       <RestaurantPlaceholder
@@ -315,9 +325,6 @@ export function RestaurantSellScreen() {
     roundCount: session?.rounds.length ?? 0,
     readOnly: readOnly || visit.busy,
   });
-  const found = new Map(searchCatalogue(menu.menu?.items ?? [],query).map(item=>[item.item_code,item]));
-  for(const item of lookup.data?.items ?? []) found.set(item.item_code,item);
-  const items = searchCatalogue([...found.values()],query,true).filter(item=>!category || item.menu_category===category);
   const count = unsentCount(draft);
 
   function modifierGroupsFor(item: MenuItemDTO) {

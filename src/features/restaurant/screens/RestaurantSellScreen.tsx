@@ -569,6 +569,7 @@ export function RestaurantSellScreen() {
           description={sell.removalDescription} onClose={sell.cancelRemoval} onApproved={sell.approveRemoval} /> : undefined}
         busy={sell.busy}
         checking={sell.checking}
+        stockChanged={sell.stockChanged}
         pendingQuantities={sell.pendingQuantities}
         currency={currency}
         draft={draft}

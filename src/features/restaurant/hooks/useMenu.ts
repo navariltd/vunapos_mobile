@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { getMenu } from "@/features/restaurant/api/restaurantApi";
+import { restaurantErrorCode, restaurantWrite } from "../api/restaurantClient";
+import { subscribeMenuStock, updateMenuBalances } from "../logic/menuStockRealtime";
+import { frappeRealtimeClient } from "@/sync/frappeRealtimeClient";
+import { useIsFocused } from "expo-router";
+import type { MenuDTO } from "../types";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource";
 
@@ -36,6 +41,23 @@ export function useMenu(params: {
   );
   const result = usePolledResource(key, fetcher, { intervalMs: 45000, keepPreviousData: true });
   const reload = useCallback(() => setRevision((current) => current + 1), []);
+  const focused = useIsFocused();
+  const source = result.data;
+  const [live, setLive] = useState<{source:MenuDTO; menu:MenuDTO} | null>(null);
+  useEffect(() => {
+    const snapshot = source?.stock_snapshot;
+    const mapping = snapshot?.mapping_revision;
+    if (!focused || !key || result.isStale || !source || snapshot?.version !== 1 || !mapping) return;
+    const apply = (ids:string[], reply:Parameters<typeof updateMenuBalances>[2]) =>
+      setLive(prev => ({source, menu:updateMenuBalances(prev?.source === source ? prev.menu : source, ids, reply)}));
+    return frappeRealtimeClient.bindSocket(connection.companyUrl, connection.sessionId, socket =>
+      subscribeMenuStock(socket, snapshot,
+        ids => restaurantWrite(connection, "get_menu_stock_balances", {pos_profile:posProfile,mapping_revision:mapping,pool_ids:ids}),
+        apply, (error, ids) => {
+          if (restaurantErrorCode(error) === "MENU_STOCK_MAPPING_EXPIRED") reload();
+          else apply(ids,{mapping_revision:mapping, expires:snapshot.expires,balances:{}});
+        }));
+  }, [connection, focused, key, posProfile, reload, result.isStale, source]);
 
   // Timed availability (e.g. breakfast until 11:00) expires on the server's schedule.
   const expiresAfter = result.data?.availability_refresh_after;
@@ -46,5 +68,5 @@ export function useMenu(params: {
   }, [expiresAfter, reload]);
 
   // While switching context the previous menu stays on screen (isStale) instead of blanking.
-  return { menu: result.data, error: result.error, isLoading: result.isLoading, isStale: result.isStale, reload };
+  return { menu: live && live.source === source && !result.isStale ? live.menu : source, error: result.error, isLoading: result.isLoading, isStale: result.isStale, reload };
 }

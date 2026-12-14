@@ -166,7 +166,9 @@ export function useSellController({
   const stockChanged = !!draft && !menu.isStale && !Object.keys(draft.kitchen_routing ?? {}).length &&
     checkRound(menu.menu?.stock_snapshot, draft.unsent) === "short";
   useEffect(() => {
-    if (stockChanged) setError("Stock changed. Reduce the quantity in this round before placing the order.");
+    const message = "Stock changed. Reduce the quantity in this round before placing the order.";
+    if (stockChanged) setError(message);
+    else setError(current => current === message ? null : current);
   }, [stockChanged]);
   useEffect(() => {
     if (!draft || !locallyChecked.current.has(draft)) return;
@@ -566,6 +568,7 @@ export function useSellController({
     busy,
     placeOrder,
     checking,
+    stockChanged,
     pendingQuantities,
     pendingCount,
     routingIssue,

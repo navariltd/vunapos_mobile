@@ -55,6 +55,7 @@ type OrderSheetProps = {
   title: string;
   busy: boolean;
   checking: boolean;
+  stockChanged?: boolean;
   pendingQuantities?: ReadonlyMap<string, number>;
   readOnly: boolean;
   onClose: () => void;
@@ -84,6 +85,7 @@ export function OrderSheet({
   title,
   busy,
   checking,
+  stockChanged,
   pendingQuantities,
   readOnly,
   onClose,
@@ -197,6 +199,9 @@ export function OrderSheet({
         </PosCartBody>
         {draft.unsent.length ? (
           <PosCartFooter>
+            {stockChanged && <Text accessibilityRole="alert" style={{color:palette.error}}>
+              Stock changed. Reduce the quantity in this round before placing the order.
+            </Text>}
             <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 4, paddingTop: spacing.sm }}>
             {invoice ? (
               <>

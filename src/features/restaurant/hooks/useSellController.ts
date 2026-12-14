@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { stockShortage } from "@/features/pos/stockAvailability";
+import { checkRound } from "../logic/stockSnapshot";
+import { previewCart } from "../api/restaurantApi";
 
 import { approveCartRemoval, createSessionRound, getMenu, getSession, openSession, recoverSessionRound, validateCart } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorCode, restaurantErrorMessage, RestaurantApiError } from "@/features/restaurant/api/restaurantClient";
@@ -86,7 +89,11 @@ export function useSellController({
 
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const [pendingItem, setPendingItem] = useState<string | null>(null);
+  // Display only. Never journal, price, or place an unvalidated tap.
+  const liveAdds = useRef(new Map<symbol, {
+    item: string; factor: number; key: string; table: OrderDraft["table"]; service: string; store: typeof draftStore;
+  }>());
+  const [pendingAdds, setPendingAdds] = useState(() => new Map(liveAdds.current));
   const [routingIssue, setRoutingIssue] = useState<KitchenRoutingIssue | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -155,12 +162,33 @@ export function useSellController({
     priceList,
     enabled: Boolean(draft) && !needsTable,
   });
+  const locallyChecked = useRef(new WeakSet<OrderDraft>());
+  const stockChanged = !!draft && !menu.isStale && !Object.keys(draft.kitchen_routing ?? {}).length &&
+    checkRound(menu.menu?.stock_snapshot, draft.unsent) === "short";
+  useEffect(() => {
+    if (stockChanged) setError("Stock changed. Reduce the quantity in this round before placing the order.");
+  }, [stockChanged]);
+  useEffect(() => {
+    if (!draft || !locallyChecked.current.has(draft)) return;
+    const step = planSave(draft)[0];
+    if (step?.kind !== "create" || !step.params.items.length) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void previewCart(connection, { pos_profile: draft.pos_profile, service_type: draft.service_type,
+        table: draft.table, customer: session?.customer ?? effectiveHeader(draft).customer,
+        items: step.params.items, price_list: priceList }).then(invoice => {
+        if (active && draftStore.getState().draft === draft) draftStore.accept(draft, invoice);
+      }).catch(cause => { if (active && draftStore.getState().draft === draft)
+        setError(restaurantErrorMessage(cause, "Could not confirm prices for this round.")); });
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [draft, connection, draftStore, priceList, session?.customer]);
 
   /**
    * Validate the entire candidate round, not just the tapped item: different items
    * and UOMs can consume the same last ingredient. Only accepted drafts are committed.
    */
-  const checkedEdit = (edit: (current: OrderDraft) => OrderDraft) => {
+  const checkedEdit = (edit: (current: OrderDraft) => OrderDraft, onAccepted?: () => void) => {
     if (draftStore.getState().draft?.placement || inFlight.current) {
       setError("Retry Place order to confirm the previous attempt before editing.");
       return Promise.resolve();
@@ -170,7 +198,7 @@ export function useSellController({
     return queue.current
       .enqueue({
         read: () => draftStore.getState().draft,
-        commit: (next) => draftStore.setDraft(next),
+        commit: (next) => { onAccepted?.(); draftStore.setDraft(next); },
         edit,
         // A context change (service type, table, a new sale) supersedes the edit.
         blocked: () => {
@@ -190,6 +218,13 @@ export function useSellController({
               await getMenu(connection,{pos_profile:next.pos_profile, service_type:next.service_type, table:next.table,
                 customer:effectiveHeader(next).customer,price_list:next.price_list});
             return;
+          }
+          if (menu.menu && !menu.isStale && !menu.error && menu.menu.pos_profile === next.pos_profile &&
+              menu.menu.service_type === next.service_type && (menu.menu.table ?? null) === (next.table ?? null) &&
+              start?.price_list === next.price_list && !Object.keys(next.kitchen_routing ?? {}).length) {
+            const verdict = checkRound(menu.menu.stock_snapshot, step.params.items);
+            if (verdict === "short") throw new Error("Not enough stock for this quantity. Your cart has not changed.");
+            if (verdict === "fits") { locallyChecked.current.add(next); return; }
           }
           const checked = await validateCart(connection, {
             pos_profile: next.pos_profile,
@@ -217,7 +252,42 @@ export function useSellController({
 
   const addItem = async (item: MenuItemDTO, modifiers?: SelectedModifier[]) => {
     if (session && session.status !== "Open") return;
-    setPendingItem(item.item_code);
+    const current = activeDraftFor(draftStore.getState().draft, sessionName, posProfile);
+    if (!current || current.placement || inFlight.current || pendingRemoval.current) return;
+    if (item.is_qsr && item.recipe_available === false) {
+      setError(`Not enough ingredients for ${item.item_name}.`);
+      return;
+    }
+    const factor = Number(item.conversion_factor || 1);
+    if (!item.is_qsr && item.is_stock_item && !item.allow_negative_stock && item.actual_qty != null) {
+      let needed = factor;
+      for (const row of current.unsent) {
+        if (row.item_code !== item.item_code) continue;
+        const lineFactor = !row.uom || row.uom === item.uom ? factor :
+          row.uom === item.stock_uom ? 1 : item.uoms?.find(unit => unit.uom === row.uom)?.conversion_factor;
+        // Unknown conversion: defer to the full-round check.
+        needed += row.qty * (lineFactor ?? NaN);
+      }
+      for (const add of liveAdds.current.values()) {
+        if (add.store === draftStore && add.key === current.idempotency_key && add.table === current.table &&
+            add.service === current.service_type && add.item === item.item_code) needed += add.factor;
+      }
+      const warning = stockShortage(item.item_name, needed, item.actual_qty, item.stock_uom);
+      if (warning) { setError(warning); return; }
+    }
+    const tap = Symbol();
+    liveAdds.current.set(tap, {
+      item: item.item_code, factor, key: current.idempotency_key, table: current.table,
+      service: current.service_type, store: draftStore,
+    });
+    setPendingAdds(new Map(liveAdds.current));
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      liveAdds.current.delete(tap);
+      setPendingAdds(new Map(liveAdds.current));
+    };
     try {
       await checkedEdit((current) => {
         const next = addMenuItem(
@@ -234,11 +304,11 @@ export function useSellController({
           return { ...next, unsent: [next.unsent[next.unsent.length - 1], ...next.unsent.slice(0, -1)] };
         }
         return next;
-      });
+      }, settle);
     } catch {
       /* checkedEdit reports the server's actionable error. */
     } finally {
-      setPendingItem((value) => (value === item.item_code ? null : value));
+      settle();
     }
   };
 
@@ -458,7 +528,7 @@ export function useSellController({
     return placeOrder(routing);
   };
 
-  const menuItems = new Map((menu.menu?.items ?? []).map(item => [item.item_code, item]));
+  const menuItems = useMemo(() => new Map((menu.menu?.items ?? []).map(item => [item.item_code, item])), [menu.menu?.items]);
   const localSubtotal = draft ? draftSubtotal(draft, (code,uom) => {
     const item = menuItems.get(code);
     if (!item || !uom || uom === item.uom) return item?.rate;
@@ -468,6 +538,14 @@ export function useSellController({
     return option.rate ?? (item.rate === undefined ? undefined : item.rate * option.conversion_factor / baseFactor);
   }).amount : 0;
 
+  const pendingQuantities = new Map<string, number>();
+  let pendingCount = 0;
+  for (const add of pendingAdds.values()) {
+    if (!draft || add.store !== draftStore || add.key !== draft.idempotency_key ||
+      add.table !== draft.table || add.service !== draft.service_type) continue;
+    pendingQuantities.set(add.item, (pendingQuantities.get(add.item) ?? 0) + 1);
+    pendingCount++;
+  }
   return {
     draft,
     header,
@@ -488,7 +566,8 @@ export function useSellController({
     busy,
     placeOrder,
     checking,
-    pendingItem,
+    pendingQuantities,
+    pendingCount,
     routingIssue,
     dismissRouting: () => {
       pendingEdit.current = null;

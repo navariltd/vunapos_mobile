@@ -325,6 +325,7 @@ export function RestaurantSellScreen() {
     roundCount: session?.rounds.length ?? 0,
     readOnly: readOnly || visit.busy,
   });
+  // Pending taps are acknowledged on the dish, not counted as accepted stock.
   const count = unsentCount(draft);
 
   function modifierGroupsFor(item: MenuItemDTO) {
@@ -538,7 +539,7 @@ export function RestaurantSellScreen() {
             <View style={[styles.menuCell, restaurant.profile.hide_images && styles.menuListCell]}>
               <MenuItemCard
                 list={Boolean(restaurant.profile.hide_images)}
-                busy={sell.pendingItem === item.item_code}
+                pendingQuantity={sell.pendingQuantities.get(item.item_code) ?? 0}
                 currency={currency}
                 customizable={modifierGroupsFor(item).length > 0}
                 disabled={readOnly || sell.busy || menu.isStale}
@@ -568,6 +569,7 @@ export function RestaurantSellScreen() {
           description={sell.removalDescription} onClose={sell.cancelRemoval} onApproved={sell.approveRemoval} /> : undefined}
         busy={sell.busy}
         checking={sell.checking}
+        pendingQuantities={sell.pendingQuantities}
         currency={currency}
         draft={draft}
         invoice={sell.pricedInvoice}

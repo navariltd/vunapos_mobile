@@ -575,7 +575,7 @@ export type ClosingPaymentDTO = {
   difference: number;
 };
 
-export type ClosingPreviewDTO = {
+export type ClosingPreviewDTO = import("../pos/cashDrops").CashPreviewFields & {
   opening_entry: string;
   pos_profile: string;
   cashier: string;

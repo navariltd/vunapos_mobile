@@ -806,7 +806,7 @@ export type PosClosingPreviewInvoice = {
   posting_time?: string | null;
 };
 
-export type PosClosingPreview = {
+export type PosClosingPreview = import("./cashDrops").CashPreviewFields & {
   cashier: string;
   grand_total: number;
   invoice_count: number;

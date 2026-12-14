@@ -13,6 +13,7 @@ import { Text } from "react-native-paper";
 
 import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { useToast } from "@/components/feedback/ToastProvider";
+import { ShiftCashDrops } from "@/features/pos/components/ShiftCashDrops";
 import { formatPosCurrency } from "@/features/pos/currency";
 import { useClosePosShift } from "@/features/pos/hooks/useClosePosShift";
 import { usePosClosingPreview } from "@/features/pos/hooks/usePosClosingPreview";
@@ -197,6 +198,22 @@ export function PosCloseShiftScreen({
                 )}
               />
             </View>
+            {(preview.data.cash_drop_controls || !!preview.data.cash_drops?.length) && (
+              <ShiftCashDrops
+                preview={preview.data}
+                currency={currency}
+                precision={currencyPrecision}
+                disabled={closeShift.isClosing}
+                onRecorded={(mode) => {
+                  setCountedAmounts(old => {
+                    const next = { ...old };
+                    delete next[mode];
+                    return next;
+                  });
+                  preview.reload();
+                }}
+              />
+            )}
             {preview.data.payment_activity ? (
               <View
                 style={[

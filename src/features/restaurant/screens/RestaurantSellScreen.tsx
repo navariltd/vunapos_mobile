@@ -571,6 +571,7 @@ export function RestaurantSellScreen() {
         onQty={(lineId, qty) => void sell.setQty(lineId, qty)}
         onUom={(lineId, uom) => void sell.setUom(lineId, uom)}
         onPricing={(lineId, override) => void sell.setPricing(lineId, override)}
+        onTracking={(lineId, tracking) => void sell.setTracking(lineId, tracking)}
         allowRate={restaurant.profile.allow_rate_change}
         allowDiscount={restaurant.profile.allow_discount_change}
         menuItems={menu.isStale ? undefined : menu.menu?.items}

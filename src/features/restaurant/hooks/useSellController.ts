@@ -12,6 +12,7 @@ import {
   draftSubtotal,
   effectiveHeader,
   itemQuantities,
+  invalidateTracking,
   newOrderDraft,
   planSave,
   removeUnsent,
@@ -30,6 +31,7 @@ import type {
   KitchenRoutingIssue,
   MenuItemDTO,
   OrderLineInput,
+  LineTracking,
   RestaurantDefaultCustomer,
   RestaurantSessionDTO,
   SelectedModifier,
@@ -220,7 +222,11 @@ export function useSellController({
       await checkedEdit((current) => {
         const next = addMenuItem(
           current,
-          { item_code: item.item_code, item_name: item.item_name, uom: item.uom, modifiers },
+          { item_code: item.item_code, item_name: item.item_name, uom: item.uom, modifiers,
+            stockSelection: !item.is_qsr && (item.has_batch_no || item.has_serial_no) ? {
+              has_serial_no:item.has_serial_no, has_batch_no:item.has_batch_no, conversion_factor:item.conversion_factor,
+              uom:item.uom, stock_uom:item.stock_uom, uoms:item.uoms,
+            } : undefined },
           newId,
         );
         // Profiles that list new items first put the new line on top.
@@ -300,7 +306,16 @@ export function useSellController({
     const item = menu.menu?.items.find(row => row.item_code === line?.item_code);
     if (!line || menu.isStale || !item?.uoms?.some(option => option.uom === uom && option.conversion_factor > 0))
       throw new Error("This selling unit is not available on the current menu.");
-    return { ...current, unsent: current.unsent.map(row => row === line && row.uom !== uom ? {...row, uom, pricing_override:undefined} : row) };
+    return { ...current, unsent: current.unsent.map(row => row === line && row.uom !== uom ? {...invalidateTracking(row), uom, pricing_override:undefined} : row) };
+  }).catch(() => undefined);
+  const setTracking = (id: string, tracking: LineTracking) => checkedEdit(current => {
+    const line = current.unsent.find(row => row.line_id === id);
+    const listed = menu.menu?.items.find(row => row.item_code === line?.item_code);
+    const item = listed ?? line?.stockSelection;
+    if (!line || menu.isStale || !item || listed?.is_qsr || (!item.has_serial_no && !item.has_batch_no))
+      throw new Error("Stock selection is not available for this item.");
+    return {...current, unsent: current.unsent.map(row => row === line
+      ? {...row, batch_allocations: tracking.batch_allocations, serial_allocations: tracking.serial_allocations, trackingNeedsReview: false} : row)};
   }).catch(() => undefined);
   const setPricing = (id: string, override?: OrderLineInput["pricing_override"]) => checkedEdit(current => {
     const line = current.unsent.find(row => row.line_id === id);
@@ -349,6 +364,11 @@ export function useSellController({
   const placeOrder = async (kitchenRouting?: Record<string, string>): Promise<string | null> => {
     const current = activeDraftFor(draftStore.getState().draft, sessionName, posProfile);
     if (!current || pendingRemoval.current || inFlight.current || queue.current.pending) return null;
+    const review = current.unsent.find(line => line.trackingNeedsReview);
+    if (review) {
+      setError(`Review the stock selection for ${review.item_name} before placing the order.`);
+      return null;
+    }
     if (sessionName && (!session || session.name !== sessionName)) {
       setError("Wait for this visit to load before placing its next round.");
       return null;
@@ -477,6 +497,7 @@ export function useSellController({
     addItem,
     setQty,
     setUom,
+    setTracking,
     setPricing,
     setNote,
     setOrderNote,

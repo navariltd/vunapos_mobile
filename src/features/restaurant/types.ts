@@ -146,6 +146,8 @@ export type ItemTaxDTO = {
 };
 
 export type MenuItemDTO = {
+  has_batch_no?: boolean | number;
+  has_serial_no?: boolean | number;
   item_code: string;
   item_name: string;
   item_group?: string;
@@ -423,7 +425,12 @@ export type RestaurantSessionDTO = Omit<RestaurantSessionSummaryDTO, "tables"> &
   rounds: RestaurantOrderDTO[];
 };
 
-export type OrderLineInput = {
+export type LineTracking = {
+  batch_allocations?: import("@/features/pos/types").PosBatchAllocation[];
+  serial_allocations?: import("@/features/pos/types").PosSerialAllocation[];
+};
+
+export type OrderLineInput = LineTracking & {
   pricing_override?: import("@/features/pos/types").PosPricingOverride;
   item_code: string;
   qty: number;

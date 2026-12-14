@@ -155,6 +155,36 @@ describe("restaurant sell controller", () => {
       expect(lines[1].pricing_override).toBeUndefined();
   });
 
+  it.each(["batch", "serial"])("validates %s selections before placement and requires review after quantity changes", async kind => {
+    const item = {...biryani, has_batch_no:true, has_serial_no:kind === "serial"};
+    const allocation = kind === "serial" ? {serial_allocations:[{serial_no:"SN1",batch_no:"B"}]}
+      : {batch_allocations:[{batch_no:"B",qty:1}]};
+    mockApi.getMenu.mockResolvedValue({items:[item],categories:[]});
+    const {result}=await setup();
+    await act(async()=>{await result.current.chooseTable({name:"T4",table_label:"4"})});
+    await act(async()=>{await result.current.addItem(item)});
+    const id=result.current.draft!.unsent[0].line_id;
+    const original=result.current.draft;
+    mockApi.validateCart.mockRejectedValueOnce(new RestaurantApiError("Stock changed"));
+    await act(async()=>{await result.current.setTracking(id,allocation)});
+    expect(result.current.draft).toBe(original);
+    await act(async()=>{await result.current.setTracking(id,allocation)});
+    expect(mockApi.validateCart.mock.lastCall?.[1].items[0]).toMatchObject(allocation);
+    await act(async()=>{await result.current.addItem(item)});
+    expect(result.current.draft?.unsent).toHaveLength(2);
+    await act(async()=>{await result.current.setQty(id,2)});
+    await act(async()=>{await result.current.placeOrder()});
+    expect(mockApi.openSession).not.toHaveBeenCalled();
+    await act(async()=>{await result.current.setQty(id,1)});
+    await act(async()=>{await result.current.setTracking(id,allocation)});
+    mockApi.openSession.mockResolvedValueOnce({name:"VISIT-1",rounds:[]});
+    mockApi.createSessionRound.mockResolvedValueOnce({name:"SO-1"});
+    await act(async()=>{await result.current.placeOrder()});
+    const placed = mockApi.createSessionRound.mock.lastCall?.[1].items;
+    expect(placed.find((row:{line_id:string})=>row.line_id===id)).toMatchObject(allocation);
+    expect(placed.find((row:{line_id:string})=>row.line_id!==id)).not.toHaveProperty(Object.keys(allocation)[0]);
+  });
+
   it("validates the whole round before replacing its price list and opening the visit", async () => {
     mockRestaurant.profile.allow_price_list_switching=true;
     mockRestaurant.profile.allow_rate_change=true;

@@ -30,6 +30,9 @@ const mockApi = {
   createSessionRound: jest.fn(),
   getSession: jest.fn(),
 };
+jest.mock("@/features/pos/hooks/usePosItemBatches", () => ({
+  usePosItemBatches: () => ({ data: { batches: [{batch_no:"LOT-1",available_qty:5}] }, reload:jest.fn() }),
+}));
 jest.mock("@/features/restaurant/api/restaurantApi", () => ({
   verifyManagerPin: (...args: unknown[]) => mockApi.verifyManagerPin(...args),
   approveCartRemoval: (...args: unknown[]) => mockApi.approveCartRemoval(...args),
@@ -108,7 +111,7 @@ describe("restaurant Sell screen", () => {
   it("places a takeaway round through the shared catalogue and cart", async () => {
     mockRestaurant.profile.allow_price_list_switching = true;
     mockRestaurant.profile.allow_discount_change = true;
-    mockApi.getMenu.mockResolvedValue({categories:[],items:[{item_code:"BURGER",item_name:"Beef Burger",uom:"Each",rate:1010,
+    mockApi.getMenu.mockResolvedValue({categories:[],items:[{item_code:"BURGER",item_name:"Beef Burger",uom:"Each",stock_uom:"Each",has_batch_no:1,rate:1010,
       uoms:[{uom:"Each",conversion_factor:1},{uom:"Pair",conversion_factor:2}]}]});
     mockApi.validateCart.mockResolvedValue({ valid: true, qsr_items: [], invoice: {
       items: [], taxes: [], totals: { net_total: 1010, grand_total: 1010 },
@@ -126,6 +129,11 @@ describe("restaurant Sell screen", () => {
     await fireEvent.press(screen.getByLabelText("Change selling unit for Beef Burger"));
     await fireEvent.press(await screen.findByLabelText("Use unit Pair"));
     await waitFor(() => expect(draftStore.getState().draft?.unsent[0].uom).toBe("Pair"));
+    await fireEvent.press(screen.getByLabelText("Batches for Beef Burger"));
+    expect(screen.getByText("Required: 2 Each")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Allocation for batch LOT-1"),"2");
+    await fireEvent.press(screen.getByLabelText("Save batch allocation for Beef Burger"));
+    await waitFor(()=>expect(draftStore.getState().draft?.unsent[0].batch_allocations?.[0].qty).toBe(2));
     await fireEvent.press(screen.getByLabelText("Edit price for Beef Burger"));
     expect(screen.queryByLabelText("Selling rate for Beef Burger")).toBeNull();
     await fireEvent.changeText(screen.getByLabelText("Discount % for Beef Burger"),"10");
@@ -134,7 +142,7 @@ describe("restaurant Sell screen", () => {
     await fireEvent.press(screen.getByText("Place order"));
     await waitFor(() => expect(mockApi.createSessionRound).toHaveBeenCalledTimes(1));
     expect(mockApi.createSessionRound.mock.calls[0][1]).toMatchObject({
-      session: "VISIT-1", items: [expect.objectContaining({ item_code: "BURGER", qty: 1, uom:"Pair" })],
+      session: "VISIT-1", items: [expect.objectContaining({ item_code: "BURGER", qty: 1, uom:"Pair", batch_allocations:[{batch_no:"LOT-1",qty:2}] })],
     });
   });
 

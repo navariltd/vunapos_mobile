@@ -730,6 +730,7 @@ export type PosPaymentReconciliationCandidates = {
 };
 
 export type PosPaymentReconciliationAllocation = {
+  outstanding_amount?: number | null;
   allocated_amount: number;
   currency?: string | null;
   invoice: string;

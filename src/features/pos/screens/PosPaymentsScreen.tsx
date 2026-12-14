@@ -232,6 +232,7 @@ export function PosPaymentsScreen({
         />
       ) : activeTab === "reconcile" ? (
         <ReconcilePaymentContext
+          key={posProfile}
           currency={currency}
           currencyPrecision={currencyPrecision}
           posProfile={posProfile}
@@ -2059,10 +2060,6 @@ function ReceivePaymentContext({
   );
 }
 
-/**
- * The first reconciliation increment deliberately stops at the authoritative
- * candidate list. Selecting entries and committing allocations comes next.
- */
 function ReconcilePaymentContext({
   currency,
   currencyPrecision,
@@ -2083,6 +2080,7 @@ function ReconcilePaymentContext({
   const [allocationPreview, setAllocationPreview] = useState<
     PosPaymentReconciliationAllocation[]
   >([]);
+  const selectionVersion = useRef(0);
   const allocation = usePosPaymentReconciliationAllocation();
   const reconciliation = usePosPaymentReconciliation();
   const candidates = usePosPaymentReconciliationCandidates(
@@ -2109,6 +2107,7 @@ function ReconcilePaymentContext({
   }, [allocation.error, reconciliation.error, toast]);
 
   function resetSelections() {
+    selectionVersion.current++;
     setSelectedPayments([]);
     setSelectedInvoices([]);
     setAllocationPreview([]);
@@ -2121,31 +2120,15 @@ function ReconcilePaymentContext({
     resetSelections();
   }
 
-  function changeCustomer() {
-    setSelectedCustomer(null);
-    resetSelections();
-  }
-
-  function togglePayment(name: string) {
+  function selectMatches(names: string[], invoices: boolean) {
+    selectionVersion.current++;
     setAllocationPreview([]);
     allocation.clearError();
     reconciliation.clearError();
-    setSelectedPayments((current) =>
-      current.includes(name)
-        ? current.filter((payment) => payment !== name)
-        : [...current, name],
-    );
-  }
-
-  function toggleInvoice(name: string) {
-    setAllocationPreview([]);
-    allocation.clearError();
-    reconciliation.clearError();
-    setSelectedInvoices((current) =>
-      current.includes(name)
-        ? current.filter((invoice) => invoice !== name)
-        : [...current, name],
-    );
+    (invoices ? setSelectedInvoices : setSelectedPayments)(current => {
+      const matches = new Set(names);
+      return names.every(name => current.includes(name)) ? current.filter(name => !matches.has(name)) : [...new Set([...current,...names])];
+    });
   }
 
   const canAllocate = Boolean(
@@ -2167,13 +2150,14 @@ function ReconcilePaymentContext({
   async function requestAllocationPreview() {
     if (!selectedCustomer || !posProfile) return;
     reconciliation.clearError();
+    const version = selectionVersion.current;
     const preview = await allocation.allocate({
       customer: selectedCustomer.customer,
       invoices: selectedInvoices,
       paymentEntries: selectedPayments,
       posProfile,
     });
-    if (preview) setAllocationPreview(preview);
+    if (preview && selectionVersion.current === version) setAllocationPreview(preview);
   }
 
   async function submitReconciliation() {
@@ -2218,54 +2202,18 @@ function ReconcilePaymentContext({
       <Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
         Customer
       </Text>
-      {selectedCustomer ? (
-        <View
-          style={[
-            styles.selectedCustomer,
-            {
-              backgroundColor: palette.surfaceContainer,
-              borderColor: palette.border,
-            },
-          ]}
-        >
-          <View style={styles.customerSummary}>
-            <Text style={[styles.customerName, { color: palette.onSurface }]}>
-              {selectedCustomer.customerName}
-            </Text>
-            <Text
-              style={[styles.customerMeta, { color: palette.onSurfaceMuted }]}
-            >
-              {selectedCustomer.mobile ||
-                selectedCustomer.email ||
-                selectedCustomer.customer}
-            </Text>
-          </View>
-          <Pressable
-            accessibilityLabel="Change reconciliation customer"
-            accessibilityRole="button"
-            disabled={false}
-            onPress={changeCustomer}
-            style={[styles.textButton, { borderColor: palette.border }]}
-          >
-            <Text
-              style={[styles.textButtonLabel, { color: palette.onSurface }]}
-            >
-              Change
-            </Text>
-          </Pressable>
-        </View>
-      ) : (
         <PosCustomerComboBox
           accessibilityLabel="Search reconciliation customers"
           allowCustomerCreation={false}
           floatingOptions
+          selectedCustomer={selectedCustomer}
+          disabled={reconciliation.isReconciling}
           onSelect={selectCustomer}
           optionAccessibilityPrefix="Select reconciliation customer"
           placeholder="Search customer, phone, or email"
           posProfile={posProfile}
           ref={customerComboRef}
         />
-      )}
 
       {selectedCustomer ? (
         <>
@@ -2294,7 +2242,9 @@ function ReconcilePaymentContext({
                 currency={currency}
                 currencyPrecision={currencyPrecision}
                 emptyMessage="No unallocated payments for this customer."
-                onToggle={togglePayment}
+                onToggle={names=>selectMatches(names,false)}
+                disabled={reconciliation.isReconciling}
+                key={selectedCustomer.customer+":payments"}
                 selectedNames={selectedPayments}
                 title="Unallocated payments"
               />
@@ -2303,7 +2253,9 @@ function ReconcilePaymentContext({
                 currency={currency}
                 currencyPrecision={currencyPrecision}
                 emptyMessage="No outstanding invoices for this customer."
-                onToggle={toggleInvoice}
+                onToggle={names=>selectMatches(names,true)}
+                disabled={reconciliation.isReconciling}
+                key={selectedCustomer.customer+":invoices"}
                 outstanding
                 selectedNames={selectedInvoices}
                 title="Outstanding invoices"
@@ -2350,6 +2302,7 @@ function ReconcilePaymentContext({
               {allocationPreview.length ? (
                 <>
                   <AllocationPreview
+                    invoices={candidates.data?.invoices ?? []}
                     allocations={allocationPreview}
                     currency={currency}
                     currencyPrecision={currencyPrecision}
@@ -2395,10 +2348,12 @@ function ReconcilePaymentContext({
 }
 
 function AllocationPreview({
+  invoices,
   allocations,
   currency,
   currencyPrecision,
 }: {
+  invoices: PosPaymentReconciliationCandidate[];
   allocations: PosPaymentReconciliationAllocation[];
   currency: string;
   currencyPrecision: number;
@@ -2420,35 +2375,20 @@ function AllocationPreview({
       >
         Allocation preview
       </Text>
-      {allocations.map((allocation, index) => (
-        <View
-          key={`${allocation.payment_entry}-${allocation.invoice}-${index}`}
-          style={[
-            styles.allocationPreviewRow,
-            { borderColor: palette.borderSubtle },
-          ]}
-        >
-          <Text style={[styles.invoiceTitle, { color: palette.onSurface }]}>
-            {allocation.payment_entry}
-          </Text>
-          <Text
-            style={[
-              styles.allocationPreviewAmount,
-              { color: palette.onSurface },
-            ]}
-          >
-            {formatPosCurrency(
-              allocation.allocated_amount,
-              allocation.currency || currency,
-              currencyPrecision,
-            )}{" "}
-            {"→"}
-          </Text>
-          <Text style={[styles.invoiceTitle, { color: palette.onSurface }]}>
-            {allocation.invoice}
-          </Text>
+      <ScrollView horizontal accessibilityLabel="Allocation details">
+        <View>
+          <View style={{flexDirection:"row"}}>{["Reference Name","Invoice No.","Outstanding","Allocated"].map((label,i)=>
+            <Text key={label} variant="labelMedium" style={{width:i<2?160:115,textAlign:i<2?"left":"right",padding:6}}>{label}</Text>)}</View>
+          {allocations.map((row,i)=>{
+            const outstanding=row.outstanding_amount ?? invoices.find(invoice=>invoice.name===row.invoice)?.outstanding_amount;
+            return <View key={i} style={{flexDirection:"row",borderTopWidth:StyleSheet.hairlineWidth,borderColor:palette.border}}>
+              {[row.payment_entry,row.invoice,outstanding==null?"—":formatPosCurrency(outstanding,row.currency||currency,currencyPrecision),
+                formatPosCurrency(row.allocated_amount,row.currency||currency,currencyPrecision)].map((value,col)=>
+                <Text key={col} style={{width:col<2?160:115,textAlign:col<2?"left":"right",padding:6,color:palette.onSurface}}>{value}</Text>)}
+            </View>;
+          })}
         </View>
-      ))}
+      </ScrollView>
     </View>
   );
 }
@@ -2459,6 +2399,7 @@ function ReconciliationCandidateList({
   currencyPrecision,
   emptyMessage,
   onToggle,
+  disabled,
   outstanding = false,
   selectedNames,
   title,
@@ -2467,13 +2408,18 @@ function ReconciliationCandidateList({
   currency: string;
   currencyPrecision: number;
   emptyMessage: string;
-  onToggle: (name: string) => void;
+  onToggle: (names: string[]) => void;
+  disabled:boolean;
   outstanding?: boolean;
   selectedNames: string[];
   title: string;
 }) {
   const { palette } = useAppearance();
 
+  const [search,setSearch]=useState("");
+  const matches=candidates.filter(row=>row.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const checked=matches.filter(row=>selectedNames.includes(row.name)).length;
+  const label=outstanding?"invoices":"payments";
   return (
     <View
       style={[
@@ -2489,8 +2435,17 @@ function ReconciliationCandidateList({
       >
         {title}
       </Text>
-      {candidates.length ? (
-        candidates.map((candidate) => {
+      <TextInput accessibilityLabel={`Search ${label}`} placeholder={`Search ${label}`} value={search} onChangeText={setSearch}
+        placeholderTextColor={palette.onSurfaceMuted} style={{minHeight:44,color:palette.onSurface}}/>
+      <Pressable accessibilityRole="checkbox" accessibilityLabel={`Select all matching ${label}`}
+        accessibilityState={{checked:checked>0 && checked===matches.length ? true : checked ? "mixed":false}}
+        disabled={disabled || !matches.length} onPress={()=>onToggle(matches.map(row=>row.name))}
+        style={{minHeight:44,flexDirection:"row",alignItems:"center",gap:8}}>
+        <MaterialCommunityIcons size={22} color={palette.primary} name={checked && checked===matches.length ? "checkbox-marked" : checked ? "minus-box":"checkbox-blank-outline"}/>
+        <Text>Select all matching · {selectedNames.length} selected</Text>
+      </Pressable>
+      {matches.length ? (
+        matches.map((candidate) => {
           const selected = selectedNames.includes(candidate.name);
           const amount = outstanding
             ? candidate.outstanding_amount || 0
@@ -2501,7 +2456,8 @@ function ReconciliationCandidateList({
               accessibilityRole="checkbox"
               accessibilityState={{ checked: selected }}
               key={candidate.name}
-              onPress={() => onToggle(candidate.name)}
+              disabled={disabled}
+              onPress={() => onToggle([candidate.name])}
               style={[
                 styles.reconciliationRow,
                 {
@@ -2548,7 +2504,7 @@ function ReconciliationCandidateList({
         })
       ) : (
         <Text style={[styles.stateText, { color: palette.onSurfaceMuted }]}>
-          {emptyMessage}
+          {candidates.length ? "No matches." : emptyMessage}
         </Text>
       )}
     </View>

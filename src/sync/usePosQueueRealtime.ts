@@ -7,7 +7,7 @@ import {
 } from "@/services/posCacheInvalidation";
 import { refreshSoldItemStock } from "@/services/posInventoryRefresh";
 import { registerRealtimeRefresh } from "@/sync/realtimeInvalidation";
-import { clearQueuedCheckouts, takeQueuedCheckout } from "@/sync/queuedCheckoutRegistry";
+import { clearQueuedCheckouts, peekQueuedCheckout, takeQueuedCheckout } from "@/sync/queuedCheckoutRegistry";
 
 type QueueEvent = {
   invoice_name?: unknown;
@@ -51,7 +51,9 @@ export function usePosQueueRealtime() {
       if (!invoiceName) return;
 
       const requestOwner = owner;
-      const queued = takeQueuedCheckout(companyUrl, sessionId, invoiceName);
+      const status = text(payload.status);
+      const lookup = status === "Submitted" || status === "Failed" ? takeQueuedCheckout : peekQueuedCheckout;
+      const queued = lookup(companyUrl, sessionId, invoiceName);
       const posProfile = text(payload.pos_profile) ?? queued?.posProfile;
 
       // Queue screens and invoice history should reflect every transition,
@@ -61,20 +63,23 @@ export function usePosQueueRealtime() {
       }
       if (currentOwner.current !== requestOwner) return;
 
-      if (text(payload.status) !== "Submitted" || !posProfile) {
+      if (status !== "Submitted" || !posProfile) {
         return;
       }
 
       // After a process restart the original cart is unavailable. Mark the
       // affected resources stale so the normal timestamp delta repairs them;
       // never invent a second item-details request without cart context.
-      await invalidateSaleCache({ companyUrl, posProfile, sessionId });
+      const stockItems = queued?.posProfile === posProfile ? queued.items : undefined;
+      await invalidateSaleCache({
+        companyUrl, posProfile, sessionId, ...(!stockItems?.length ? { unknownStockScope: true } : {}),
+      });
       if (currentOwner.current !== requestOwner) return;
-      if (!queued) return;
+      if (!stockItems?.length) return;
 
       await refreshSoldItemStock({
         companyUrl,
-        items: queued.items,
+        items: stockItems,
         posProfile,
         sessionId,
       });

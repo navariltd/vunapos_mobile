@@ -4,6 +4,7 @@ import { useAppSession } from '@/features/auth/AppSessionProvider';
 import { PosCreatedInvoiceReturn } from '@/features/pos/types';
 import { FrappeClientError, postVunaMethod } from '@/services/frappeClient';
 import { invalidateReturnCache } from '@/services/posCacheInvalidation';
+import { refreshSoldItemStock } from '@/services/posInventoryRefresh';
 
 type CreateInvoiceReturnInput = {
   invoiceName: string;
@@ -49,6 +50,9 @@ export function useCreateInvoiceReturn() {
         posProfile: input.posProfile,
         sessionId,
       });
+      void refreshSoldItemStock({
+        companyUrl, sessionId, posProfile: input.posProfile, items: result.invoice?.items ?? [],
+      }).catch(() => {});
       idempotencyKey.current = createIdempotencyKey();
       return result;
     } catch (requestError) {

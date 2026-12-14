@@ -92,6 +92,7 @@ export function RestaurantCloseShiftScreen() {
           currency={restaurant.currency}
           precision={restaurant.currencyPrecision}
           disabled={closing || preview.isLoading || !!preview.error}
+          onBanked={preview.refresh}
           onRecorded={(mode) => {
             setCounted(old => {
               const next = { ...old };

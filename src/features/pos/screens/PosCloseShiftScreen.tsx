@@ -204,6 +204,7 @@ export function PosCloseShiftScreen({
                 currency={currency}
                 precision={currencyPrecision}
                 disabled={closeShift.isClosing}
+                onBanked={preview.reload}
                 onRecorded={(mode) => {
                   setCountedAmounts(old => {
                     const next = { ...old };

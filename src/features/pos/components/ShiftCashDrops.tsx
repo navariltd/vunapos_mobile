@@ -14,6 +14,7 @@ import {
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { spacing } from "@/theme/tokens";
 import { formatPosCurrency } from "../currency";
+import { BankDeposit } from "./BankDeposit";
 import {
 	prepareDrop,
 	restoreDrop,
@@ -31,6 +32,7 @@ type Props = {
 	currency: string;
 	precision: number;
 	onRecorded: (mode: string) => void;
+	onBanked?: () => void;
 	disabled: boolean;
 };
 export function ShiftCashDrops(props: Props) {
@@ -63,6 +65,7 @@ function CashDropPanel({
 	currency,
 	precision,
 	onRecorded,
+	onBanked,
 	disabled,
 	journal,
 	site,
@@ -225,6 +228,20 @@ function CashDropPanel({
 					</Button>
 				</>
 			) : null}
+			{control?.can_bank && control.bank && (
+				<BankDeposit
+					site={site}
+					sid={sid}
+					profile={preview.pos_profile}
+					cashier={preview.cashier}
+					safe={control.safe}
+					bank={control.bank}
+					currency={currency}
+					precision={precision}
+					disabled={disabled || !isOnline}
+					onBanked={onBanked}
+				/>
+			)}
 			{recovered.broken ? (
 				<Text>
 					Cannot recover the last attempt. Check this shift in Desk before

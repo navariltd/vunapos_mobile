@@ -29,6 +29,7 @@ import { currentPricedInvoice, draftStore as orderSignals, useDraftState } from 
 import type {
   KitchenRoutingIssue,
   MenuItemDTO,
+  OrderLineInput,
   RestaurantDefaultCustomer,
   RestaurantSessionDTO,
   SelectedModifier,
@@ -278,7 +279,17 @@ export function useSellController({
     const item = menu.menu?.items.find(row => row.item_code === line?.item_code);
     if (!line || menu.isStale || !item?.uoms?.some(option => option.uom === uom && option.conversion_factor > 0))
       throw new Error("This selling unit is not available on the current menu.");
-    return { ...current, unsent: current.unsent.map(row => row === line ? {...row, uom} : row) };
+    return { ...current, unsent: current.unsent.map(row => row === line && row.uom !== uom ? {...row, uom, pricing_override:undefined} : row) };
+  }).catch(() => undefined);
+  const setPricing = (id: string, override?: OrderLineInput["pricing_override"]) => checkedEdit(current => {
+    const line = current.unsent.find(row => row.line_id === id);
+    if (!line || current.placement || (session && session.status !== "Open")) throw new Error("Only unplaced items can be repriced.");
+    const kind = (override ?? line.pricing_override)?.type;
+    if (!(kind === "rate" ? profile.allow_rate_change : profile.allow_discount_change))
+      throw new Error("Your POS profile does not allow this price change.");
+    if (override && (!Number.isFinite(override.value) || override.value < 0 || (kind === "discount_percentage" && override.value > 100)))
+      throw new Error("Enter a valid rate or discount.");
+    return {...current, unsent:current.unsent.map(row=>row === line ? {...row,pricing_override:override} : row)};
   }).catch(() => undefined);
   const setNote = (lineId: string, note: string) => draftStore.updateDraft((current) => setUnsentNote(current, lineId, note));
   const setOrderNote = (orderNote: string) => draftStore.updateDraft((current) => setHeader(current, { order_note: orderNote }));
@@ -440,6 +451,7 @@ export function useSellController({
     addItem,
     setQty,
     setUom,
+    setPricing,
     setNote,
     setOrderNote,
     setDraftCustomer,

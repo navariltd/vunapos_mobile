@@ -5,6 +5,7 @@ import type { OrderLineInput, RestaurantOrderDTO, SelectedModifier } from "@/fea
 export const MAX_NOTE_LENGTH = 500;
 
 export type UnsentLine = {
+	pricing_override?: OrderLineInput["pricing_override"];
 	modifiers?: SelectedModifier[];
 	line_id: string;
 	item_code: string;
@@ -153,7 +154,7 @@ export function addMenuItem(
 	// Taps on the same item add to its waiting line, unless that line has a note
 	// (a different instruction gets its own line).
 	const signature = (selections?: SelectedModifier[]) => (selections || []).map((choice) => `${choice.group}:${choice.option}`).sort().join("|");
-	const existing = draft.unsent.find((line) => line.item_code === item.item_code && line.uom === item.uom && !line.note && signature(line.modifiers) === signature(item.modifiers));
+	const existing = draft.unsent.find((line) => line.item_code === item.item_code && line.uom === item.uom && !line.note && !line.pricing_override && signature(line.modifiers) === signature(item.modifiers));
 	if (existing) {
 		return setUnsentQty(draft, existing.line_id, existing.qty + 1);
 	}
@@ -257,6 +258,7 @@ export type SaveStep =
 export function lineInput(line: UnsentLine): OrderLineInput {
 	const input: OrderLineInput = { line_id: line.line_id, item_code: line.item_code, qty: line.qty };
 	if (line.uom) input.uom = line.uom;
+	if (line.pricing_override) input.pricing_override = line.pricing_override;
 	if (line.note.trim()) input.note = line.note.trim();
 	if (line.modifiers?.length) input.modifiers = line.modifiers.map(({ group, option }) => ({ group, option }));
 	return input;
@@ -332,12 +334,15 @@ export function itemQuantities(draft: OrderDraft | null): Map<string, number> {
 export function draftSubtotal(draft: OrderDraft, rateFor: (code: string, uom?: string) => number | undefined): { amount: number; unpriced: number } {
 	let amount = 0;
 	let unpriced = 0;
-	const add = (itemCode: string, qty: number, uom?: string) => {
-		const rate = rateFor(itemCode, uom);
+	const add = (itemCode: string, qty: number, uom?: string, override?: OrderLineInput["pricing_override"], extras = 0) => {
+		const base = rateFor(itemCode, uom);
+		const rate = override?.type === "rate" ? override.value : base === undefined ? undefined :
+			override?.type === "discount_percentage" ? base * (1 - override.value / 100) :
+			override?.type === "discount_amount" ? Math.max(0, base - override.value) : base;
 		if (rate === undefined) unpriced += 1;
-		else amount += rate * qty;
+		else amount += (rate + extras) * qty;
 	};
 	for (const line of draft.order?.items ?? []) add(line.item_code, sentQty(draft, line.line_id),line.uom);
-	for (const line of draft.unsent) add(line.item_code, line.qty,line.uom);
+	for (const line of draft.unsent) add(line.item_code, line.qty,line.uom,line.pricing_override,line.modifiers?.reduce((sum,m)=>sum+m.extra_rate,0));
 	return { amount, unpriced };
 }

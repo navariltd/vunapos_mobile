@@ -1,6 +1,8 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useState } from "react";
 import { PosUomPickerSheet } from "@/features/pos/components/PosUomPickerSheet";
+import { LinePricing } from "./LinePricing";
+import type { PosPricingOverride } from "@/features/pos/types";
 import { Modal, ScrollView, StyleSheet, View } from "react-native";
 import { Button, IconButton, Text, TextInput } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -29,6 +31,9 @@ type OrderSheetProps = {
   onQty: (lineId: string, qty: number) => void;
   menuItems?: MenuItemDTO[];
   onUom: (lineId: string, uom: string) => void;
+  onPricing: (lineId: string, override?: PosPricingOverride) => void;
+  allowRate?: boolean;
+  allowDiscount?: boolean;
   onNote: (lineId: string, note: string) => void;
   onRemove: (lineId: string) => void;
   onOrderNote: (note: string) => void;
@@ -53,6 +58,9 @@ export function OrderSheet({
   onQty,
   menuItems,
   onUom,
+  onPricing,
+  allowRate = false,
+  allowDiscount = false,
   onNote,
   onRemove,
   onOrderNote,
@@ -114,6 +122,9 @@ export function OrderSheet({
                     />
                   </View>
                 </View>
+                {(allowRate || allowDiscount) && <LinePricing key={line.uom} name={line.item_name} value={line.pricing_override}
+                  allowRate={allowRate} allowDiscount={allowDiscount} disabled={locked || checking || !!draft.placement}
+                  currency={currency} precision={precision} onApply={override=>onPricing(line.line_id,override)}/>}
                 <TextInput
                   dense
                   disabled={locked}

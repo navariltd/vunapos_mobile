@@ -35,7 +35,7 @@ const mockRestaurant = {
   cartStore: undefined as DraftStore | undefined,
   connection: { companyUrl: "https://vuna.example.com", sessionId: "sid" },
   posProfile: "Nairobi",
-  profile: { name: "Nairobi", ask_walkin_kra_pin:true, require_manager_pin_item_removal: false, default_customer: { customer: "Walk-in", customer_name: "Walk-in",is_walkin:true } },
+  profile: { name: "Nairobi", allow_rate_change:false, allow_discount_change:false, ask_walkin_kra_pin:true, require_manager_pin_item_removal: false, default_customer: { customer: "Walk-in", customer_name: "Walk-in",is_walkin:true } },
   settings: {
     service_types: [
       { name: "Dine In", service_type_name: "Dine In", requires_table: true, display_order: 1, is_default: true },
@@ -61,6 +61,8 @@ describe("restaurant sell controller", () => {
     mockDisk.clear();
     mockRestaurant.cartStore = undefined;
     mockRestaurant.profile.require_manager_pin_item_removal = false;
+    mockRestaurant.profile.allow_rate_change = false;
+    mockRestaurant.profile.allow_discount_change = false;
     jest.clearAllMocks();
     mockApi.recoverSessionRound.mockResolvedValue({ session: null, order: null });
     draftStore.reset();
@@ -121,6 +123,35 @@ describe("restaurant sell controller", () => {
     expect(mockApi.createSessionRound.mock.lastCall?.[1].items).toEqual([
       expect.objectContaining({line_id:id,uom:"Tray",qty:1}),
     ]);
+  });
+
+  it.each([["discount_percentage",10,855],["discount_amount",50,900],["rate",0,0]] as const)(
+    "validates and places a %s override without repricing subsequent taps",async(type,value,total)=>{
+      const {result}=await setup();
+      await act(async()=>{await result.current.chooseTable({name:"T4",table_label:"4"})});
+      await act(async()=>{await result.current.addItem(biryani)});
+      const id=result.current.draft!.unsent[0].line_id;
+      const override={type,value};
+      const calls=mockApi.validateCart.mock.calls.length;
+      await act(async()=>{await result.current.setPricing(id,override)});
+      expect(mockApi.validateCart).toHaveBeenCalledTimes(calls);
+      expect(result.current.draft?.unsent[0].pricing_override).toBeUndefined();
+      mockRestaurant.profile.allow_rate_change=type==="rate";
+      mockRestaurant.profile.allow_discount_change=type!=="rate";
+      await act(async()=>{await result.current.setPricing(id,override)});
+      expect(mockApi.validateCart.mock.lastCall?.[1].items[0].pricing_override).toEqual(override);
+      expect(result.current.localSubtotal).toBe(total);
+      mockApi.validateCart.mockRejectedValueOnce(new RestaurantApiError("Denied"));
+      await act(async()=>{await result.current.setPricing(id,undefined)});
+      expect(result.current.draft?.unsent[0].pricing_override).toEqual(override);
+      await act(async()=>{await result.current.addItem(biryani)});
+      mockApi.openSession.mockResolvedValueOnce({name:"VISIT-1",rounds:[]});
+      mockApi.createSessionRound.mockResolvedValueOnce({name:"SO-1"});
+      await act(async()=>{await result.current.placeOrder()});
+      const lines=mockApi.createSessionRound.mock.lastCall?.[1].items;
+      expect(lines).toHaveLength(2);
+      expect(lines[0].pricing_override).toEqual(override);
+      expect(lines[1].pricing_override).toBeUndefined();
   });
 
   it("opens the visit once and reuses it when retrying a failed round", async () => {

@@ -53,7 +53,7 @@ jest.mock("@/features/restaurant/api/restaurantApi", () => ({
 const mockRestaurant = {
   connection: { companyUrl: "https://vuna.example.com", sessionId: "sid" },
   posProfile: "WL - Waiter Tablet",
-  profile: { name: "WL - Waiter Tablet", default_customer: "Walk-in", hide_images: true, require_manager_pin_item_removal: false },
+  profile: { name: "WL - Waiter Tablet", default_customer: "Walk-in", hide_images: true, require_manager_pin_item_removal: false, allow_discount_change:false },
   settings: {
     service_types: [
       { name: "Dine In", service_type_name: "Dine In", requires_table: true, display_order: 1, is_default: false },
@@ -82,6 +82,7 @@ async function flushListLayout() {
 describe("restaurant Sell screen", () => {
   beforeEach(() => {
     mockRestaurant.profile.require_manager_pin_item_removal = false;
+    mockRestaurant.profile.allow_discount_change = false;
     jest.clearAllMocks();
     draftStore.reset();
     mockApi.getMenu.mockResolvedValue({
@@ -104,6 +105,7 @@ describe("restaurant Sell screen", () => {
   });
 
   it("places a takeaway round through the shared catalogue and cart", async () => {
+    mockRestaurant.profile.allow_discount_change = true;
     mockApi.getMenu.mockResolvedValue({categories:[],items:[{item_code:"BURGER",item_name:"Beef Burger",uom:"Each",rate:1010,
       uoms:[{uom:"Each",conversion_factor:1},{uom:"Pair",conversion_factor:2}]}]});
     mockApi.validateCart.mockResolvedValue({ valid: true, qsr_items: [], invoice: {
@@ -119,6 +121,11 @@ describe("restaurant Sell screen", () => {
     await fireEvent.press(screen.getByLabelText("Change selling unit for Beef Burger"));
     await fireEvent.press(await screen.findByLabelText("Use unit Pair"));
     await waitFor(() => expect(draftStore.getState().draft?.unsent[0].uom).toBe("Pair"));
+    await fireEvent.press(screen.getByLabelText("Edit price for Beef Burger"));
+    expect(screen.queryByLabelText("Selling rate for Beef Burger")).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText("Discount % for Beef Burger"),"10");
+    await fireEvent.press(screen.getByText("Apply"));
+    await waitFor(()=>expect(draftStore.getState().draft?.unsent[0].pricing_override).toEqual({type:"discount_percentage",value:10}));
     await fireEvent.press(screen.getByText("Place order"));
     await waitFor(() => expect(mockApi.createSessionRound).toHaveBeenCalledTimes(1));
     expect(mockApi.createSessionRound.mock.calls[0][1]).toMatchObject({

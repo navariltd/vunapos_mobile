@@ -44,6 +44,8 @@ export type RestaurantDefaultCustomer = {
 
 /** The parts of the bootstrap profile restaurant mode reads. */
 export type RestaurantProfile = {
+  allow_rate_change?: boolean;
+  allow_discount_change?: boolean;
   ask_walkin_kra_pin?: boolean;
   checkout_fields?: import("@/features/pos/types").PosCheckoutFieldDefinition[];
   enable_salesperson_pin?: boolean;
@@ -419,6 +421,7 @@ export type RestaurantSessionDTO = Omit<RestaurantSessionSummaryDTO, "tables"> &
 };
 
 export type OrderLineInput = {
+  pricing_override?: import("@/features/pos/types").PosPricingOverride;
   item_code: string;
   qty: number;
   uom?: string;

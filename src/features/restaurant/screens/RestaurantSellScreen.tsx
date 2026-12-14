@@ -554,6 +554,9 @@ export function RestaurantSellScreen() {
         onPlace={() => void place()}
         onQty={(lineId, qty) => void sell.setQty(lineId, qty)}
         onUom={(lineId, uom) => void sell.setUom(lineId, uom)}
+        onPricing={(lineId, override) => void sell.setPricing(lineId, override)}
+        allowRate={restaurant.profile.allow_rate_change}
+        allowDiscount={restaurant.profile.allow_discount_change}
         menuItems={menu.isStale ? undefined : menu.menu?.items}
         onRemove={sell.removeLine}
         precision={precision}

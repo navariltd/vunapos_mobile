@@ -153,6 +153,8 @@ export type PosCartData = {
 export type PosCartSource = { doctype: string; name: string };
 
 export type PosRestoredInvoice = PosCartData & {
+  customer_is_walkin?: boolean;
+  tax_id?: string | null;
   customer?: string;
   customer_name?: string;
   selling_price_list?: string;
@@ -246,6 +248,7 @@ export type PosBootstrapData = {
   pos_profile: {
     item_groups?: string[] | null;
     allow_credit_sales?: boolean;
+    ask_walkin_kra_pin?: boolean;
     company?: string;
     warehouse?: string;
     allow_customer_creation?: boolean;

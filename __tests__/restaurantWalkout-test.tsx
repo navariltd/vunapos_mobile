@@ -14,7 +14,7 @@ jest.mock("@/features/restaurant/hooks/useReceipt", () => ({useReceipt:()=>({})}
 jest.mock("@/features/restaurant/api/restaurantApi", () => ({recordWalkout:jest.fn(),checkoutSession:jest.fn()}));
 jest.mock("@/features/restaurant/components/Sheet", () => ({Sheet:({children,footer}:{children:React.ReactNode;footer:React.ReactNode})=><>{children}{footer}</>}));
 jest.mock("@/features/restaurant/context/RestaurantContext", () => ({useRestaurant:()=>({
-  connection:{companyUrl:"site",sessionId:"sid"}, shiftReady:true,canTakePayment:true,currencyPrecision:2,posProfile:"Till",profile:{allow_credit_sales:true},paymentModes:[{mode_of_payment:"Cash",type:"Cash"}],
+  connection:{companyUrl:"site",sessionId:"sid"}, shiftReady:true,canTakePayment:true,currencyPrecision:2,posProfile:"Till",profile:{allow_credit_sales:true,ask_walkin_kra_pin:true},paymentModes:[{mode_of_payment:"Cash",type:"Cash"}],
 })}));
 jest.mock("@/features/restaurant/context/RestaurantPin", () => ({useRestaurantPin:()=>({credentials:()=>({salesperson:"Pat",salesperson_token:"pin"}),completed:jest.fn(),failed:jest.fn()})}));
 jest.mock("expo-font", () => ({ ...jest.requireActual("expo-font"), isLoaded: () => true }));
@@ -58,4 +58,16 @@ it("reopens a workflow bill without offering collection again",async()=>{
     await fireEvent.press(screen.getByText("Approve → Approved"));
     expect(close).toHaveBeenCalled();
   } finally { mockBill.session.status=original; }
+});
+it.each([null,"A123456789Z"])("uses the visit PIN if scanned, otherwise offers a receipt without PIN (%s)",async scanned=>{
+  mockBill.session.customer_is_walkin=true;
+  mockBill.session.receipt_kra_pin=scanned;
+  try{
+    await render(<BillSheet session={mockBill.session} onClose={jest.fn()} onSettled={jest.fn()}/>);
+    await fireEvent.press(screen.getByText("Checkout"));
+    if(!scanned)await fireEvent.press(screen.getByText("No"));
+    expect(screen.queryByText("KRA PIN for this receipt?")).toBeNull();
+    await fireEvent.press(screen.getByText("Confirm checkout"));
+    await waitFor(()=>expect(checkoutSession).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({session:"visit",tax_id:scanned||""})));
+  }finally{delete mockBill.session.customer_is_walkin;delete mockBill.session.receipt_kra_pin}
 });

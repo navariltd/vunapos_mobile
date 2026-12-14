@@ -118,6 +118,8 @@ type CartRefreshOptions = {
 };
 
 type RestoredInvoiceResponse = CartResponse & {
+  customer_is_walkin?: boolean;
+  tax_id?: string | null;
   customer?: string;
   customer_name?: string;
   doctype: string;
@@ -659,6 +661,8 @@ export function usePosCart({
         ...nextData,
         customer: restored.customer,
         customer_name: restored.customer_name,
+        customer_is_walkin: restored.customer_is_walkin,
+        tax_id: restored.tax_id,
         selling_price_list: restored.selling_price_list,
         source,
       };

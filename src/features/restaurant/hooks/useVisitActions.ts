@@ -34,6 +34,8 @@ export function useVisitActions(session: RestaurantSessionDTO | null, refresh: (
     busy,
     error,
     clearError: () => setError(null),
+    setReceiptPin: (value:string) => run(()=>updateSession(connection,{session:session!.name,
+      receipt_kra_pin:value,expected_modified:session!.modified}),"Could not save this receipt PIN."),
     setGuests: (guest_count: number) =>
       run(() => updateSession(connection, { session: session!.name, guest_count: Math.max(0, Math.floor(guest_count)), expected_modified: session!.modified }), "Could not update the guests."),
     setCustomer: (customer: string, expected_modified = session?.modified) =>

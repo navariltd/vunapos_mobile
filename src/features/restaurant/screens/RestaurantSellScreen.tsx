@@ -4,11 +4,13 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspace";
 import { PosItemSearch } from "@/features/pos/components/PosItemSearch";
+import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScannerModal";
+import { receiptPin } from "@/features/pos/receiptPin";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Button, IconButton, ProgressBar, Text } from "react-native-paper";
 
 import { useToast } from "@/components/feedback/ToastProvider";
-import { getSession, getTemplateVariants } from "@/features/restaurant/api/restaurantApi";
+import { getSession, getTemplateVariants, searchCustomers } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
 import { BillSheet } from "@/features/restaurant/components/BillSheet";
 import { ChipRow } from "@/features/restaurant/components/ChipRow";
@@ -71,6 +73,7 @@ export function RestaurantSellScreen() {
   const visit = useVisitActions(session, sessionResult.refresh);
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState("");
+  const [scanPin,setScanPin]=useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [pickingTable, setPickingTable] = useState(false);
   const [variantsFor, setVariantsFor] = useState<{
@@ -116,6 +119,22 @@ export function RestaurantSellScreen() {
     setTimeout(next, MODAL_SETTLE_MS);
   }
   const { draft, menu, serviceType, setError } = sell;
+  const canScanPin=restaurant.profile.ask_walkin_kra_pin && (session ? session.status==="Open" && session.customer_is_walkin : draft?.can_scan_receipt_pin && !draft.placement && !draft.opened_visit);
+  async function acceptScan(raw:string):Promise<string|null>{
+    const pin=receiptPin(raw);
+    if(!canScanPin || !pin)return "Scan a plain KRA PIN: a letter, nine digits and a final letter.";
+    if(session){
+      try {
+        const matches=await searchCustomers(restaurant.connection,{pos_profile:restaurant.posProfile,query:session.customer});
+        const customer=matches.find(c=>c.customer===session.customer);
+        if(!customer?.is_walkin || customer.tax_id?.trim())return "This customer does not need a receipt PIN.";
+        if(!await visit.setReceiptPin(pin))return "Could not update the visit. Refresh and try again.";
+      }catch{return "Could not verify this visit. Reconnect and try again."}
+    }else if(draft){
+      if(!sell.setDraftReceiptPin(pin))return "The order changed. Review it and scan again.";
+    }else return "Select a walk-in customer first.";
+    setQuery("");toast.success("KRA PIN added to this visit.");return null;
+  }
   const readOnly = Boolean(session && session.status !== "Open");
   const precision = restaurant.currencyPrecision;
   const currency = session?.currency || restaurant.currency;
@@ -483,7 +502,10 @@ export function RestaurantSellScreen() {
               />
             ) : null}
             <ProgressBar indeterminate style={styles.progress} visible={menu.isStale} />
-            <PosItemSearch onChangeText={setQuery} placeholder="Search the menu" value={query} />
+            <PosItemSearch onChangeText={setQuery} placeholder="Search the menu" value={query}
+              scanLabel="Scan receipt KRA PIN" onScanBarcode={canScanPin?()=>setScanPin(true):undefined}
+              onSubmit={()=>{if(canScanPin&&receiptPin(query))void acceptScan(query).then(error=>{if(error)toast.warning(error)})}}/>
+            {scanPin&&<PosBarcodeScannerModal visible receiptMode onClose={()=>setScanPin(false)} onScan={acceptScan}/>}
           </>}
           ListEmptyComponent={
             !menu.menu && menu.isLoading ? <RestaurantPlaceholder icon="book-open-variant" title="Loading menu" />

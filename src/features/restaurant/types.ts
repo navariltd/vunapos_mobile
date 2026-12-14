@@ -36,12 +36,15 @@ export type RestaurantPaymentMode = {
 };
 
 export type RestaurantDefaultCustomer = {
+  is_walkin?: boolean;
+  tax_id?: string | null;
   customer: string;
   customer_name?: string | null;
 };
 
 /** The parts of the bootstrap profile restaurant mode reads. */
 export type RestaurantProfile = {
+  ask_walkin_kra_pin?: boolean;
   checkout_fields?: import("@/features/pos/types").PosCheckoutFieldDefinition[];
   enable_salesperson_pin?: boolean;
   require_pin_before_every_sale?: boolean;
@@ -225,6 +228,7 @@ export type InvoiceTaxDTO = {
 };
 
 export type InvoiceDTO = {
+  tax_id?: string | null;
   doctype: string;
   name: string;
   docstatus: 0 | 1 | 2;
@@ -389,6 +393,8 @@ export type KitchenTicketSummaryDTO = {
 };
 
 export type RestaurantSessionDTO = Omit<RestaurantSessionSummaryDTO, "tables"> & {
+  customer_is_walkin?: boolean;
+  receipt_kra_pin?: string | null;
   status: RestaurantSessionStatus;
   pos_profile: string;
   restaurant: string;

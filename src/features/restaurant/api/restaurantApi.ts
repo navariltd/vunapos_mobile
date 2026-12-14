@@ -94,6 +94,7 @@ export const previewCart = (
 export const openSession = (
   c: C,
   params: {
+    receipt_kra_pin?: string;
     pos_profile: string;
     idempotency_key: string;
     service_type: string;
@@ -112,6 +113,7 @@ export const listSessions = (c: C, pos_profile: string) =>
 export const updateSession = (
   c: C,
   params: {
+    receipt_kra_pin?: string;
     session: string;
     tables?: string[];
     guest_count?: number;

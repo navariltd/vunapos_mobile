@@ -38,7 +38,7 @@ import type {
 const ROUTING_CODES = ["KITCHEN_ROUTING_REQUIRED", "INVALID_KITCHEN_STATION"];
 const MENU_RELOAD_CODES = ["INVALID_MODIFIERS", "MENU_ITEM_NOT_AVAILABLE", "ADDON_PRICE_REQUIRED"];
 
-export function defaultCustomer(value: RestaurantDefaultCustomer | string | null | undefined) {
+export function defaultCustomer(value: RestaurantDefaultCustomer | string | null | undefined): RestaurantDefaultCustomer | null {
   if (!value) return null;
   return typeof value === "string" ? { customer: value, customer_name: value } : value;
 }
@@ -129,13 +129,13 @@ export function useSellController({
     if (!service) return;
     const customer = defaultCustomer(profile.default_customer);
     draftStore.setDraft(
-      newOrderDraft({
+      {...newOrderDraft({
         pos_profile: posProfile,
         service_type: service.name,
         customer: customer?.customer,
         customer_name: customer?.customer_name,
         idempotency_key: newId(),
-      }),
+      }),can_scan_receipt_pin:Boolean(customer?.is_walkin && !customer.tax_id?.trim())},
     );
   }, [draft, protectedOtherDraft, posProfile, profile.default_customer, serviceTypes, session, sessionName, storeDraft, draftStore]);
 
@@ -276,8 +276,9 @@ export function useSellController({
   const setNote = (lineId: string, note: string) => draftStore.updateDraft((current) => setUnsentNote(current, lineId, note));
   const setOrderNote = (orderNote: string) => draftStore.updateDraft((current) => setHeader(current, { order_note: orderNote }));
   /** A new sale's customer and guests (an open visit changes these through update_session). */
-  const setDraftCustomer = (customer: { customer: string; customer_name: string }) =>
-    draftStore.updateDraft((current) => setHeader(current, { customer: customer.customer, customer_name: customer.customer_name }));
+  const setDraftCustomer = (customer: RestaurantDefaultCustomer) =>
+    draftStore.updateDraft((current) => ({...setHeader(current, { customer: customer.customer, customer_name: customer.customer_name||customer.customer }),
+      receipt_kra_pin:undefined,can_scan_receipt_pin:Boolean(customer.is_walkin && !customer.tax_id?.trim())}));
   const setDraftGuests = (pax: number) => draftStore.updateDraft((current) => setHeader(current, { pax }));
   const clearUnsent = () => requestRemoval();
 
@@ -348,6 +349,7 @@ export function useSellController({
                 service_type: current.service_type,
                 tables: current.table ? [current.table] : [],
                 customer: effectiveHeader(current).customer,
+                ...(profile.ask_walkin_kra_pin && current.can_scan_receipt_pin && current.receipt_kra_pin ? {receipt_kra_pin:current.receipt_kra_pin}:{}),
                 guest_count: effectiveHeader(current).pax,
               }));
           if (!session) openedVisit.current = { key: current.idempotency_key, session: visit };
@@ -427,6 +429,12 @@ export function useSellController({
     setNote,
     setOrderNote,
     setDraftCustomer,
+    setDraftReceiptPin: (pin:string) => {
+      const current=draftStore.getState().draft;
+      if(!current || current!==draft || !current.can_scan_receipt_pin || current.placement || current.opened_visit)return false;
+      draftStore.updateDraft(d=>({...d,receipt_kra_pin:pin}));
+      return true;
+    },
     setDraftGuests,
     removeLine,
     clearUnsent,

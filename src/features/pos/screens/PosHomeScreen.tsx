@@ -13,6 +13,7 @@ import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspa
 import { PosCustomerComboBox } from "@/features/pos/components/PosCustomerComboBox";
 import type { PosCustomerComboBoxHandle } from "@/features/pos/components/PosCustomerComboBox";
 import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScannerModal";
+import { receiptPin } from "../receiptPin";
 import { PosItemCard } from "@/features/pos/components/PosItemCard";
 import { PosItemListRow } from "@/features/pos/components/PosItemListRow";
 import { PosItemSearch } from "@/features/pos/components/PosItemSearch";
@@ -58,6 +59,7 @@ type PosHomeScreenProps = {
     currency: string,
   ) => Promise<boolean | string | void> | boolean | string | void;
   onOpenCart: () => void;
+  onReceiptPin?: (pin:string)=>void;
   customerSelectionDisabled?: boolean;
   onSelectSaleCustomer?: (customer: PosCustomerSearchResult) => void;
   orderType?: PosOrderType;
@@ -72,6 +74,7 @@ export function PosHomeScreen({
   cartItemCount,
   onAddToCart,
   onOpenCart,
+  onReceiptPin,
   customerSelectionDisabled = false,
   onSelectSaleCustomer,
   orderType = "Invoice",
@@ -113,7 +116,7 @@ export function PosHomeScreen({
     loadAll: !useBootstrapCatalogue,
     posProfile: bootstrap.data?.pos_profile.name,
     priceList: useBootstrapCatalogue ? undefined : pricingContext?.priceList,
-    query: searchQuery,
+    query: onReceiptPin && receiptPin(searchQuery) ? "" : searchQuery,
   });
   const bootstrapItems = bootstrap.data?.items ?? [];
   const cachedItems = itemSearch.cachedItems ?? [];
@@ -314,6 +317,8 @@ export function PosHomeScreen({
   }
 
   async function scanBarcode(barcode: string) {
+    const pin=receiptPin(barcode);
+    if(pin && onReceiptPin){onReceiptPin(pin);setSearchQuery("");return null}
     const result = await barcodeScan.resolve(barcode);
     if (!result.ok) return result.message;
     const item = result.item;
@@ -444,7 +449,7 @@ export function PosHomeScreen({
             <PosItemSearch
               onChangeText={setSearchQuery}
               onScanBarcode={() => setBarcodeScannerVisible(true)}
-              onSubmit={() => setAddError(null)}
+              onSubmit={() => {setAddError(null);const pin=receiptPin(searchQuery);if(pin && onReceiptPin){onReceiptPin(pin);setSearchQuery("")}}}
               scanDisabled={false}
               value={searchQuery}
             />

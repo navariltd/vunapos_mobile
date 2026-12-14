@@ -59,6 +59,7 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
 type PosCheckoutScreenProps = {
+  receiptTaxId?: string;
   currency: string;
   items: PosCartItem[];
   onApplyDeliveryCharge?: (
@@ -162,6 +163,7 @@ function isCheckoutFieldValuePresent(
  * payment is entered; the submit endpoint repeats all stock and pricing checks.
  */
 export function PosCheckoutScreen({
+  receiptTaxId,
   currency,
   items,
   onApplyDeliveryCharge,
@@ -1191,7 +1193,7 @@ export function PosCheckoutScreen({
         salespersonToken: salesperson?.token,
         shippingAddressName: shippingAddressName || undefined,
         sourceInvoice,
-        taxId: isWalkinCustomer ? checkoutTaxId.trim() || undefined : undefined,
+        taxId: isWalkinCustomer ? receiptTaxId ?? (checkoutTaxId.trim() || undefined) : undefined,
         workflowAction: sourceInvoice ? undefined : initialWorkflowAction,
       });
       if (result) onComplete(result);
@@ -1506,7 +1508,9 @@ export function PosCheckoutScreen({
           </View>
         ) : null}
 
-        {isWalkinCustomer ? (
+        {receiptTaxId !== undefined ? (
+          <Text style={styles.cardHint}>{receiptTaxId ? "Receipt KRA PIN: "+receiptTaxId : "Receipt without KRA PIN"}</Text>
+        ) : isWalkinCustomer ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Transaction Tax ID</Text>
             <Text style={styles.cardHint}>

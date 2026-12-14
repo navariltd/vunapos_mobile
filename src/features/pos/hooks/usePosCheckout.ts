@@ -323,7 +323,7 @@ export function useSubmitPosCheckout() {
         ...(input.orderType === "Invoice" && input.loyaltyPoints
           ? { loyalty_points: input.loyaltyPoints }
           : {}),
-        ...(input.orderType === "Invoice" && input.taxId?.trim()
+        ...(input.orderType === "Invoice" && input.taxId !== undefined
           ? { tax_id: input.taxId.trim() }
           : {}),
         ...(input.shippingAddressName?.trim()

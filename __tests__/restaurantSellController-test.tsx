@@ -35,7 +35,7 @@ const mockRestaurant = {
   cartStore: undefined as DraftStore | undefined,
   connection: { companyUrl: "https://vuna.example.com", sessionId: "sid" },
   posProfile: "Nairobi",
-  profile: { name: "Nairobi", require_manager_pin_item_removal: false, default_customer: { customer: "Walk-in", customer_name: "Walk-in" } },
+  profile: { name: "Nairobi", ask_walkin_kra_pin:true, require_manager_pin_item_removal: false, default_customer: { customer: "Walk-in", customer_name: "Walk-in",is_walkin:true } },
   settings: {
     service_types: [
       { name: "Dine In", service_type_name: "Dine In", requires_table: true, display_order: 1, is_default: true },
@@ -111,6 +111,7 @@ describe("restaurant sell controller", () => {
 
     const visit = { name: "VRS-1", pos_profile: "Nairobi", service_type: "Dine In", customer: "Walk-in", customer_name: "Walk-in", guest_count: 0, tables: [{ table: "T4", table_label: "4", released_at: null }], rounds: [] };
     mockApi.openSession.mockResolvedValue(visit);
+    await act(async()=>{expect(result.current.setDraftReceiptPin("A123456789Z")).toBe(true)});
     mockApi.createSessionRound.mockRejectedValueOnce(new RestaurantApiError("Offline", { isConnection: true }));
     let name: string | null = "unset";
     await act(async () => {
@@ -125,6 +126,7 @@ describe("restaurant sell controller", () => {
     });
     expect(name).toBe("VRS-1");
     expect(mockApi.openSession).toHaveBeenCalledTimes(1);
+    expect(mockApi.openSession.mock.calls[0][1].receipt_kra_pin).toBe("A123456789Z");
     const roundKeys = mockApi.createSessionRound.mock.calls.map((call) => call[1].idempotency_key);
     expect(new Set(roundKeys).size).toBe(1);
     expect(draftStore.getState().draft).toMatchObject({ restaurant_session: "VRS-1", unsent: [] });

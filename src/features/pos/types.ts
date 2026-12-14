@@ -146,6 +146,8 @@ export type PosCartTotals = {
 };
 
 export type PosCartData = {
+  /** Local draft only: these amounts haven't been confirmed by Frappe. */
+  needsPricing?: boolean;
   items: PosCartItem[];
   /** Values restored from a draft's configured checkout fields. */
   checkout_field_values?: Record<string, string | number | boolean | null>;

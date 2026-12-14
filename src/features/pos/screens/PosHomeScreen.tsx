@@ -96,6 +96,7 @@ export function PosHomeScreen({
   const [searchQuery, setSearchQuery] = useState("");
   const [barcodeScannerVisible, setBarcodeScannerVisible] = useState(false);
   const [pendingItemCode, setPendingItemCode] = useState<string | null>(null);
+  const latestAdd = useRef(0);
   const [addError, setAddError] = useState<string | null>(null);
   const [variantTemplate, setVariantTemplate] =
     useState<PosCatalogueItem | null>(null);
@@ -222,7 +223,6 @@ export function PosHomeScreen({
 
   const addItem = useCallback(
     async (item: PosCatalogueItem): Promise<boolean> => {
-      if (pendingItemCode) return false;
       if (item.has_variants) {
         setVariantActionError(null);
         setVariantTemplate(item);
@@ -236,9 +236,10 @@ export function PosHomeScreen({
       if (outOfStock) return false;
 
       setAddError(null);
-      setPendingItemCode(item.item_code);
+      const attempt = ++latestAdd.current;
       try {
         const added = await onAddToCart(item, currency);
+        if (attempt !== latestAdd.current) return added !== false;
         if (added === false) {
           const message = `Could not add ${item.item_name}. Please try again.`;
           setAddError(message);
@@ -252,6 +253,7 @@ export function PosHomeScreen({
         }
         return true;
       } catch (error) {
+        if (attempt !== latestAdd.current) return false;
           setAddError(
             error instanceof Error && error.message
               ? error.message
@@ -264,11 +266,9 @@ export function PosHomeScreen({
             { title: "Could not add item" },
           );
         return false;
-      } finally {
-        setPendingItemCode(null);
       }
     },
-    [currency, isOutOfStock, onAddToCart, pendingItemCode, toast],
+    [currency, isOutOfStock, onAddToCart, toast],
   );
 
   useEffect(() => {
@@ -302,8 +302,11 @@ export function PosHomeScreen({
   ]);
 
   async function selectVariant(variant: PosTemplateVariant) {
+    if (pendingItemCode) return;
+    setPendingItemCode(variant.item_code);
     setVariantActionError(null);
     const added = await addItem(variant);
+    setPendingItemCode(null);
     if (added) setVariantTemplate(null);
     else
       setVariantActionError(

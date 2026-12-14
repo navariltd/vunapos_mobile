@@ -642,7 +642,7 @@ export function PosWorkspaceScreen() {
                 items={cart.items}
                 onBack={() => cartDrawerRef.current?.close()}
                 onCheckout={() => {
-                  if (!cart.requiresCustomer && !cart.isUpdating && !cart.error)
+                  if (!cart.requiresCustomer && !cart.needsPricing && !cart.isUpdating && !cart.error)
                     setCheckoutVisible(true);
                 }}
                 onClear={async (managerPinToken) => {
@@ -706,6 +706,7 @@ export function PosWorkspaceScreen() {
                   posProfileConfig?.allow_price_list_switching,
                 )}
                 requiresCustomer={cart.requiresCustomer}
+                needsPricing={cart.needsPricing}
                 showHeader={false}
                 saleCustomer={saleCustomer}
                 sourceInvoice={cart.sourceInvoice}

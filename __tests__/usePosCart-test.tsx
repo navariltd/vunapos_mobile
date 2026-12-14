@@ -853,7 +853,7 @@ describe("usePosCart", () => {
     expect(hook.result.current.requiresCustomer).toBe(false);
   });
 
-  it("keeps the last successful cart visible when Frappe cannot update it", async () => {
+  it("retains unconfirmed quantities and retries the cashier's latest draft", async () => {
     const hook = await renderHook(() =>
       usePosCart({
         customer: { customer: "CUST-001", customerName: "Example customer" },
@@ -872,8 +872,9 @@ describe("usePosCart", () => {
     await waitFor(() =>
       expect(hook.result.current.error).toBe("Network error"),
     );
+    expect(hook.result.current.needsPricing).toBe(true);
     expect(hook.result.current.items).toEqual([
-      expect.objectContaining({ qty: 1 }),
+      expect.objectContaining({ qty: 2 }),
     ]);
 
     await act(async () => {
@@ -883,8 +884,69 @@ describe("usePosCart", () => {
       string,
       unknown
     >;
-    expect(retryParams.items).toBe('[{"item_code":"ITEM-001","qty":1,"uom":"Nos"}]');
+    expect(retryParams.items).toBe('[{"item_code":"ITEM-001","qty":2,"uom":"Nos"}]');
     expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.needsPricing).toBe(false);
+  });
+
+  it("records ten alternating taps during a delayed preview and only prices the latest basket next", async () => {
+    let finishFirst!: (value: unknown) => void;
+    let finishLast!: (value: unknown) => void;
+    mockPreviewVunaMethod
+      .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishLast = resolve; }));
+    const hook = await renderHook(() => usePosCart({
+      customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001",
+    }));
+    const adds: Promise<boolean | string>[] = [];
+    await act(async () => {
+      for (let i = 0; i < 10; i++) {
+        adds.push(hook.result.current.add(i % 2 ? { ...item, item_code: "SECOND" } : item));
+      }
+    });
+    expect(hook.result.current.itemCount).toBe(10);
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(1);
+    await act(async () => finishFirst({ items: [{ ...item, qty: 1 }], taxes: [], totals: {} }));
+    expect(hook.result.current.itemCount).toBe(10);
+    expect(hook.result.current.needsPricing).toBe(true);
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2);
+    const lines = JSON.parse(mockPreviewVunaMethod.mock.calls[1][3].items);
+    expect(lines).toEqual([
+      expect.objectContaining({ item_code: "SECOND", qty: 5 }),
+      expect.objectContaining({ item_code: item.item_code, qty: 5 }),
+    ]);
+    await act(async () => {
+      finishLast({ items: lines, taxes: [], totals: {} });
+      await Promise.all(adds);
+    });
+    expect(hook.result.current.needsPricing).toBe(false);
+    expect(hook.result.current.isUpdating).toBe(false);
+  });
+
+  it("restores an offline customer's unpriced draft and confirms it on reconnect", async () => {
+    const customer = { customer: "WALK-IN", customerName: "Walk-in" };
+    const options = { customer, posProfile: "POS-001", profileCompany: "A", profileWarehouse: "W" };
+    mockUseNetworkStatus.mockReturnValue({ connectionStatus: "offline" });
+    const hook = await renderHook(() => usePosCart(options));
+    await act(async () => {
+      await hook.result.current.add({ ...item, uoms: [{ uom: "Carton", conversion_factor: 12, rate: 1200 }] });
+      await hook.result.current.updateQuantity(item.item_code, 3);
+      await hook.result.current.updateUom(item.item_code, "Carton");
+    });
+    expect(hook.result.current.needsPricing).toBe(true);
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
+    const draft = mockPosCacheWrite.mock.calls.at(-1)?.[1];
+    expect(draft.data.needsPricing).toBe(true);
+    await hook.unmount();
+    mockPosCacheRead.mockResolvedValueOnce({ data: draft, fetchedAt: Date.now(), isStale: false });
+    const restored = await renderHook(() => usePosCart(options));
+    await waitFor(() => expect(restored.result.current.itemCount).toBe(3));
+    expect(restored.result.current.items[0]).toMatchObject({ uom: "Carton", conversion_factor: 12, amount: 3600 });
+    expect(restored.result.current.needsPricing).toBe(true);
+    mockUseNetworkStatus.mockReturnValue({ connectionStatus: "online" });
+    await restored.rerender(undefined);
+    await waitFor(() => expect(restored.result.current.needsPricing).toBe(false));
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(1);
   });
 
   it("creates a validated draft, holds it, then clears the local cart", async () => {

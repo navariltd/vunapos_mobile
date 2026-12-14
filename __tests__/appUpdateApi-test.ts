@@ -63,12 +63,19 @@ describe("checkForAppUpdate", () => {
     await expect(checkForAppUpdate({ ...input, fetcher: async () => response({ update_available: false }) })).resolves.toBeNull();
   });
 
+  it("preserves a publisher-required update", async () => {
+    await expect(checkForAppUpdate({ ...input, fetcher: async () => response(availableRelease({ mandatory: true })) }))
+      .resolves.toMatchObject({ mandatory: true, versionCode: 101 });
+  });
+
   it.each([
     ["a response without the Frappe message wrapper", async () => ({ ok: true, json: async () => ({}) }) as Response],
     ["a non-increasing version", async () => response(availableRelease({ version_code: 100 }))],
     ["an APK outside the trusted origin", async () => response(availableRelease({ download_url: "https://attacker.example/files/update.apk" }))],
     ["an invalid checksum", async () => response(availableRelease({ sha256: "not-a-checksum" }))],
     ["a non-files download path", async () => response(availableRelease({ download_url: "https://releases.example.test/api/file" }))],
+    ["a missing update policy", async () => response(availableRelease({ mandatory: undefined }))],
+    ["a non-boolean update policy", async () => response(availableRelease({ mandatory: "1" }))],
   ])("rejects %s", async (_description, fetcher) => {
     await expect(checkForAppUpdate({ ...input, fetcher })).rejects.toBeInstanceOf(AppUpdateError);
   });
@@ -78,6 +85,30 @@ describe("checkForAppUpdate", () => {
       ...input,
       fetcher: async () => Promise.reject(new Error("offline")),
     })).rejects.toThrow("Could not reach the release server.");
+  });
+
+  it.each([400, 403, 404, 429, 500])("rejects an HTTP %s response without trusting its body", async (status) => {
+    await expect(checkForAppUpdate({
+      ...input,
+      fetcher: async () => ({ ...response(availableRelease()), ok: false, status }) as Response,
+    })).rejects.toThrow("The release server could not check for updates.");
+  });
+
+  it("distinguishes invalid JSON from an unavailable connection", async () => {
+    await expect(checkForAppUpdate({
+      ...input,
+      fetcher: async () => ({ ...response(availableRelease()), json: async () => { throw new SyntaxError("Unexpected token"); } }) as Response,
+    })).rejects.toThrow("The release server returned invalid JSON.");
+  });
+
+  it("times out a stalled update check", async () => {
+    await expect(checkForAppUpdate({
+      ...input,
+      timeoutMs: 1,
+      fetcher: async (_url, request) => new Promise<Response>((_resolve, reject) => {
+        request?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      }),
+    })).rejects.toThrow("The update check timed out.");
   });
 
   it("rejects a non-HTTPS configured release server before fetching", async () => {

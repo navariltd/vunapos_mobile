@@ -6,6 +6,7 @@ import { Text } from "react-native-paper";
 
 import { appUpdateConfig } from "@/config/updateConfig";
 import { useAppUpdate } from "@/features/appUpdates/AppUpdateProvider";
+import { profileUpdateLabel } from "@/features/appUpdates/profileUpdateLabel";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { useNow } from "@/features/restaurant/hooks/useNow";
@@ -265,19 +266,18 @@ function ActionRow({
 }
 
 function UpdateRow({ palette }: { palette: AppPalette }) {
-  const { availableRelease, checkForUpdates, installUpdate, status } = useAppUpdate();
+  const { availableRelease, checkForUpdates, reopenUpdateSheet, status } = useAppUpdate();
   const ready = Boolean(availableRelease) && status === "ready";
-  const label = ready
-    ? `Install version ${availableRelease?.versionName}`
-    : status === "checking"
-      ? "Checking for updates…"
-      : "Check for updates";
+  const label = profileUpdateLabel(status, availableRelease?.versionName);
   return (
     <ActionRow
       disabled={status === "checking"}
       icon={ready ? "download" : "update"}
       label={label}
-      onPress={() => void (ready ? installUpdate() : checkForUpdates({ force: true }))}
+      onPress={() => {
+        reopenUpdateSheet();
+        if (!availableRelease) void checkForUpdates({ force: true });
+      }}
       palette={palette}
       tint={ready ? palette.success : undefined}
     />

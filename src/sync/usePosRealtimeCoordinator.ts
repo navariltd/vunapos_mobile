@@ -12,6 +12,7 @@ import {
   registerRealtimeControlRefresh,
 } from "@/sync/realtimeInvalidation";
 import {
+  POS_PAYMENT_MODES_RESOURCE,
   POS_PROFILE_CHANGED_RESOURCE,
   POS_REFERENCE_DATA_RESOURCE,
   POS_WORKSPACE_RESOURCE,
@@ -84,7 +85,8 @@ export function usePosRealtimeCoordinator() {
       (payload) => {
         if (!current) return Promise.resolve();
         const full = isFullRefreshSignal(payload);
-        return Promise.resolve(reloadCatalogue.current({ full })).then(() => undefined);
+        const paymentsOnly = !full && (payload as {resource?: string} | null)?.resource === POS_PAYMENT_MODES_RESOURCE;
+        return Promise.resolve(reloadCatalogue.current(paymentsOnly ? {paymentsOnly: true} : { full })).then(() => undefined);
       },
     );
     const unregisterProfile = registerRealtimeControlRefresh(

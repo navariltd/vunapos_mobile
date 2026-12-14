@@ -4,6 +4,7 @@ import { getMenu } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorCode, restaurantWrite } from "../api/restaurantClient";
 import { subscribeMenuStock, updateMenuBalances } from "../logic/menuStockRealtime";
 import { CONFIGURATION_EVENT, frappeRealtimeClient } from "@/sync/frappeRealtimeClient";
+import { POS_PAYMENT_MODES_RESOURCE } from "@/sync/posResourceKeys";
 import { useIsFocused } from "expo-router";
 import type { MenuDTO } from "../types";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
@@ -73,10 +74,13 @@ export function useMenu(params: {
         });
       warm.current = { key, catchUp: subscription.catchUp };
       lastMappedKey.current = key;
-      socket.on(CONFIGURATION_EVENT, reload);
+      const configurationChanged = (payload?: unknown) => {
+        if ((payload as {resource?: string} | null)?.resource !== POS_PAYMENT_MODES_RESOURCE) reload();
+      };
+      socket.on(CONFIGURATION_EVENT, configurationChanged);
       return () => {
         warm.current = null;
-        socket.off(CONFIGURATION_EVENT, reload);
+        socket.off(CONFIGURATION_EVENT, configurationChanged);
         subscription.dispose();
       };
     });

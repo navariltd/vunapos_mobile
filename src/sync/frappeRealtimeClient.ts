@@ -5,6 +5,7 @@ import {
   refreshOperationalPosResources,
 } from "@/sync/realtimeInvalidation";
 import {
+  POS_PAYMENT_MODES_RESOURCE,
   POS_PROFILE_CHANGED_RESOURCE,
   POS_REFERENCE_DATA_RESOURCE,
 } from "@/sync/posResourceKeys";
@@ -14,6 +15,7 @@ export const CONFIGURATION_EVENT = DOMAIN_DATA_CHANGED_EVENT;
 export const CHECKOUT_QUEUE_EVENT = "vunapos_checkout_queue_changed";
 export const GATEWAY_PAYMENT_EVENT = "vunapos_gateway_payment_changed";
 export type PosDomainResource =
+  | typeof POS_PAYMENT_MODES_RESOURCE
   | typeof POS_REFERENCE_DATA_RESOURCE
   | typeof POS_PROFILE_CHANGED_RESOURCE;
 
@@ -21,7 +23,7 @@ export function parsePosDomainResource(payload: unknown): PosDomainResource {
   if (payload && typeof payload === "object") {
     const resource = (payload as { resource?: unknown }).resource;
     if (
-      resource === POS_REFERENCE_DATA_RESOURCE ||
+      resource === POS_PAYMENT_MODES_RESOURCE || resource === POS_REFERENCE_DATA_RESOURCE ||
       resource === POS_PROFILE_CHANGED_RESOURCE
     ) {
       return resource;
@@ -279,10 +281,11 @@ export class FrappeRealtimeClient {
               payloads.get(POS_PROFILE_CHANGED_RESOURCE),
             ],
           ] as const)
-        : [...payloads.entries()];
+        : [...payloads.entries()].filter(([resource]) =>
+          resource !== POS_PAYMENT_MODES_RESOURCE || !payloads.has(POS_REFERENCE_DATA_RESOURCE));
       await Promise.all(
         entries.map(([resource, payload]) =>
-          invalidateRealtimeResource(resource, payload),
+          invalidateRealtimeResource(resource === POS_PAYMENT_MODES_RESOURCE ? POS_REFERENCE_DATA_RESOURCE : resource, payload),
         ),
       );
       if (recoverOperational && generation === this.connectionGeneration) {

@@ -118,7 +118,7 @@ export function usePosCachedResource<T>({
   const loadGenerationRef = useRef(0);
 
   const loadResource = useCallback(
-    async (forceRefresh: boolean, afterCurrent = false) => {
+    async (forceRefresh: boolean, afterCurrent = false, loader?: UsePosCachedResourceArgs<T>["load"]) => {
       const activeKey = cacheKeyRef.current;
       if (!activeKey) return;
       const activeFingerprint = posCacheKey(activeKey);
@@ -243,7 +243,7 @@ export function usePosCachedResource<T>({
         const controller = new AbortController();
         const data = await cache.fetch(
           activeKey,
-          () => loadRef.current(controller.signal, display?.data ?? null),
+          () => (loader ?? loadRef.current)(controller.signal, display?.data ?? null),
           ttlMs,
           { afterCurrent },
         );
@@ -332,8 +332,8 @@ export function usePosCachedResource<T>({
     };
   }, [enabled, keyFingerprint, loadResource, manageFreshness]);
 
-  const refresh = useCallback(async (options?: { afterCurrent?: boolean }) => {
-    await loadResource(true, options?.afterCurrent);
+  const refresh = useCallback(async (options?: { afterCurrent?: boolean; loader?: UsePosCachedResourceArgs<T>["load"] }) => {
+    await loadResource(true, options?.afterCurrent, options?.loader);
   }, [loadResource]);
 
   const isCurrentKey = state.keyFingerprint === keyFingerprint;

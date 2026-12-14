@@ -28,6 +28,28 @@ function socketStub() {
 }
 
 describe("FrappeRealtimeClient", () => {
+  it("narrows payment-only bursts but never lets one suppress a catalogue or access change", async () => {
+    jest.useFakeTimers();
+    const socket = socketStub();
+    const client = new FrappeRealtimeClient(() => socket);
+    const reference = jest.fn(), profile = jest.fn();
+    const off = registerRealtimeControlRefresh("referenceDataChanged", reference);
+    const offProfile = registerRealtimeControlRefresh("posProfileChanged", profile);
+    try {
+      client.start("https://pos.example.com", "sid-1");
+      const emit = (resource:string) => socket.emit(CONFIGURATION_EVENT, {resource});
+      emit("paymentModesChanged"); emit("paymentModesChanged");
+      await jest.advanceTimersByTimeAsync(350);
+      expect(reference.mock.calls).toEqual([[{resource:"paymentModesChanged"}]]);
+      emit("referenceDataChanged"); emit("paymentModesChanged");
+      await jest.advanceTimersByTimeAsync(350);
+      expect(reference).toHaveBeenLastCalledWith({resource:"referenceDataChanged"});
+      emit("posProfileChanged"); emit("paymentModesChanged");
+      await jest.advanceTimersByTimeAsync(350);
+      expect(profile).toHaveBeenCalledTimes(1);
+      expect(reference).toHaveBeenCalledTimes(2);
+    } finally { client.stop(); off(); offProfile(); jest.useRealTimers(); }
+  });
   it("uses the direct Socket.IO port only for loopback bench sites", () => {
     expect(getFrappeRealtimeConnection("http://localhost:8000", "meru.localhost")).toEqual({
       siteName: "meru.localhost",

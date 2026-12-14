@@ -44,6 +44,9 @@ export type RestaurantDefaultCustomer = {
 
 /** The parts of the bootstrap profile restaurant mode reads. */
 export type RestaurantProfile = {
+  allow_price_list_switching?: boolean;
+  allowed_price_lists?: import("@/features/pos/types").PosPriceList[];
+  price_list?: string | null;
   allow_rate_change?: boolean;
   allow_discount_change?: boolean;
   ask_walkin_kra_pin?: boolean;

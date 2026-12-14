@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { approveCartRemoval, createSessionRound, getSession, openSession, recoverSessionRound, validateCart } from "@/features/restaurant/api/restaurantApi";
+import { approveCartRemoval, createSessionRound, getMenu, getSession, openSession, recoverSessionRound, validateCart } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorCode, restaurantErrorMessage, RestaurantApiError } from "@/features/restaurant/api/restaurantClient";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { useRestaurantPin } from "@/features/restaurant/context/RestaurantPin";
@@ -145,11 +145,12 @@ export function useSellController({
   );
   const needsTable = !session && tableSelectionRequired(serviceType?.requires_table, draft?.table);
   const header = draft ? effectiveHeader(draft) : null;
+  const priceList = session?.selling_price_list || draft?.price_list;
   const menu = useMenu({
     serviceType: serviceType?.name,
     table: draft?.table,
     customer: session?.customer ?? header?.customer,
-    priceList: session?.selling_price_list,
+    priceList,
     enabled: Boolean(draft) && !needsTable,
   });
 
@@ -182,7 +183,12 @@ export function useSellController({
         changed: (pending) => setChecking(pending > 0),
         validate: async (next) => {
           const step = planSave(next)[0];
-          if (step?.kind !== "create" || !step.params.items.length) return;
+          if (step?.kind !== "create" || !step.params.items.length) {
+            if (next.price_list !== start?.price_list && !next.unsent.length)
+              await getMenu(connection,{pos_profile:next.pos_profile, service_type:next.service_type, table:next.table,
+                customer:effectiveHeader(next).customer,price_list:next.price_list});
+            return;
+          }
           const checked = await validateCart(connection, {
             pos_profile: next.pos_profile,
             service_type: next.service_type,
@@ -190,7 +196,7 @@ export function useSellController({
             customer: effectiveHeader(next).customer,
             items: step.params.items,
             kitchen_routing: next.kitchen_routing,
-            price_list: session?.selling_price_list,
+            price_list: session?.selling_price_list || next.price_list,
           });
           draftStore.accept(next, checked.invoice);
         },
@@ -272,6 +278,21 @@ export function useSellController({
     }
   }
   const removeLine = (lineId: string) => requestRemoval(lineId);
+  const priceListOptions = (profile.allowed_price_lists ?? []).filter(option =>
+    !option.currency || !profile.currency || option.currency === profile.currency);
+  const canSwitchPriceList = Boolean(profile.allow_price_list_switching && priceListOptions.length &&
+    draft && !sessionName && !session && !draft.restaurant_session && !draft.opened_visit && !draft.placement && !draft.order);
+  const selectPriceList = (name?:string) => {
+    if (!canSwitchPriceList || needsTable || draftStore.getState().draft !== draft || (name !== undefined && !priceListOptions.some(row=>row.name===name))) {
+      setError("This price list cannot be selected for this visit."); return Promise.resolve();
+    }
+    if (name === draft?.price_list) return Promise.resolve();
+    return checkedEdit(current=>{
+      if (current.opened_visit || current.restaurant_session || current.placement || current.order)
+        throw new Error("An open visit keeps its original price list.");
+      return {...current,price_list:name,unsent:current.unsent.map(line=>({...line,pricing_override:undefined}))};
+    }).catch(()=>undefined);
+  };
   const setQty = (lineId: string, qty: number) => qty === 0 ? removeLine(lineId) :
     checkedEdit((current) => setUnsentQty(current, lineId, qty)).catch(() => undefined);
   const setUom = (lineId: string, uom: string) => checkedEdit(current => {
@@ -365,6 +386,7 @@ export function useSellController({
                 pos_profile: posProfile,
                 idempotency_key: `session:${current.idempotency_key}`,
                 service_type: current.service_type,
+                ...(current.price_list ? {price_list:current.price_list} : {}),
                 tables: current.table ? [current.table] : [],
                 customer: effectiveHeader(current).customer,
                 ...(profile.ask_walkin_kra_pin && current.can_scan_receipt_pin && current.receipt_kra_pin ? {receipt_kra_pin:current.receipt_kra_pin}:{}),
@@ -433,6 +455,10 @@ export function useSellController({
     serviceTypes,
     serviceType,
     needsTable,
+    canSwitchPriceList,
+    priceListOptions,
+    priceList,
+    selectPriceList,
     menu,
     quantities: itemQuantities(draft),
     pricedInvoice,

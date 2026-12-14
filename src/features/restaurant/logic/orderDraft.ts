@@ -27,6 +27,7 @@ export type OrderHeader = {
 };
 
 export type OrderDraft = {
+	price_list?: string;
 	receipt_kra_pin?: string;
 	can_scan_receipt_pin?: boolean;
 	/** Written before the first network request; never contains a PIN or token. */

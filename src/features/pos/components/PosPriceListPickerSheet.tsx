@@ -1,4 +1,4 @@
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from 'react-native-paper';
 
@@ -7,6 +7,7 @@ import { useAppearance } from '@/theme/AppearanceProvider';
 import { AppPalette, radii, spacing, typography } from '@/theme/tokens';
 
 type Props = {
+  automaticOption?: boolean;
   defaultPriceList?: string | null;
   isOffline?: boolean;
   onDismiss: () => void;
@@ -17,7 +18,7 @@ type Props = {
 };
 
 /** Restricts choices to price lists supplied by the active POS profile. */
-export function PosPriceListPickerSheet({ defaultPriceList, isOffline = false, onDismiss, onSelect, options, selectedPriceList, visible }: Props) {
+export function PosPriceListPickerSheet({ automaticOption = false, defaultPriceList, isOffline = false, onDismiss, onSelect, options, selectedPriceList, visible }: Props) {
   const { palette } = useAppearance();
   const styles = createStyles(palette);
   const insets = useSafeAreaInsets();
@@ -36,10 +37,17 @@ export function PosPriceListPickerSheet({ defaultPriceList, isOffline = false, o
         <View style={styles.handle} />
         <View style={styles.header}><Text style={styles.title}>Price list</Text><Pressable accessibilityLabel="Close price list picker" onPress={onDismiss} style={styles.closeButton}><Text style={styles.closeButtonLabel}>Close</Text></Pressable></View>
         <Text style={styles.subtitle}>Prices in the cart and catalogue will refresh from the server.</Text>
+        <ScrollView keyboardShouldPersistTaps="handled">
+        {automaticOption && <Pressable accessibilityLabel="Use automatic price list" style={[styles.option, !selectedPriceList && styles.optionActive]}
+          onPress={()=>{onSelect(undefined);onDismiss()}}>
+          <Text style={styles.optionName}>Automatic (Default)</Text>
+          <Text style={styles.optionCheck}>{!selectedPriceList ? '✓' : ''}</Text>
+        </Pressable>}
         {priceLists.map((priceList) => {
           const active = activePriceList === priceList.name;
           return <Pressable accessibilityLabel={`Use price list ${priceList.name}`} key={priceList.name} onPress={() => select(priceList.name)} style={[styles.option, active && styles.optionActive]}><View style={styles.optionContent}><Text style={styles.optionName}>{priceList.name}{priceList.name === defaultPriceList ? ' (Default)' : ''}</Text>{priceList.currency ? <Text style={styles.optionMeta}>{priceList.currency}</Text> : null}</View><Text style={styles.optionCheck}>{active ? '✓' : ''}</Text></Pressable>;
         })}
+        </ScrollView>
       </View>
     </View>
   </Modal>;
@@ -59,7 +67,7 @@ function createStyles(palette: AppPalette) {
   optionMeta: { color: palette.onSurfaceMuted, fontFamily: typography.fontFamily.regular, fontSize: typography.size.tiny },
   optionName: { color: palette.onSurface, fontFamily: typography.fontFamily.semibold, fontSize: typography.size.body },
   root: { flex: 1, justifyContent: 'flex-end' },
-  sheet: { backgroundColor: palette.surface, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, paddingHorizontal: spacing.md, paddingTop: spacing.sm },
+  sheet: { maxHeight:'85%', backgroundColor: palette.surface, borderTopLeftRadius: radii.lg, borderTopRightRadius: radii.lg, paddingHorizontal: spacing.md, paddingTop: spacing.sm },
   subtitle: { color: palette.onSurfaceMuted, fontFamily: typography.fontFamily.regular, fontSize: typography.size.small, marginTop: spacing.sm },
   title: { color: palette.onSurface, fontFamily: typography.fontFamily.semibold, fontSize: 20 },
   });

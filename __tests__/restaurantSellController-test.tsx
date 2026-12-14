@@ -35,7 +35,7 @@ const mockRestaurant = {
   cartStore: undefined as DraftStore | undefined,
   connection: { companyUrl: "https://vuna.example.com", sessionId: "sid" },
   posProfile: "Nairobi",
-  profile: { name: "Nairobi", allow_rate_change:false, allow_discount_change:false, ask_walkin_kra_pin:true, require_manager_pin_item_removal: false, default_customer: { customer: "Walk-in", customer_name: "Walk-in",is_walkin:true } },
+  profile: { name: "Nairobi", allow_price_list_switching:false, currency:"KES", allowed_price_lists:[{name:"Wholesale",currency:"KES"},{name:"USD",currency:"USD"}], allow_rate_change:false, allow_discount_change:false, ask_walkin_kra_pin:true, require_manager_pin_item_removal: false, default_customer: { customer: "Walk-in", customer_name: "Walk-in",is_walkin:true } },
   settings: {
     service_types: [
       { name: "Dine In", service_type_name: "Dine In", requires_table: true, display_order: 1, is_default: true },
@@ -63,6 +63,7 @@ describe("restaurant sell controller", () => {
     mockRestaurant.profile.require_manager_pin_item_removal = false;
     mockRestaurant.profile.allow_rate_change = false;
     mockRestaurant.profile.allow_discount_change = false;
+    mockRestaurant.profile.allow_price_list_switching = false;
     jest.clearAllMocks();
     mockApi.recoverSessionRound.mockResolvedValue({ session: null, order: null });
     draftStore.reset();
@@ -152,6 +153,33 @@ describe("restaurant sell controller", () => {
       expect(lines).toHaveLength(2);
       expect(lines[0].pricing_override).toEqual(override);
       expect(lines[1].pricing_override).toBeUndefined();
+  });
+
+  it("validates the whole round before replacing its price list and opening the visit", async () => {
+    mockRestaurant.profile.allow_price_list_switching=true;
+    mockRestaurant.profile.allow_rate_change=true;
+    const {result}=await setup();
+    await act(async()=>{await result.current.chooseTable({name:"T4",table_label:"4"})});
+    await act(async()=>{await result.current.addItem(biryani)});
+    await act(async()=>{await result.current.setPricing(result.current.draft!.unsent[0].line_id,{type:"rate",value:100})});
+    const original=result.current.draft;
+    const checks=mockApi.validateCart.mock.calls.length;
+    await act(async()=>{await result.current.selectPriceList("USD")});
+    expect(mockApi.validateCart).toHaveBeenCalledTimes(checks);
+    mockApi.validateCart.mockRejectedValueOnce(new RestaurantApiError("Price list disabled"));
+    await act(async()=>{await result.current.selectPriceList("Wholesale")});
+    expect(result.current.draft).toBe(original);
+    await act(async()=>{await result.current.selectPriceList("Wholesale")});
+    expect(mockApi.validateCart.mock.lastCall?.[1].price_list).toBe("Wholesale");
+    expect(result.current.draft?.unsent[0].pricing_override).toBeUndefined();
+    expect(mockApi.getMenu.mock.lastCall?.[1].price_list).toBe("Wholesale");
+    await act(async()=>{await result.current.selectPriceList(undefined)});
+    expect(mockApi.validateCart.mock.lastCall?.[1].price_list).toBeUndefined();
+    await act(async()=>{await result.current.selectPriceList("Wholesale")});
+    mockApi.openSession.mockResolvedValueOnce({name:"VISIT-1",rounds:[]});
+    mockApi.createSessionRound.mockResolvedValueOnce({name:"SO-1"});
+    await act(async()=>{await result.current.placeOrder()});
+    expect(mockApi.openSession.mock.lastCall?.[1].price_list).toBe("Wholesale");
   });
 
   it("opens the visit once and reuses it when retrying a failed round", async () => {

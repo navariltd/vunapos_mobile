@@ -11,6 +11,7 @@ import { Button, IconButton, ProgressBar, Text } from "react-native-paper";
 
 import { useToast } from "@/components/feedback/ToastProvider";
 import { getSession, getTemplateVariants, searchCustomers } from "@/features/restaurant/api/restaurantApi";
+import { PosPriceListPickerSheet } from "@/features/pos/components/PosPriceListPickerSheet";
 import { restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
 import { BillSheet } from "@/features/restaurant/components/BillSheet";
 import { ChipRow } from "@/features/restaurant/components/ChipRow";
@@ -75,6 +76,7 @@ export function RestaurantSellScreen() {
   const [query, setQuery] = useState("");
   const [scanPin,setScanPin]=useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [priceListsOpen, setPriceListsOpen] = useState(false);
   const [pickingTable, setPickingTable] = useState(false);
   const [variantsFor, setVariantsFor] = useState<{
     item: MenuItemDTO;
@@ -338,7 +340,7 @@ export function RestaurantSellScreen() {
         template_item_code: item.item_code,
         pos_profile: restaurant.posProfile,
         customer: session?.customer ?? sell.header?.customer,
-        price_list: session?.selling_price_list,
+        price_list: sell.priceList || serviceType?.price_list,
       });
       if (request !== variantRequest.current) return;
       const allowed = menu.menu?.available_item_codes;
@@ -493,6 +495,10 @@ export function RestaurantSellScreen() {
           cartItemCount={count}
           onOpenCart={() => setSheetOpen(true)}
           ListHeaderComponent={<>
+            {sell.canSwitchPriceList && <Button compact icon="tag-outline" disabled={sell.busy || sell.checking}
+              accessibilityLabel="Change restaurant price list" onPress={()=>setPriceListsOpen(true)}>
+              Price list: {sell.priceList || "Automatic"}
+            </Button>}
             {menu.menu?.categories.length ? (
               <ChipRow
                 accessibilityLabel="Menu categories"
@@ -533,6 +539,16 @@ export function RestaurantSellScreen() {
         />
       )}
 
+      {priceListsOpen && sell.canSwitchPriceList && <PosPriceListPickerSheet visible automaticOption
+        options={sell.priceListOptions} selectedPriceList={draft.price_list}
+        onDismiss={()=>setPriceListsOpen(false)}
+        onSelect={name=>{
+          if(name===draft.price_list)return;
+          if(draft.unsent.some(line=>line.pricing_override))
+            Alert.alert("Change price list?", "This recalculates the round and removes manual rates and discounts.",[
+              {text:"Cancel",style:"cancel"},{text:"Change",onPress:()=>void sell.selectPriceList(name)}]);
+          else void sell.selectPriceList(name);
+        }}/>}
       <OrderSheet
         approval={sell.removalDescription && sheetOpen ? <ManagerPinSheet inline action="item_removal"
           description={sell.removalDescription} onClose={sell.cancelRemoval} onApproved={sell.approveRemoval} /> : undefined}

@@ -94,6 +94,7 @@ export const previewCart = (
 export const openSession = (
   c: C,
   params: {
+    price_list?: string;
     receipt_kra_pin?: string;
     pos_profile: string;
     idempotency_key: string;

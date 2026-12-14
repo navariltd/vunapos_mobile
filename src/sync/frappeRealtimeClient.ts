@@ -6,6 +6,7 @@ import {
 } from "@/sync/realtimeInvalidation";
 import {
   POS_PAYMENT_MODES_RESOURCE,
+  POS_RESTAURANT_RESOURCE,
   POS_PROFILE_CHANGED_RESOURCE,
   POS_REFERENCE_DATA_RESOURCE,
 } from "@/sync/posResourceKeys";
@@ -15,6 +16,7 @@ export const CONFIGURATION_EVENT = DOMAIN_DATA_CHANGED_EVENT;
 export const CHECKOUT_QUEUE_EVENT = "vunapos_checkout_queue_changed";
 export const GATEWAY_PAYMENT_EVENT = "vunapos_gateway_payment_changed";
 export type PosDomainResource =
+  | typeof POS_RESTAURANT_RESOURCE
   | typeof POS_PAYMENT_MODES_RESOURCE
   | typeof POS_REFERENCE_DATA_RESOURCE
   | typeof POS_PROFILE_CHANGED_RESOURCE;
@@ -24,7 +26,7 @@ export function parsePosDomainResource(payload: unknown): PosDomainResource {
     const resource = (payload as { resource?: unknown }).resource;
     if (
       resource === POS_PAYMENT_MODES_RESOURCE || resource === POS_REFERENCE_DATA_RESOURCE ||
-      resource === POS_PROFILE_CHANGED_RESOURCE
+      resource === POS_PROFILE_CHANGED_RESOURCE || resource === POS_RESTAURANT_RESOURCE
     ) {
       return resource;
     }
@@ -274,20 +276,17 @@ export class FrappeRealtimeClient {
       // A profile-scope change is a superset of an ordinary reference refresh.
       // If both arrive in one debounce window, perform only the rebootstrap so
       // the root coordinator cannot issue two equivalent requests.
-      const entries = payloads.has(POS_PROFILE_CHANGED_RESOURCE)
-        ? ([
-            [
-              POS_PROFILE_CHANGED_RESOURCE,
-              payloads.get(POS_PROFILE_CHANGED_RESOURCE),
-            ],
-          ] as const)
-        : [...payloads.entries()].filter(([resource]) =>
-          resource !== POS_PAYMENT_MODES_RESOURCE || !payloads.has(POS_REFERENCE_DATA_RESOURCE));
-      await Promise.all(
-        entries.map(([resource, payload]) =>
-          invalidateRealtimeResource(resource === POS_PAYMENT_MODES_RESOURCE ? POS_REFERENCE_DATA_RESOURCE : resource, payload),
-        ),
-      );
+      if (payloads.has(POS_PROFILE_CHANGED_RESOURCE)) {
+        await invalidateRealtimeResource(POS_PROFILE_CHANGED_RESOURCE, payloads.get(POS_PROFILE_CHANGED_RESOURCE));
+      } else if (payloads.has(POS_REFERENCE_DATA_RESOURCE)) {
+        await invalidateRealtimeResource(POS_REFERENCE_DATA_RESOURCE, payloads.get(POS_REFERENCE_DATA_RESOURCE));
+      } else if (payloads.has(POS_RESTAURANT_RESOURCE)) {
+        await invalidateRealtimeResource(POS_REFERENCE_DATA_RESOURCE, {
+          resource: POS_RESTAURANT_RESOURCE, paymentsChanged: payloads.has(POS_PAYMENT_MODES_RESOURCE),
+        });
+      } else if (payloads.has(POS_PAYMENT_MODES_RESOURCE)) {
+        await invalidateRealtimeResource(POS_REFERENCE_DATA_RESOURCE, payloads.get(POS_PAYMENT_MODES_RESOURCE));
+      }
       if (recoverOperational && generation === this.connectionGeneration) {
         await refreshOperationalPosResources();
       }

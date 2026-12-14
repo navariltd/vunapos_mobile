@@ -48,6 +48,16 @@ describe("FrappeRealtimeClient", () => {
       await jest.advanceTimersByTimeAsync(350);
       expect(profile).toHaveBeenCalledTimes(1);
       expect(reference).toHaveBeenCalledTimes(2);
+      emit("restaurantConfigurationChanged"); emit("paymentModesChanged");
+      await jest.advanceTimersByTimeAsync(350);
+      expect(reference).toHaveBeenLastCalledWith({resource:"restaurantConfigurationChanged", paymentsChanged:true});
+      emit("restaurantConfigurationChanged"); emit("referenceDataChanged");
+      await jest.advanceTimersByTimeAsync(350);
+      expect(reference).toHaveBeenLastCalledWith({resource:"referenceDataChanged"});
+      emit("posProfileChanged"); emit("restaurantConfigurationChanged");
+      await jest.advanceTimersByTimeAsync(350);
+      expect(profile).toHaveBeenCalledTimes(2);
+      expect(reference).toHaveBeenCalledTimes(4);
     } finally { client.stop(); off(); offProfile(); jest.useRealTimers(); }
   });
   it("uses the direct Socket.IO port only for loopback bench sites", () => {

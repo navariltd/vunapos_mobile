@@ -4,6 +4,7 @@ import { useMenu } from "@/features/restaurant/hooks/useMenu";
 
 const mockGetMenu = jest.fn();
 const mockRead = jest.fn();
+const mockOn = jest.fn();
 const mockConnection = {companyUrl:"https://test.invalid",sessionId:"test"};
 let mockFocused = true;
 jest.mock("expo-router", () => ({useIsFocused: () => mockFocused}));
@@ -18,8 +19,21 @@ jest.mock("@/features/restaurant/api/restaurantClient", () => ({
   restaurantErrorCode: () => "", restaurantErrorMessage: () => "error",
 }));
 jest.mock("@/sync/frappeRealtimeClient", () => ({
-  CONFIGURATION_EVENT:"config", frappeRealtimeClient:{bindSocket: (_url:string,_session:string,bind:Function) => bind({on:jest.fn(),off:jest.fn()})},
+  CONFIGURATION_EVENT:"config", frappeRealtimeClient:{bindSocket: (_url:string,_session:string,bind:Function) => bind({on:mockOn,off:jest.fn()})},
 }));
+
+it("refreshes even an unmapped menu for kitchen changes but not payment changes", async () => {
+  mockGetMenu.mockClear().mockResolvedValue({items: []});
+  mockOn.mockClear();
+  const {unmount} = await renderHook(() => useMenu({serviceType:"Takeaway"}));
+  const changed = mockOn.mock.calls.find(([event]) => event === "config")![1];
+  await act(async () => changed({resource:"paymentModesChanged"}));
+  expect(mockGetMenu).toHaveBeenCalledTimes(1);
+  await act(async () => changed({resource:"restaurantConfigurationChanged"}));
+  expect(mockGetMenu).toHaveBeenCalledTimes(2);
+  await unmount();
+  mockGetMenu.mockClear();
+});
 
 it("uses one menu and two bounded balance reads per catch-up, even without socket events", async () => {
   const previous = AppState.currentState;

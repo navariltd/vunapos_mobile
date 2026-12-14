@@ -58,6 +58,17 @@ export function useMenu(params: {
   const reload = useCallback(() => setRevision((current) => current + 1), []);
   const focused = useIsFocused();
   const source = result.data;
+  // Menu configuration can change even if no dish has a mapped stock pool.
+  useEffect(() => {
+    if (!enabled || !serviceType) return;
+    return frappeRealtimeClient.bindSocket(connection.companyUrl, connection.sessionId, socket => {
+      const configurationChanged = (payload?: unknown) => {
+        if ((payload as {resource?: string} | null)?.resource !== POS_PAYMENT_MODES_RESOURCE) reload();
+      };
+      socket.on(CONFIGURATION_EVENT, configurationChanged);
+      return () => socket.off(CONFIGURATION_EVENT, configurationChanged);
+    });
+  }, [connection.companyUrl, connection.sessionId, enabled, serviceType, reload]);
   const [live, setLive] = useState<{source:MenuDTO; menu:MenuDTO} | null>(null);
   useEffect(() => {
     const snapshot = source?.stock_snapshot;
@@ -74,13 +85,8 @@ export function useMenu(params: {
         });
       warm.current = { key, catchUp: subscription.catchUp };
       lastMappedKey.current = key;
-      const configurationChanged = (payload?: unknown) => {
-        if ((payload as {resource?: string} | null)?.resource !== POS_PAYMENT_MODES_RESOURCE) reload();
-      };
-      socket.on(CONFIGURATION_EVENT, configurationChanged);
       return () => {
         warm.current = null;
-        socket.off(CONFIGURATION_EVENT, configurationChanged);
         subscription.dispose();
       };
     });

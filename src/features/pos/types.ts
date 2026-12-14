@@ -254,6 +254,7 @@ export type PosBootstrapData = {
   payment_modes: PosPaymentMode[];
   pos_session?: PosSession;
   pos_profile: {
+    pos_mode?: "Retail" | "Restaurant";
     item_groups?: string[] | null;
     allow_credit_sales?: boolean;
     ask_walkin_kra_pin?: boolean;

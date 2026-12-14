@@ -184,7 +184,7 @@ export const checkoutSession = (
 
 export const getKitchenBoard = (
   c: C,
-  params: { pos_profile: string; station?: string; history?: number; start?: number },
+  params: { pos_profile: string; station?: string; history?: number; start?: number; queue?: "prepare" | "pickup" },
 ) => restaurantRead<KitchenBoardDTO>(c, "get_kitchen_board", params);
 
 export const getKitchenTicket = (c: C, ticket: string) =>

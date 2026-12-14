@@ -468,7 +468,7 @@ export type KitchenRoutingIssue = {
   stations: { name: string; station_name: string }[];
 };
 
-export type KitchenAction = "Accept" | "Start" | "Ready" | "Serve" | "Undo Serve" | "Cancel Remake";
+export type KitchenAction = "Accept" | "Start" | "Start cooking" | "Ready" | "Serve" | "Undo Serve" | "Cancel Remake";
 
 export type KitchenLineProgress = {
   accepted_qty: number;
@@ -517,6 +517,9 @@ export type KitchenTicketActionDTO = {
 };
 
 export type KitchenTicketDTO = KitchenTicketSummaryDTO & {
+  placed_at?: string | null;
+  service_color?: string | null;
+  customer_name?: string | null;
   timing?: {
     sent_at: string | null;
     finished_at: string | null;
@@ -561,6 +564,7 @@ export type KitchenStage = "acceptance" | "queue" | "preparation" | "service";
 export type KitchenStageWait = { stage: KitchenStage; pending: boolean; since: string | null };
 
 export type KitchenBoardDTO = {
+  pickup_count?: number | null;
   can_manage_availability?: boolean;
   stations: KitchenStationDTO[];
   tickets: KitchenTicketDTO[];

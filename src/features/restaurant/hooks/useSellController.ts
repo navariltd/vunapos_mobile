@@ -230,7 +230,7 @@ export function useSellController({
           newId,
         );
         // Profiles that list new items first put the new line on top.
-        if (profile.new_item_position === "Top" && next.unsent.length > current.unsent.length) {
+        if (profile.new_item_position !== "Bottom" && next.unsent.length > current.unsent.length) {
           return { ...next, unsent: [next.unsent[next.unsent.length - 1], ...next.unsent.slice(0, -1)] };
         }
         return next;

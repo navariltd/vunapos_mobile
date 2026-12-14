@@ -1232,9 +1232,8 @@ describe("PosCartScreen", () => {
       />,
     );
 
-    await fireEvent.press(screen.getByLabelText("View details for Stock item"));
-    expect(screen.getByLabelText("Change unit for Stock item")).toBeTruthy();
-    expect(screen.getByText("Unit of measure")).toBeTruthy();
+    expect(screen.queryByLabelText("Details for Stock item")).toBeNull();
+    expect(screen.getByLabelText("Change unit for Stock item")).toBeEnabled();
   });
 
   it("edits an item note from its expanded cart details", async () => {

@@ -151,8 +151,8 @@ describe("restaurant sell controller", () => {
       await act(async()=>{await result.current.placeOrder()});
       const lines=mockApi.createSessionRound.mock.lastCall?.[1].items;
       expect(lines).toHaveLength(2);
-      expect(lines[0].pricing_override).toEqual(override);
-      expect(lines[1].pricing_override).toBeUndefined();
+      expect(lines[1]).toMatchObject({line_id:id,pricing_override:override});
+      expect(lines[0].pricing_override).toBeUndefined();
   });
 
   it.each(["batch", "serial"])("validates %s selections before placement and requires review after quantity changes", async kind => {

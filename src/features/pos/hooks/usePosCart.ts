@@ -97,6 +97,7 @@ function toCartItem(item: PosCatalogueItem): PosCartItem {
 }
 
 type UsePosCartArgs = {
+  newItemPosition?: string;
   customer: PosSaleCustomer | null;
   orderType?: PosOrderType;
   posProfile?: string;
@@ -222,6 +223,7 @@ function cartFromResponse(
 
 /** Session-only cart state calculated by Frappe after each cart change. */
 export function usePosCart({
+  newItemPosition,
   customer,
   configurationRefreshKey = 0,
   orderType = "Invoice",
@@ -565,7 +567,7 @@ export function usePosCart({
             ? { ...clearTrackingAllocations(cartItem), qty: cartItem.qty + 1 }
             : cartItem,
         )
-      : [...current, toCartItem(itemForCart)];
+      : newItemPosition === "Bottom" ? [...current, toCartItem(itemForCart)] : [toCartItem(itemForCart), ...current];
     // Render the local catalogue result immediately. The following preview is
     // still authoritative, but a slow network must not make adding an item
     // feel like the tap was ignored.

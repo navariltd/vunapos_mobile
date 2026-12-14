@@ -436,7 +436,7 @@ function CartLine({
         >
           <View style={styles.itemMainText}>
             <View style={styles.itemNameRow}>
-              <Text numberOfLines={2} style={styles.itemName}>
+              <Text style={styles.itemName}>
                 {item.item_name}
               </Text>
               {item.is_free_item ? (
@@ -589,24 +589,6 @@ function CartLine({
               ) : null}
             </View>
           ) : null}
-          {canChangeUom ? (
-            <Pressable
-              accessibilityLabel={`Change unit for ${item.item_name}`}
-              disabled={disabled}
-              onPress={onOpenUomPicker}
-              style={[styles.uomSelector, disabled && styles.controlDisabled]}
-            >
-              <View>
-                <Text style={styles.uomLabel}>Unit of measure</Text>
-                <Text style={styles.uomValue}>{item.uom || "Unit"}</Text>
-              </View>
-              <MaterialCommunityIcons
-                color={palette.onSurfaceMuted}
-                name="chevron-right"
-                size={20}
-              />
-            </Pressable>
-          ) : null}
           <View style={styles.noteEditor}>
             <Pressable
               accessibilityLabel={`${noteExpanded ? "Hide" : "Edit"} note for ${item.item_name}`}
@@ -717,6 +699,11 @@ function CartLine({
             />
           </Pressable>
         </View>
+        {canChangeUom ? <Pressable accessibilityRole="button" accessibilityLabel={`Change unit for ${item.item_name}`}
+          disabled={itemDisabled} onPress={onOpenUomPicker} style={styles.inlineUnit}>
+          <Text style={styles.uomValue}>{item.uom || item.stock_uom || "Unit"}</Text>
+          <MaterialCommunityIcons name="chevron-down" color={palette.onSurfaceMuted} size={16}/>
+        </Pressable> : <Text style={styles.uomValue}>{item.uom || item.stock_uom}</Text>}
         <View style={styles.lineTotal}>
           <Text style={styles.lineTotalLabel}>
             {item.qty} × {formatCurrency(item.rate, currency, currencyPrecision)}
@@ -1569,7 +1556,9 @@ function createStyles(palette: AppPalette) {
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.tiny,
   },
+  inlineUnit: {flexDirection:"row",alignItems:"center",minHeight:44,paddingHorizontal:spacing.xs,borderWidth:1,borderColor:palette.border,borderRadius:radii.md},
   itemFooter: {
+    flexWrap:"wrap",
     alignItems: "center",
     flexDirection: "row",
     gap: spacing.sm,

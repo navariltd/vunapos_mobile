@@ -196,6 +196,7 @@ export function PosWorkspaceScreen() {
     });
   }
   const cart = usePosCart({
+    newItemPosition:posProfileConfig?.new_item_position,
     customer: saleCustomer,
     orderType,
     posProfile,

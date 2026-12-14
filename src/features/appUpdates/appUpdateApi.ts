@@ -83,10 +83,13 @@ function parseAvailableUpdate(value: unknown, origin: string, installedVersionCo
   if (typeof response.release_notes !== "string") {
     throw new AppUpdateError("The update server returned invalid release notes.");
   }
+  if (typeof response.mandatory !== "boolean") {
+    throw new AppUpdateError("The update server returned an invalid update policy.");
+  }
   return {
     downloadUrl: downloadUrl.toString(),
     fileSize,
-    mandatory: response.mandatory === true,
+    mandatory: response.mandatory,
     release: response.release,
     releaseNotes: response.release_notes,
     sha256: response.sha256.toLowerCase(),
@@ -129,7 +132,12 @@ export async function checkForAppUpdate({
     if (!response.ok) {
       throw new AppUpdateError("The release server could not check for updates.");
     }
-    const payload: unknown = await response.json();
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new AppUpdateError("The release server returned invalid JSON.");
+    }
     if (!payload || typeof payload !== "object" || Array.isArray(payload) || !("message" in payload)) {
       throw new AppUpdateError("The release server returned an invalid response.");
     }

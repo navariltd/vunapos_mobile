@@ -4,6 +4,7 @@ import { requireNativeModule } from "expo-modules-core";
 export type NativeUpdateRelease = {
   downloadUrl: string;
   fileSize: number;
+  mandatory: boolean;
   release: string;
   sha256: string;
   versionCode: number;
@@ -17,7 +18,7 @@ export type NativeUpdateSnapshot = {
   fileUri: string | null;
   lastCheckAt: number | null;
   release: NativeUpdateRelease | null;
-  status: "idle" | "pending" | "running" | "successful" | "failed" | "ready";
+  status: "idle" | "available" | "pending" | "running" | "successful" | "failed" | "ready";
 };
 
 export type NativeVerificationResult = {
@@ -31,6 +32,7 @@ type NativeUpdater = {
   enqueueDownload(release: NativeUpdateRelease): Promise<NativeUpdateSnapshot>;
   getSnapshot(): Promise<NativeUpdateSnapshot>;
   getInstalledApplication(): Promise<{ packageName: string; versionCode: number; versionName: string }>;
+  offerUpdate(release: NativeUpdateRelease): Promise<NativeUpdateSnapshot>;
   installVerifiedUpdate(): Promise<void>;
   isInstallPermissionGranted(): Promise<boolean>;
   openInstallPermissionSettings(): Promise<void>;

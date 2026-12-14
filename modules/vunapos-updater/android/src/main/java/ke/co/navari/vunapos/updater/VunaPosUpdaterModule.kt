@@ -49,6 +49,10 @@ class VunaPosUpdaterModule : Module() {
       enqueueDownload(parseRelease(release))
     }
 
+    AsyncFunction("offerUpdate") { release: Map<String, Any?> ->
+      offerUpdate(parseRelease(release))
+    }
+
     AsyncFunction("verifyDownloadedUpdate") {
       verifyDownloadedUpdate()
     }
@@ -99,7 +103,19 @@ class VunaPosUpdaterModule : Module() {
         return existingSnapshot
       }
     }
-    clearUpdate()
+    // Save the advertised policy before touching the old transfer or starting
+    // a new one. If Android rejects enqueue (or the process stops here), a
+    // failed snapshot still retains a mandatory release for retry on relaunch.
+    check(preferences.edit()
+      .putString(KEY_RELEASE, release.toJson().toString())
+      .putLong(KEY_DOWNLOAD_ID, 0L)
+      .putBoolean(KEY_VERIFIED, false)
+      .remove(KEY_ERROR)
+      .commit()) { "Could not save the application update policy." }
+    if (existing != null) {
+      if (existing.downloadId > 0L) downloadManager().remove(existing.downloadId)
+      updateFile(existing.release).delete()
+    }
 
     val file = updateFile(release)
     file.parentFile?.mkdirs()
@@ -115,16 +131,39 @@ class VunaPosUpdaterModule : Module() {
       setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, file.name)
     }
     val downloadId = downloadManager().enqueue(request)
-    preferences.edit()
-      .putString(KEY_RELEASE, release.toJson().toString())
-      .putLong(KEY_DOWNLOAD_ID, downloadId)
-      .putBoolean(KEY_VERIFIED, false)
-      .remove(KEY_ERROR)
-      .apply()
+    preferences.edit().putLong(KEY_DOWNLOAD_ID, downloadId).apply()
     return snapshot()
   }
 
-  private fun verifyDownloadedUpdate(): Map<String, Any> {
+  private fun offerUpdate(release: Release): Map<String, Any?> {
+    require(release.versionCode > versionCode(installedPackageInfo())) {
+      "The available update is not newer than this installed application."
+    }
+    require(release.downloadUrl.startsWith("https://")) { "Only HTTPS update downloads are permitted." }
+    val existing = readRelease()
+    if (existing?.release == release) return snapshot()
+
+    check(preferences.edit()
+      .putString(KEY_RELEASE, release.toJson().toString())
+      .putLong(KEY_DOWNLOAD_ID, -1L)
+      .putBoolean(KEY_VERIFIED, false)
+      .remove(KEY_ERROR)
+      .commit()) { "Could not save the available application update." }
+    if (existing != null) {
+      if (existing.downloadId > 0L) downloadManager().remove(existing.downloadId)
+      updateFile(existing.release).delete()
+    }
+    return snapshot()
+  }
+
+  private fun verifyDownloadedUpdate(): Map<String, Any> = try {
+    verifyDownloadedUpdateUnchecked()
+  } catch (failure: Exception) {
+    preferences.edit().putString(KEY_ERROR, failure.message ?: "The update could not be verified.").apply()
+    throw failure
+  }
+
+  private fun verifyDownloadedUpdateUnchecked(): Map<String, Any> {
     val release = readRelease()?.release ?: error("No application update is available to verify.")
     val current = snapshot()
     require(current["status"] == "successful" || current["status"] == "ready") {
@@ -191,7 +230,17 @@ class VunaPosUpdaterModule : Module() {
       clearUpdate()
       return snapshotMap("idle", null, null, 0L, null, null, lastCheckAt)
     }
+    if (stored.downloadId == -1L) {
+      return snapshotMap("available", stored.release, null, 0L, null, null, lastCheckAt)
+    }
+    if (stored.downloadId == 0L) {
+      return snapshotMap("failed", stored.release, null, 0L, null, "Android did not start this update download.", lastCheckAt)
+    }
     val file = updateFile(stored.release)
+    val verificationError = preferences.getString(KEY_ERROR, null)
+    if (verificationError != null) {
+      return snapshotMap("failed", stored.release, stored.downloadId, 0L, null, verificationError, lastCheckAt)
+    }
     if (preferences.getBoolean(KEY_VERIFIED, false) && file.isFile) {
       return snapshotMap("ready", stored.release, stored.downloadId, file.length(), Uri.fromFile(file).toString(), null, lastCheckAt)
     }
@@ -217,7 +266,7 @@ class VunaPosUpdaterModule : Module() {
   private fun clearUpdate() {
     val stored = readRelease()
     if (stored != null) {
-      downloadManager().remove(stored.downloadId)
+      if (stored.downloadId > 0L) downloadManager().remove(stored.downloadId)
       updateFile(stored.release).delete()
     }
     preferences.edit()
@@ -257,7 +306,7 @@ class VunaPosUpdaterModule : Module() {
     return try {
       val release = Release.fromJson(JSONObject(encoded))
       StoredRelease(release, preferences.getLong(KEY_DOWNLOAD_ID, -1L))
-        .takeIf { it.downloadId >= 0L }
+        .takeIf { it.downloadId >= -1L }
     } catch (_: Exception) {
       null
     }
@@ -269,6 +318,7 @@ class VunaPosUpdaterModule : Module() {
     versionCode = (value["versionCode"] as? Number)?.toLong()?.toInt() ?: error("Update version code is required."),
     downloadUrl = value["downloadUrl"] as? String ?: error("Update download URL is required."),
     fileSize = (value["fileSize"] as? Number)?.toLong() ?: error("Update file size is required."),
+    mandatory = value["mandatory"] as? Boolean ?: error("Update policy is required."),
     sha256 = value["sha256"] as? String ?: error("Update checksum is required.")
   )
 
@@ -340,6 +390,7 @@ class VunaPosUpdaterModule : Module() {
   private data class Release(
     val downloadUrl: String,
     val fileSize: Long,
+    val mandatory: Boolean,
     val release: String,
     val sha256: String,
     val versionCode: Int,
@@ -348,6 +399,7 @@ class VunaPosUpdaterModule : Module() {
     fun toJson() = JSONObject().apply {
       put("downloadUrl", downloadUrl)
       put("fileSize", fileSize)
+      put("mandatory", mandatory)
       put("release", release)
       put("sha256", sha256)
       put("versionCode", versionCode)
@@ -357,6 +409,7 @@ class VunaPosUpdaterModule : Module() {
     fun toMap(): Map<String, Any> = mapOf(
       "downloadUrl" to downloadUrl,
       "fileSize" to fileSize,
+      "mandatory" to mandatory,
       "release" to release,
       "sha256" to sha256,
       "versionCode" to versionCode,
@@ -367,6 +420,7 @@ class VunaPosUpdaterModule : Module() {
       fun fromJson(json: JSONObject) = Release(
         downloadUrl = json.getString("downloadUrl"),
         fileSize = json.getLong("fileSize"),
+        mandatory = json.optBoolean("mandatory", false),
         release = json.getString("release"),
         sha256 = json.getString("sha256"),
         versionCode = json.getInt("versionCode"),

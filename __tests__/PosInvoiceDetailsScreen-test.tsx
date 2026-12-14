@@ -188,7 +188,7 @@ describe("PosInvoiceDetailsScreen", () => {
     expect(screen.queryByText("POS audit")).toBeNull();
     expect(screen.getByLabelText("Print receipt")).toBeTruthy();
     expect(screen.getByLabelText("Share receipt")).toBeTruthy();
-    expect(screen.getByLabelText("Open in ERPNext")).toBeTruthy();
+    expect(screen.getByLabelText("Open in Desk")).toBeTruthy();
     expect(screen.getByLabelText("Return items")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Return items"));
     expect(onStartReturn).toHaveBeenCalledWith("POS-INV-0001");
@@ -358,7 +358,7 @@ describe("PosInvoiceDetailsScreen", () => {
     expect(screen.getByTestId("receipt-print-loading")).toBeTruthy();
     expect(screen.getByTestId("erp-next-opening")).toBeTruthy();
     expect(screen.queryByText("Print receipt")).toBeNull();
-    expect(screen.queryByText("Open in ERPNext")).toBeNull();
+    expect(screen.queryByText("Open in Desk")).toBeNull();
   });
 
   it("offers draft editing only when ERPNext says the workflow state is editable", async () => {

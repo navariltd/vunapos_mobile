@@ -949,7 +949,7 @@ describe("POS checkout hooks", () => {
     );
   });
 
-  it("sends a Tax ID only when a walk-in checkout provides one", async () => {
+  it.each([["  A123456789Z  ","A123456789Z"],["",""]])("preserves the receipt-only Tax ID decision %s", async (value,expected) => {
     mockPostVunaMethod.mockResolvedValue({
       doctype: "Sales Invoice",
       name: "SINV-0005",
@@ -964,7 +964,7 @@ describe("POS checkout hooks", () => {
         orderType: "Invoice",
         payments: [{ amount: 290, mode_of_payment: "Cash" }],
         posProfile: "POS-001",
-        taxId: "  A123456789Z  ",
+        taxId: value,
       });
     });
 
@@ -972,7 +972,7 @@ describe("POS checkout hooks", () => {
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.sales.create_and_submit_invoice",
-      expect.objectContaining({ tax_id: "A123456789Z" }),
+      expect.objectContaining({ tax_id: expected }),
     );
   });
 

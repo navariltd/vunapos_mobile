@@ -94,6 +94,8 @@ export const previewCart = (
 export const openSession = (
   c: C,
   params: {
+    price_list?: string;
+    receipt_kra_pin?: string;
     pos_profile: string;
     idempotency_key: string;
     service_type: string;
@@ -112,6 +114,7 @@ export const listSessions = (c: C, pos_profile: string) =>
 export const updateSession = (
   c: C,
   params: {
+    receipt_kra_pin?: string;
     session: string;
     tables?: string[];
     guest_count?: number;
@@ -181,7 +184,7 @@ export const checkoutSession = (
 
 export const getKitchenBoard = (
   c: C,
-  params: { pos_profile: string; station?: string; history?: number; start?: number },
+  params: { pos_profile: string; station?: string; history?: number; start?: number; queue?: "prepare" | "pickup" },
 ) => restaurantRead<KitchenBoardDTO>(c, "get_kitchen_board", params);
 
 export const getKitchenTicket = (c: C, ticket: string) =>

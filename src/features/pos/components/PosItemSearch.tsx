@@ -7,6 +7,7 @@ import { radii, spacing, typography } from "@/theme/tokens";
 type PosItemSearchProps = {
   onChangeText: (value: string) => void;
   onScanBarcode?: () => void;
+  scanLabel?: string;
   onSubmit?: () => void;
   placeholder?: string;
   scanDisabled?: boolean;
@@ -16,6 +17,7 @@ type PosItemSearchProps = {
 export function PosItemSearch({
   onChangeText,
   onScanBarcode,
+  scanLabel = "Scan barcode with camera",
   onSubmit,
   scanDisabled = false,
   placeholder = "Search by item name, code, or barcode",
@@ -61,7 +63,7 @@ export function PosItemSearch({
         accessibilityHint={
           scanDisabled ? "Reconnect to scan a barcode" : undefined
         }
-        accessibilityLabel="Scan barcode with camera"
+        accessibilityLabel={scanLabel}
         disabled={scanDisabled}
         onPress={onScanBarcode}
         style={[

@@ -119,7 +119,8 @@ jest.mock("@/features/pos/components/PosItemSearch", () => ({
 }));
 
 jest.mock("@/features/pos/components/PosBarcodeScannerModal", () => ({
-  PosBarcodeScannerModal: () => null,
+  PosBarcodeScannerModal: ({visible,onScan}:{visible:boolean;onScan:(raw:string)=>Promise<string|null>})=>visible?
+    require("react").createElement(require("react-native").Pressable,{accessibilityLabel:"Scan test PIN",onPress:()=>onScan(" a123456789z ")}):null,
 }));
 
 jest.mock("@/features/pos/components/PosVariantPickerSheet", () => ({
@@ -262,6 +263,15 @@ describe("PosHomeScreen", () => {
 
   afterEach(async () => {
     await cleanup();
+  });
+
+  it("routes a receipt PIN camera scan to the receipt instead of adding an item", async()=>{
+    const choose=jest.fn();
+    const s=await render(<PosHomeScreen cartItemCount={0} onOpenCart={jest.fn()} onAddToCart={onAddToCart} onReceiptPin={choose}/>);
+    await fireEvent.press(s.getByLabelText("Open barcode scanner"));
+    await fireEvent.press(s.getByLabelText("Scan test PIN"));
+    expect(choose).toHaveBeenCalledWith("A123456789Z");
+    expect(onAddToCart).not.toHaveBeenCalled();
   });
 
   it("shows the searchable customer selector only when enabled and reports the choice", async () => {
@@ -612,6 +622,7 @@ describe("PosHomeScreen", () => {
       item_code: "SHIRT-TEMPLATE",
       item_name: "Vuna shirt",
     };
+    mockUsePosItemSearch.mockReturnValue({items:[template],error:null,cachedItems:[],hasLoaded:true,isLoading:false,reload:jest.fn()});
     const variant = {
       actual_qty: 2,
       item_code: "SHIRT-BLUE-M",

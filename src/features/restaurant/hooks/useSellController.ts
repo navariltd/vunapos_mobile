@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { approveCartRemoval, createSessionRound, getSession, openSession, recoverSessionRound, validateCart } from "@/features/restaurant/api/restaurantApi";
+import { approveCartRemoval, createSessionRound, getMenu, getSession, openSession, recoverSessionRound, validateCart } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorCode, restaurantErrorMessage, RestaurantApiError } from "@/features/restaurant/api/restaurantClient";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { useRestaurantPin } from "@/features/restaurant/context/RestaurantPin";
@@ -12,6 +12,7 @@ import {
   draftSubtotal,
   effectiveHeader,
   itemQuantities,
+  invalidateTracking,
   newOrderDraft,
   planSave,
   removeUnsent,
@@ -29,6 +30,8 @@ import { currentPricedInvoice, draftStore as orderSignals, useDraftState } from 
 import type {
   KitchenRoutingIssue,
   MenuItemDTO,
+  OrderLineInput,
+  LineTracking,
   RestaurantDefaultCustomer,
   RestaurantSessionDTO,
   SelectedModifier,
@@ -38,7 +41,7 @@ import type {
 const ROUTING_CODES = ["KITCHEN_ROUTING_REQUIRED", "INVALID_KITCHEN_STATION"];
 const MENU_RELOAD_CODES = ["INVALID_MODIFIERS", "MENU_ITEM_NOT_AVAILABLE", "ADDON_PRICE_REQUIRED"];
 
-export function defaultCustomer(value: RestaurantDefaultCustomer | string | null | undefined) {
+export function defaultCustomer(value: RestaurantDefaultCustomer | string | null | undefined): RestaurantDefaultCustomer | null {
   if (!value) return null;
   return typeof value === "string" ? { customer: value, customer_name: value } : value;
 }
@@ -129,13 +132,13 @@ export function useSellController({
     if (!service) return;
     const customer = defaultCustomer(profile.default_customer);
     draftStore.setDraft(
-      newOrderDraft({
+      {...newOrderDraft({
         pos_profile: posProfile,
         service_type: service.name,
         customer: customer?.customer,
         customer_name: customer?.customer_name,
         idempotency_key: newId(),
-      }),
+      }),can_scan_receipt_pin:Boolean(customer?.is_walkin && !customer.tax_id?.trim())},
     );
   }, [draft, protectedOtherDraft, posProfile, profile.default_customer, serviceTypes, session, sessionName, storeDraft, draftStore]);
 
@@ -144,11 +147,12 @@ export function useSellController({
   );
   const needsTable = !session && tableSelectionRequired(serviceType?.requires_table, draft?.table);
   const header = draft ? effectiveHeader(draft) : null;
+  const priceList = session?.selling_price_list || draft?.price_list;
   const menu = useMenu({
     serviceType: serviceType?.name,
     table: draft?.table,
     customer: session?.customer ?? header?.customer,
-    priceList: session?.selling_price_list,
+    priceList,
     enabled: Boolean(draft) && !needsTable,
   });
 
@@ -181,7 +185,12 @@ export function useSellController({
         changed: (pending) => setChecking(pending > 0),
         validate: async (next) => {
           const step = planSave(next)[0];
-          if (step?.kind !== "create" || !step.params.items.length) return;
+          if (step?.kind !== "create" || !step.params.items.length) {
+            if (next.price_list !== start?.price_list && !next.unsent.length)
+              await getMenu(connection,{pos_profile:next.pos_profile, service_type:next.service_type, table:next.table,
+                customer:effectiveHeader(next).customer,price_list:next.price_list});
+            return;
+          }
           const checked = await validateCart(connection, {
             pos_profile: next.pos_profile,
             service_type: next.service_type,
@@ -189,7 +198,7 @@ export function useSellController({
             customer: effectiveHeader(next).customer,
             items: step.params.items,
             kitchen_routing: next.kitchen_routing,
-            price_list: session?.selling_price_list,
+            price_list: session?.selling_price_list || next.price_list,
           });
           draftStore.accept(next, checked.invoice);
         },
@@ -213,11 +222,15 @@ export function useSellController({
       await checkedEdit((current) => {
         const next = addMenuItem(
           current,
-          { item_code: item.item_code, item_name: item.item_name, uom: item.uom, modifiers },
+          { item_code: item.item_code, item_name: item.item_name, uom: item.uom, modifiers,
+            stockSelection: !item.is_qsr && (item.has_batch_no || item.has_serial_no) ? {
+              has_serial_no:item.has_serial_no, has_batch_no:item.has_batch_no, conversion_factor:item.conversion_factor,
+              uom:item.uom, stock_uom:item.stock_uom, uoms:item.uoms,
+            } : undefined },
           newId,
         );
         // Profiles that list new items first put the new line on top.
-        if (profile.new_item_position === "Top" && next.unsent.length > current.unsent.length) {
+        if (profile.new_item_position !== "Bottom" && next.unsent.length > current.unsent.length) {
           return { ...next, unsent: [next.unsent[next.unsent.length - 1], ...next.unsent.slice(0, -1)] };
         }
         return next;
@@ -271,13 +284,55 @@ export function useSellController({
     }
   }
   const removeLine = (lineId: string) => requestRemoval(lineId);
+  const priceListOptions = (profile.allowed_price_lists ?? []).filter(option =>
+    !option.currency || !profile.currency || option.currency === profile.currency);
+  const canSwitchPriceList = Boolean(profile.allow_price_list_switching && priceListOptions.length &&
+    draft && !sessionName && !session && !draft.restaurant_session && !draft.opened_visit && !draft.placement && !draft.order);
+  const selectPriceList = (name?:string) => {
+    if (!canSwitchPriceList || needsTable || draftStore.getState().draft !== draft || (name !== undefined && !priceListOptions.some(row=>row.name===name))) {
+      setError("This price list cannot be selected for this visit."); return Promise.resolve();
+    }
+    if (name === draft?.price_list) return Promise.resolve();
+    return checkedEdit(current=>{
+      if (current.opened_visit || current.restaurant_session || current.placement || current.order)
+        throw new Error("An open visit keeps its original price list.");
+      return {...current,price_list:name,unsent:current.unsent.map(line=>({...line,pricing_override:undefined}))};
+    }).catch(()=>undefined);
+  };
   const setQty = (lineId: string, qty: number) => qty === 0 ? removeLine(lineId) :
     checkedEdit((current) => setUnsentQty(current, lineId, qty)).catch(() => undefined);
+  const setUom = (lineId: string, uom: string) => checkedEdit(current => {
+    const line = current.unsent.find(row => row.line_id === lineId);
+    const item = menu.menu?.items.find(row => row.item_code === line?.item_code);
+    if (!line || menu.isStale || !item?.uoms?.some(option => option.uom === uom && option.conversion_factor > 0))
+      throw new Error("This selling unit is not available on the current menu.");
+    return { ...current, unsent: current.unsent.map(row => row === line && row.uom !== uom ? {...invalidateTracking(row), uom, pricing_override:undefined} : row) };
+  }).catch(() => undefined);
+  const setTracking = (id: string, tracking: LineTracking) => checkedEdit(current => {
+    const line = current.unsent.find(row => row.line_id === id);
+    const listed = menu.menu?.items.find(row => row.item_code === line?.item_code);
+    const item = listed ?? line?.stockSelection;
+    if (!line || menu.isStale || !item || listed?.is_qsr || (!item.has_serial_no && !item.has_batch_no))
+      throw new Error("Stock selection is not available for this item.");
+    return {...current, unsent: current.unsent.map(row => row === line
+      ? {...row, batch_allocations: tracking.batch_allocations, serial_allocations: tracking.serial_allocations, trackingNeedsReview: false} : row)};
+  }).catch(() => undefined);
+  const setPricing = (id: string, override?: OrderLineInput["pricing_override"]) => checkedEdit(current => {
+    const line = current.unsent.find(row => row.line_id === id);
+    if (!line || current.placement || (session && session.status !== "Open")) throw new Error("Only unplaced items can be repriced.");
+    const kind = (override ?? line.pricing_override)?.type;
+    if (!(kind === "rate" ? profile.allow_rate_change : profile.allow_discount_change))
+      throw new Error("Your POS profile does not allow this price change.");
+    if (override && (!Number.isFinite(override.value) || override.value < 0 || (kind === "discount_percentage" && override.value > 100)))
+      throw new Error("Enter a valid rate or discount.");
+    return {...current, unsent:current.unsent.map(row=>row === line ? {...row,pricing_override:override} : row)};
+  }).catch(() => undefined);
   const setNote = (lineId: string, note: string) => draftStore.updateDraft((current) => setUnsentNote(current, lineId, note));
   const setOrderNote = (orderNote: string) => draftStore.updateDraft((current) => setHeader(current, { order_note: orderNote }));
   /** A new sale's customer and guests (an open visit changes these through update_session). */
-  const setDraftCustomer = (customer: { customer: string; customer_name: string }) =>
-    draftStore.updateDraft((current) => setHeader(current, { customer: customer.customer, customer_name: customer.customer_name }));
+  const setDraftCustomer = (customer: RestaurantDefaultCustomer) =>
+    draftStore.updateDraft((current) => ({...setHeader(current, { customer: customer.customer, customer_name: customer.customer_name||customer.customer }),
+      receipt_kra_pin:undefined,can_scan_receipt_pin:Boolean(customer.is_walkin && !customer.tax_id?.trim())}));
   const setDraftGuests = (pax: number) => draftStore.updateDraft((current) => setHeader(current, { pax }));
   const clearUnsent = () => requestRemoval();
 
@@ -309,6 +364,11 @@ export function useSellController({
   const placeOrder = async (kitchenRouting?: Record<string, string>): Promise<string | null> => {
     const current = activeDraftFor(draftStore.getState().draft, sessionName, posProfile);
     if (!current || pendingRemoval.current || inFlight.current || queue.current.pending) return null;
+    const review = current.unsent.find(line => line.trackingNeedsReview);
+    if (review) {
+      setError(`Review the stock selection for ${review.item_name} before placing the order.`);
+      return null;
+    }
     if (sessionName && (!session || session.name !== sessionName)) {
       setError("Wait for this visit to load before placing its next round.");
       return null;
@@ -346,8 +406,10 @@ export function useSellController({
                 pos_profile: posProfile,
                 idempotency_key: `session:${current.idempotency_key}`,
                 service_type: current.service_type,
+                ...(current.price_list ? {price_list:current.price_list} : {}),
                 tables: current.table ? [current.table] : [],
                 customer: effectiveHeader(current).customer,
+                ...(profile.ask_walkin_kra_pin && current.can_scan_receipt_pin && current.receipt_kra_pin ? {receipt_kra_pin:current.receipt_kra_pin}:{}),
                 guest_count: effectiveHeader(current).pax,
               }));
           if (!session) openedVisit.current = { key: current.idempotency_key, session: visit };
@@ -396,9 +458,15 @@ export function useSellController({
     return placeOrder(routing);
   };
 
-  const rates = new Map<string, number>();
-  for (const item of menu.menu?.items ?? []) if (item.rate !== undefined) rates.set(item.item_code, item.rate);
-  const localSubtotal = draft ? draftSubtotal(draft, rates).amount : 0;
+  const menuItems = new Map((menu.menu?.items ?? []).map(item => [item.item_code, item]));
+  const localSubtotal = draft ? draftSubtotal(draft, (code,uom) => {
+    const item = menuItems.get(code);
+    if (!item || !uom || uom === item.uom) return item?.rate;
+    const option = item.uoms?.find(row => row.uom === uom);
+    if (!option) return undefined;
+    const baseFactor = item.conversion_factor || item.uoms?.find(row => row.uom === item.uom)?.conversion_factor || 1;
+    return option.rate ?? (item.rate === undefined ? undefined : item.rate * option.conversion_factor / baseFactor);
+  }).amount : 0;
 
   return {
     draft,
@@ -407,6 +475,10 @@ export function useSellController({
     serviceTypes,
     serviceType,
     needsTable,
+    canSwitchPriceList,
+    priceListOptions,
+    priceList,
+    selectPriceList,
     menu,
     quantities: itemQuantities(draft),
     pricedInvoice,
@@ -424,9 +496,18 @@ export function useSellController({
     },
     addItem,
     setQty,
+    setUom,
+    setTracking,
+    setPricing,
     setNote,
     setOrderNote,
     setDraftCustomer,
+    setDraftReceiptPin: (pin:string) => {
+      const current=draftStore.getState().draft;
+      if(!current || current!==draft || !current.can_scan_receipt_pin || current.placement || current.opened_visit)return false;
+      draftStore.updateDraft(d=>({...d,receipt_kra_pin:pin}));
+      return true;
+    },
     setDraftGuests,
     removeLine,
     clearUnsent,

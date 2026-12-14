@@ -1,0 +1,177 @@
+import { act, fireEvent, render } from "@testing-library/react-native";
+import { Alert } from "react-native";
+import storage from "expo-sqlite/kv-store";
+import { ShiftCashDrops } from "@/features/pos/components/ShiftCashDrops";
+import { prepareDrop } from "@/features/pos/cashDrops";
+import { getFrappeMethod, postFrappeJsonMethod } from "@/services/frappeClient";
+
+jest.mock("expo-sqlite/kv-store", () => ({
+	getItemSync: jest.fn(),
+	setItemSync: jest.fn(),
+	removeItemSync: jest.fn(),
+}));
+jest.mock("@/services/frappeClient", () => ({
+	...jest.requireActual("@/services/frappeClient"),
+	postFrappeJsonMethod: jest.fn(),
+	getFrappeMethod: jest.fn(),
+}));
+jest.mock("@/features/auth/AppSessionProvider", () => ({
+	useAppSession: () => ({ companyUrl: "test-site", sessionId: "test-session" }),
+}));
+jest.mock("@/services/NetworkStatusProvider", () => ({
+	useNetworkStatus: () => ({ isOnline: true }),
+}));
+jest.mock("@/theme/AppearanceProvider", () => ({
+	useAppearance: () => ({ palette: {} }),
+}));
+jest.mock("react-native-safe-area-context", () => ({
+	SafeAreaView: jest.requireActual("react-native").View,
+}));
+
+const preview = {
+	opening_entry: "OPEN-1",
+	pos_profile: "Till",
+	cashier: "Cashier",
+	cash_drop_controls: {
+		mode: "Cash",
+		safe: "Branch Safe",
+		can_bank: false,
+		requires_pin: true,
+	},
+	payments: [{ mode_of_payment: "Cash", expected_amount: 0 }],
+	cash_drops: [
+		{ name: "DROP-1", mode_of_payment: "Cash", amount: 15, status: "In safe" },
+	],
+};
+afterEach(() => {
+	jest.restoreAllMocks();
+	jest.clearAllMocks();
+});
+test("without movement permission a cashier can see shift history but not record a drop", async () => {
+	const ui = await render(
+		<ShiftCashDrops
+			currency="KES"
+			precision={2}
+			disabled={false}
+			onRecorded={jest.fn()}
+			preview={{ ...preview, cash_drop_controls: null }}
+		/>,
+	);
+	expect(ui.queryByText("Record cash drop")).toBeNull();
+	expect(ui.queryByText("Record bank deposit")).toBeNull();
+	await fireEvent.press(ui.getByText("Show shift drops (1)"));
+	expect(ui.getByText(/DROP-1.*In safe/)).toBeTruthy();
+});
+
+test("banks multiple cashiers’ handovers with one slip and reuses the original request after a lost response", async () => {
+	const journal = new Map<string, string>();
+	jest
+		.mocked(storage.getItemSync)
+		.mockImplementation((k) => journal.get(k) ?? null);
+	jest.mocked(storage.setItemSync).mockImplementation((k, v) => {
+		if (typeof v !== "string") throw Error("Expected a serialized deposit.");
+		journal.set(k, v);
+	});
+	jest
+		.mocked(storage.removeItemSync)
+		.mockImplementation((k) => journal.delete(k));
+	jest.mocked(getFrappeMethod).mockResolvedValue([
+		{ name: "DROP-A", cashier: "Alice", pos_profile: "Till A", amount: 20.45 },
+		{ name: "DROP-B", cashier: "Bob", pos_profile: "Till B", amount: 10.05 },
+	]);
+	jest
+		.mocked(postFrappeJsonMethod)
+		.mockRejectedValueOnce(Error("Timeout"))
+		.mockResolvedValueOnce("PAY-1");
+	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+	const onBanked = jest.fn(),
+		onRecorded = jest.fn();
+	const screen = (
+		<ShiftCashDrops
+			currency="KES"
+			precision={2}
+			disabled={false}
+			onRecorded={onRecorded}
+			onBanked={onBanked}
+			preview={{
+				...preview,
+				cash_drop_controls: {
+					...preview.cash_drop_controls,
+					bank: "Branch Bank",
+					can_bank: true,
+				},
+			}}
+		/>
+	);
+	const ui = await render(screen);
+	await fireEvent.press(ui.getByText("Record bank deposit"));
+	await fireEvent.press(await ui.findByRole("checkbox", { name: /DROP-A/ }));
+	await fireEvent.press(ui.getByRole("checkbox", { name: /DROP-B/ }));
+	await fireEvent.changeText(ui.getByDisplayValue(""), " SLIP-1 ");
+	expect(ui.getByText(/2 selected.*30.50/)).toBeTruthy();
+	await fireEvent.press(ui.getByText("Review deposit"));
+	await act(async () => {
+		alert.mock.calls[0][2]?.[1].onPress?.();
+	});
+	expect(ui.getByText(/Deposit not confirmed/)).toBeTruthy();
+	const original = jest.mocked(postFrappeJsonMethod).mock.calls[0];
+	expect(original).toEqual([
+		"test-site",
+		"test-session",
+		"vunapos.api.cash_drops.record_deposit",
+		{
+			drops: ["DROP-A", "DROP-B"],
+			pos_profile: "Till",
+			reference: "SLIP-1",
+			request_id: expect.any(String),
+		},
+	]);
+	await ui.unmount();
+	const resumed = await render(screen);
+	await fireEvent.press(resumed.getByText("Review unconfirmed deposit"));
+	await fireEvent.press(resumed.getByText("Retry same deposit"));
+	await act(async () => {
+		alert.mock.calls[1][2]?.[1].onPress?.();
+	});
+	expect(jest.mocked(postFrappeJsonMethod).mock.calls[1]).toEqual(original);
+	expect(getFrappeMethod).toHaveBeenCalledTimes(1);
+	expect(onBanked).toHaveBeenCalledTimes(1);
+	expect(onRecorded).not.toHaveBeenCalled();
+	expect(journal.size).toBe(0);
+});
+test("retry at zero drawer balance uses the original handover and does not persist the manager PIN", async () => {
+	const cmd = prepareDrop("Till", "OPEN-1", "15", "Jane", "bag-1", 15, 2);
+	jest.mocked(storage.getItemSync).mockReturnValue(JSON.stringify(cmd));
+	jest.mocked(postFrappeJsonMethod).mockResolvedValue("DROP-1");
+	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+	const onRecorded = jest.fn();
+	const ui = await render(
+		<ShiftCashDrops
+			currency="KES"
+			precision={2}
+			disabled={false}
+			onRecorded={onRecorded}
+			preview={preview}
+		/>,
+	);
+	await fireEvent.press(ui.getByText("Review unconfirmed drop"));
+	await fireEvent.press(ui.getByText("Retry same drop"));
+	expect(ui.getByText("Enter the manager PIN.")).toBeTruthy();
+	await fireEvent.changeText(ui.getByDisplayValue(""), "1234");
+	await fireEvent.press(ui.getByText("Retry same drop"));
+	await act(async () => {
+		alert.mock.calls[0][2]?.[1].onPress?.();
+	});
+	expect(postFrappeJsonMethod).toHaveBeenCalledWith(
+		"test-site",
+		"test-session",
+		"vunapos.api.cash_drops.record_drop",
+		{ ...cmd, pin: "1234" },
+	);
+	expect(storage.setItemSync).toHaveBeenCalledWith(
+		expect.any(String),
+		JSON.stringify(cmd),
+	);
+	expect(storage.removeItemSync).toHaveBeenCalled();
+	expect(onRecorded).toHaveBeenCalledWith("Cash");
+});

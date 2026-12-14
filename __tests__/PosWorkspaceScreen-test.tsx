@@ -76,6 +76,7 @@ jest.mock("@/features/shell/components/AppShell", () => ({
 const mockCart = {
   add: jest.fn(),
   clear: jest.fn(() => true),
+  discardSale: jest.fn(async () => true),
   error: null,
   isUpdating: false,
   itemCount: 0,
@@ -507,6 +508,7 @@ jest.mock("@/features/pos/screens/PosCartScreen", () => ({
 
 jest.mock("@/features/pos/screens/PosCheckoutScreen", () => ({
   PosCheckoutScreen: ({
+    receiptTaxId,
     bootstrapData,
     onComplete,
     shippingAddressName,
@@ -514,6 +516,7 @@ jest.mock("@/features/pos/screens/PosCheckoutScreen", () => ({
     sessionVerificationKey,
   }: {
     bootstrapData?: { payment_modes?: { mode_of_payment: string }[] } | null;
+    receiptTaxId?:string;
     onComplete: (result: { doctype: string; name: string }) => void;
     shippingAddressName?: string;
     transactionReady?: boolean;
@@ -527,6 +530,7 @@ jest.mock("@/features/pos/screens/PosCheckoutScreen", () => ({
       <View>
         <Text>{`Checkout modes: ${bootstrapData?.payment_modes?.map((mode) => mode.mode_of_payment).join(", ") || "none"}`}</Text>
         <Text>{`Checkout shipping address: ${shippingAddressName || "none"}`}</Text>
+        <Text>{`Receipt PIN decision: ${receiptTaxId??"not supplied"}`}</Text>
         <Text>{`Checkout ready: ${transactionReady ? "yes" : "no"}`}</Text>
         <TextInput accessibilityLabel="Checkout note" onChangeText={setNote} value={note} />
         <Pressable
@@ -775,6 +779,31 @@ describe("PosWorkspaceScreen", () => {
     await waitFor(() => expect(screen.queryByText("Cart has no customer")).toBeNull());
     expect(screen.getByLabelText("Catalogue search draft").props.value).toBe("milk");
     expect(mockHomeUnmount).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true,true,"","Yes","A123456789Z"],
+    [true,true,"","No",""],
+    [false,true,"","","not supplied"],
+    [true,false,"","","not supplied"],
+    [true,true,"P123456789Z","","not supplied"],
+  ] as const)("gates receipt PIN by profile and customer (%s, %s, %s, %s)",async(enabled,walkin,existing,answer,expected)=>{
+    const s=await render(<PosWorkspaceScreen/>);
+    await act(async()=>mockSetConfigData?.({pos_profile:{name:"POS-001",ask_walkin_kra_pin:enabled},
+      default_customer:{customer:"guest",customer_name:"Guest",is_walkin:walkin,tax_id:existing},payment_modes:[]}));
+    await fireEvent.press(s.getByText("Open cart"));
+    await fireEvent.press(s.getByText("Open checkout"));
+    if(answer){
+      expect(s.queryByText("Checkout ready: yes")).toBeNull();
+      if(answer==="Yes"){
+        await fireEvent.changeText(s.getByLabelText("Receipt KRA PIN"),"https://example.com/A123456789Z");
+        await fireEvent.press(s.getByText("Yes"));
+        expect(s.getByText("Use a letter, nine digits and a final letter.")).toBeTruthy();
+        await fireEvent.changeText(s.getByLabelText("Receipt KRA PIN")," a123456789z ");
+      }
+      await fireEvent.press(s.getByText(answer));
+    }
+    expect(s.getByText(("Receipt PIN decision: "+expected).trim())).toBeTruthy();
   });
 
   it("carries the cart shipping address into checkout without a second selection", async () => {

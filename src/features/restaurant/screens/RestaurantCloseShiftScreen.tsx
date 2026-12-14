@@ -4,6 +4,7 @@ import { Alert, StyleSheet, View } from "react-native";
 import { Button, HelperText, Text, TextInput } from "react-native-paper";
 
 import { useToast } from "@/components/feedback/ToastProvider";
+import { ShiftCashDrops } from "@/features/pos/components/ShiftCashDrops";
 import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { closeShift, getClosingPreview } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
@@ -85,6 +86,24 @@ export function RestaurantCloseShiftScreen() {
         <Row label="Invoices" value={String(data.invoice_count)} />
         <Row label="Sales" value={money(data.grand_total)} />
       </View>
+      {(data.cash_drop_controls || !!data.cash_drops?.length) && (
+        <ShiftCashDrops
+          preview={data}
+          currency={restaurant.currency}
+          precision={restaurant.currencyPrecision}
+          disabled={closing || preview.isLoading || !!preview.error}
+          onBanked={preview.refresh}
+          onRecorded={(mode) => {
+            setCounted(old => {
+              const next = { ...old };
+              delete next[mode];
+              return next;
+            });
+            void preview.refresh();
+          }}
+        />
+      )}
+      {preview.error ? <Button onPress={() => void preview.refresh()}>Refresh shift totals</Button> : null}
       {data.payments.map((payment) => {
         const raw = counted[payment.mode_of_payment];
         const amount = raw === undefined || raw === "" ? payment.expected_amount : parseOpeningAmount(raw) ?? 0;
@@ -115,7 +134,7 @@ export function RestaurantCloseShiftScreen() {
       })}
       {error ? <HelperText type="error">{error}</HelperText> : null}
       <Button
-        disabled={closing}
+        disabled={closing || preview.isLoading || !!preview.error}
         loading={closing}
         mode="contained"
         onPress={() =>

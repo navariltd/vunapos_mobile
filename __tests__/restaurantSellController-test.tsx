@@ -35,7 +35,7 @@ const mockRestaurant = {
   cartStore: undefined as DraftStore | undefined,
   connection: { companyUrl: "https://vuna.example.com", sessionId: "sid" },
   posProfile: "Nairobi",
-  profile: { name: "Nairobi", require_manager_pin_item_removal: false, default_customer: { customer: "Walk-in", customer_name: "Walk-in" } },
+  profile: { name: "Nairobi", allow_price_list_switching:false, currency:"KES", allowed_price_lists:[{name:"Wholesale",currency:"KES"},{name:"USD",currency:"USD"}], allow_rate_change:false, allow_discount_change:false, ask_walkin_kra_pin:true, require_manager_pin_item_removal: false, default_customer: { customer: "Walk-in", customer_name: "Walk-in",is_walkin:true } },
   settings: {
     service_types: [
       { name: "Dine In", service_type_name: "Dine In", requires_table: true, display_order: 1, is_default: true },
@@ -61,6 +61,9 @@ describe("restaurant sell controller", () => {
     mockDisk.clear();
     mockRestaurant.cartStore = undefined;
     mockRestaurant.profile.require_manager_pin_item_removal = false;
+    mockRestaurant.profile.allow_rate_change = false;
+    mockRestaurant.profile.allow_discount_change = false;
+    mockRestaurant.profile.allow_price_list_switching = false;
     jest.clearAllMocks();
     mockApi.recoverSessionRound.mockResolvedValue({ session: null, order: null });
     draftStore.reset();
@@ -99,6 +102,116 @@ describe("restaurant sell controller", () => {
     expect(result.current.draft?.unsent[0].qty).toBe(1);
   });
 
+  it("validates a unit change on the same line and keeps the last accepted unit on rejection", async () => {
+    const item = {...biryani, uoms:[
+      {uom:"Plate",conversion_factor:1},{uom:"Tray",conversion_factor:4,rate:3200}
+    ]};
+    mockApi.getMenu.mockResolvedValue({items:[item],categories:[]});
+    const {result}=await setup();
+    await act(async()=>{await result.current.chooseTable({name:"T4",table_label:"4"})});
+    await waitFor(()=>expect(result.current.menu.menu?.items).toEqual([item]));
+    await act(async()=>{await result.current.addItem(item)});
+    const id=result.current.draft!.unsent[0].line_id;
+    await act(async()=>{await result.current.setUom(id,"Tray")});
+    expect(mockApi.validateCart.mock.lastCall?.[1].items).toEqual([expect.objectContaining({line_id:id,uom:"Tray",qty:1})]);
+    expect(result.current.localSubtotal).toBe(3200);
+    mockApi.validateCart.mockRejectedValueOnce(new RestaurantApiError("Unavailable"));
+    await act(async()=>{await result.current.setUom(id,"Plate")});
+    expect(result.current.draft?.unsent[0].uom).toBe("Tray");
+    mockApi.openSession.mockResolvedValueOnce({name:"VISIT-1",rounds:[]});
+    mockApi.createSessionRound.mockResolvedValueOnce({name:"SO-1"});
+    await act(async()=>{await result.current.placeOrder()});
+    expect(mockApi.createSessionRound.mock.lastCall?.[1].items).toEqual([
+      expect.objectContaining({line_id:id,uom:"Tray",qty:1}),
+    ]);
+  });
+
+  it.each([["discount_percentage",10,855],["discount_amount",50,900],["rate",0,0]] as const)(
+    "validates and places a %s override without repricing subsequent taps",async(type,value,total)=>{
+      const {result}=await setup();
+      await act(async()=>{await result.current.chooseTable({name:"T4",table_label:"4"})});
+      await act(async()=>{await result.current.addItem(biryani)});
+      const id=result.current.draft!.unsent[0].line_id;
+      const override={type,value};
+      const calls=mockApi.validateCart.mock.calls.length;
+      await act(async()=>{await result.current.setPricing(id,override)});
+      expect(mockApi.validateCart).toHaveBeenCalledTimes(calls);
+      expect(result.current.draft?.unsent[0].pricing_override).toBeUndefined();
+      mockRestaurant.profile.allow_rate_change=type==="rate";
+      mockRestaurant.profile.allow_discount_change=type!=="rate";
+      await act(async()=>{await result.current.setPricing(id,override)});
+      expect(mockApi.validateCart.mock.lastCall?.[1].items[0].pricing_override).toEqual(override);
+      expect(result.current.localSubtotal).toBe(total);
+      mockApi.validateCart.mockRejectedValueOnce(new RestaurantApiError("Denied"));
+      await act(async()=>{await result.current.setPricing(id,undefined)});
+      expect(result.current.draft?.unsent[0].pricing_override).toEqual(override);
+      await act(async()=>{await result.current.addItem(biryani)});
+      mockApi.openSession.mockResolvedValueOnce({name:"VISIT-1",rounds:[]});
+      mockApi.createSessionRound.mockResolvedValueOnce({name:"SO-1"});
+      await act(async()=>{await result.current.placeOrder()});
+      const lines=mockApi.createSessionRound.mock.lastCall?.[1].items;
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toMatchObject({line_id:id,pricing_override:override});
+      expect(lines[0].pricing_override).toBeUndefined();
+  });
+
+  it.each(["batch", "serial"])("validates %s selections before placement and requires review after quantity changes", async kind => {
+    const item = {...biryani, has_batch_no:true, has_serial_no:kind === "serial"};
+    const allocation = kind === "serial" ? {serial_allocations:[{serial_no:"SN1",batch_no:"B"}]}
+      : {batch_allocations:[{batch_no:"B",qty:1}]};
+    mockApi.getMenu.mockResolvedValue({items:[item],categories:[]});
+    const {result}=await setup();
+    await act(async()=>{await result.current.chooseTable({name:"T4",table_label:"4"})});
+    await act(async()=>{await result.current.addItem(item)});
+    const id=result.current.draft!.unsent[0].line_id;
+    const original=result.current.draft;
+    mockApi.validateCart.mockRejectedValueOnce(new RestaurantApiError("Stock changed"));
+    await act(async()=>{await result.current.setTracking(id,allocation)});
+    expect(result.current.draft).toBe(original);
+    await act(async()=>{await result.current.setTracking(id,allocation)});
+    expect(mockApi.validateCart.mock.lastCall?.[1].items[0]).toMatchObject(allocation);
+    await act(async()=>{await result.current.addItem(item)});
+    expect(result.current.draft?.unsent).toHaveLength(2);
+    await act(async()=>{await result.current.setQty(id,2)});
+    await act(async()=>{await result.current.placeOrder()});
+    expect(mockApi.openSession).not.toHaveBeenCalled();
+    await act(async()=>{await result.current.setQty(id,1)});
+    await act(async()=>{await result.current.setTracking(id,allocation)});
+    mockApi.openSession.mockResolvedValueOnce({name:"VISIT-1",rounds:[]});
+    mockApi.createSessionRound.mockResolvedValueOnce({name:"SO-1"});
+    await act(async()=>{await result.current.placeOrder()});
+    const placed = mockApi.createSessionRound.mock.lastCall?.[1].items;
+    expect(placed.find((row:{line_id:string})=>row.line_id===id)).toMatchObject(allocation);
+    expect(placed.find((row:{line_id:string})=>row.line_id!==id)).not.toHaveProperty(Object.keys(allocation)[0]);
+  });
+
+  it("validates the whole round before replacing its price list and opening the visit", async () => {
+    mockRestaurant.profile.allow_price_list_switching=true;
+    mockRestaurant.profile.allow_rate_change=true;
+    const {result}=await setup();
+    await act(async()=>{await result.current.chooseTable({name:"T4",table_label:"4"})});
+    await act(async()=>{await result.current.addItem(biryani)});
+    await act(async()=>{await result.current.setPricing(result.current.draft!.unsent[0].line_id,{type:"rate",value:100})});
+    const original=result.current.draft;
+    const checks=mockApi.validateCart.mock.calls.length;
+    await act(async()=>{await result.current.selectPriceList("USD")});
+    expect(mockApi.validateCart).toHaveBeenCalledTimes(checks);
+    mockApi.validateCart.mockRejectedValueOnce(new RestaurantApiError("Price list disabled"));
+    await act(async()=>{await result.current.selectPriceList("Wholesale")});
+    expect(result.current.draft).toBe(original);
+    await act(async()=>{await result.current.selectPriceList("Wholesale")});
+    expect(mockApi.validateCart.mock.lastCall?.[1].price_list).toBe("Wholesale");
+    expect(result.current.draft?.unsent[0].pricing_override).toBeUndefined();
+    expect(mockApi.getMenu.mock.lastCall?.[1].price_list).toBe("Wholesale");
+    await act(async()=>{await result.current.selectPriceList(undefined)});
+    expect(mockApi.validateCart.mock.lastCall?.[1].price_list).toBeUndefined();
+    await act(async()=>{await result.current.selectPriceList("Wholesale")});
+    mockApi.openSession.mockResolvedValueOnce({name:"VISIT-1",rounds:[]});
+    mockApi.createSessionRound.mockResolvedValueOnce({name:"SO-1"});
+    await act(async()=>{await result.current.placeOrder()});
+    expect(mockApi.openSession.mock.lastCall?.[1].price_list).toBe("Wholesale");
+  });
+
   it("opens the visit once and reuses it when retrying a failed round", async () => {
     const { result } = await setup();
     await waitFor(() => expect(result.current.draft).not.toBeNull());
@@ -111,6 +224,7 @@ describe("restaurant sell controller", () => {
 
     const visit = { name: "VRS-1", pos_profile: "Nairobi", service_type: "Dine In", customer: "Walk-in", customer_name: "Walk-in", guest_count: 0, tables: [{ table: "T4", table_label: "4", released_at: null }], rounds: [] };
     mockApi.openSession.mockResolvedValue(visit);
+    await act(async()=>{expect(result.current.setDraftReceiptPin("A123456789Z")).toBe(true)});
     mockApi.createSessionRound.mockRejectedValueOnce(new RestaurantApiError("Offline", { isConnection: true }));
     let name: string | null = "unset";
     await act(async () => {
@@ -125,6 +239,7 @@ describe("restaurant sell controller", () => {
     });
     expect(name).toBe("VRS-1");
     expect(mockApi.openSession).toHaveBeenCalledTimes(1);
+    expect(mockApi.openSession.mock.calls[0][1].receipt_kra_pin).toBe("A123456789Z");
     const roundKeys = mockApi.createSessionRound.mock.calls.map((call) => call[1].idempotency_key);
     expect(new Set(roundKeys).size).toBe(1);
     expect(draftStore.getState().draft).toMatchObject({ restaurant_session: "VRS-1", unsent: [] });

@@ -97,6 +97,7 @@ function toCartItem(item: PosCatalogueItem): PosCartItem {
 }
 
 type UsePosCartArgs = {
+  newItemPosition?: string;
   customer: PosSaleCustomer | null;
   orderType?: PosOrderType;
   posProfile?: string;
@@ -118,6 +119,8 @@ type CartRefreshOptions = {
 };
 
 type RestoredInvoiceResponse = CartResponse & {
+  customer_is_walkin?: boolean;
+  tax_id?: string | null;
   customer?: string;
   customer_name?: string;
   doctype: string;
@@ -220,6 +223,7 @@ function cartFromResponse(
 
 /** Session-only cart state calculated by Frappe after each cart change. */
 export function usePosCart({
+  newItemPosition,
   customer,
   configurationRefreshKey = 0,
   orderType = "Invoice",
@@ -563,7 +567,7 @@ export function usePosCart({
             ? { ...clearTrackingAllocations(cartItem), qty: cartItem.qty + 1 }
             : cartItem,
         )
-      : [...current, toCartItem(itemForCart)];
+      : newItemPosition === "Bottom" ? [...current, toCartItem(itemForCart)] : [toCartItem(itemForCart), ...current];
     // Render the local catalogue result immediately. The following preview is
     // still authoritative, but a slow network must not make adding an item
     // feel like the tap was ignored.
@@ -582,6 +586,19 @@ export function usePosCart({
     const message = lastRefreshErrorRef.current;
     if (message) throw new Error(message);
     return false;
+  }
+
+  // Unlike the local reset after a completed checkout, an explicit cashier
+  // clear must also clear a restored or materialized server draft.
+  async function discardSale(managerPinToken?: string) {
+    const draft = sourceInvoiceRef.current ?? holdDraftRef.current;
+    if (draft) {
+      if (!companyUrl || !sessionId || isOffline) throw Error("Reconnect before clearing this saved draft.");
+      await postVunaMethod(companyUrl, sessionId, "vunapos.api.sales.clear_invoice", {
+        invoice_doctype: draft.doctype, invoice_name: draft.name, manager_pin_token: managerPinToken,
+      });
+    }
+    return clear();
   }
 
   function clear() {
@@ -646,6 +663,8 @@ export function usePosCart({
         ...nextData,
         customer: restored.customer,
         customer_name: restored.customer_name,
+        customer_is_walkin: restored.customer_is_walkin,
+        tax_id: restored.tax_id,
         selling_price_list: restored.selling_price_list,
         source,
       };
@@ -1021,6 +1040,7 @@ export function usePosCart({
     add,
     applyDeliveryCharge,
     clear,
+    discardSale,
     error,
     hasPendingHold,
     hold,

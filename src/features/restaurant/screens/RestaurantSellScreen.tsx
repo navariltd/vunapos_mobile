@@ -1,13 +1,17 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { pendingBill } from "@/features/restaurant/logic/pendingBill";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspace";
 import { PosItemSearch } from "@/features/pos/components/PosItemSearch";
+import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScannerModal";
+import { receiptPin } from "@/features/pos/receiptPin";
 import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Button, IconButton, ProgressBar, Text } from "react-native-paper";
 
 import { useToast } from "@/components/feedback/ToastProvider";
-import { getSession, getTemplateVariants } from "@/features/restaurant/api/restaurantApi";
+import { getMenu, getSession, getTemplateVariants, searchCustomers } from "@/features/restaurant/api/restaurantApi";
+import { PosPriceListPickerSheet } from "@/features/pos/components/PosPriceListPickerSheet";
 import { restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
 import { BillSheet } from "@/features/restaurant/components/BillSheet";
 import { ChipRow } from "@/features/restaurant/components/ChipRow";
@@ -28,6 +32,7 @@ import { VariantPickerSheet } from "@/features/restaurant/components/VariantPick
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { formatMoney, itemImageUrl } from "@/features/restaurant/format";
 import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource";
+import { searchCatalogue } from "@/features/pos/catalogueSearch";
 import { useSellController } from "@/features/restaurant/hooks/useSellController";
 import { useReceipt } from "@/features/restaurant/hooks/useReceipt";
 import { useVisitActions } from "@/features/restaurant/hooks/useVisitActions";
@@ -70,7 +75,9 @@ export function RestaurantSellScreen() {
   const visit = useVisitActions(session, sessionResult.refresh);
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState("");
+  const [scanPin,setScanPin]=useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [priceListsOpen, setPriceListsOpen] = useState(false);
   const [pickingTable, setPickingTable] = useState(false);
   const [variantsFor, setVariantsFor] = useState<{
     item: MenuItemDTO;
@@ -89,6 +96,7 @@ export function RestaurantSellScreen() {
   const [ticket, setTicket] = useState<string | null>(null);
   const [billOpen, setBillOpen] = useState(false);
   const [settled, setSettled] = useState<SessionSettlementDTO | null>(null);
+  const pending = settled && pendingBill(settled.invoice);
   const receipt = useReceipt();
 
   // Opened from Orders: show the visit's placed orders once Sell is focused and the
@@ -114,6 +122,32 @@ export function RestaurantSellScreen() {
     setTimeout(next, MODAL_SETTLE_MS);
   }
   const { draft, menu, serviceType, setError } = sell;
+  const [searchTerm,setSearchTerm] = useState("");
+  useEffect(()=>{
+    const timer=setTimeout(()=>setSearchTerm(query.trim()),300);
+    return ()=>clearTimeout(timer);
+  },[query]);
+  const lookup = usePolledResource(
+    draft && !sell.needsTable && !menu.isStale && searchTerm.length >= 3 && searchTerm === query.trim() && !receiptPin(searchTerm)
+      ? JSON.stringify(["menu-search",restaurant.posProfile,draft.service_type,draft.table,session?.customer ?? sell.header?.customer,sell.priceList,searchTerm]) : null,
+    ()=>getMenu(restaurant.connection,{pos_profile:restaurant.posProfile,service_type:draft?.service_type,table:draft?.table,
+      customer:session?.customer ?? sell.header?.customer,price_list:sell.priceList,query:searchTerm}), {intervalMs:0});
+  const canScanPin=restaurant.profile.ask_walkin_kra_pin && (session ? session.status==="Open" && session.customer_is_walkin : draft?.can_scan_receipt_pin && !draft.placement && !draft.opened_visit);
+  async function acceptScan(raw:string):Promise<string|null>{
+    const pin=receiptPin(raw);
+    if(!canScanPin || !pin)return "Scan a plain KRA PIN: a letter, nine digits and a final letter.";
+    if(session){
+      try {
+        const matches=await searchCustomers(restaurant.connection,{pos_profile:restaurant.posProfile,query:session.customer});
+        const customer=matches.find(c=>c.customer===session.customer);
+        if(!customer?.is_walkin || customer.tax_id?.trim())return "This customer does not need a receipt PIN.";
+        if(!await visit.setReceiptPin(pin))return "Could not update the visit. Refresh and try again.";
+      }catch{return "Could not verify this visit. Reconnect and try again."}
+    }else if(draft){
+      if(!sell.setDraftReceiptPin(pin))return "The order changed. Review it and scan again.";
+    }else return "Select a walk-in customer first.";
+    setQuery("");toast.success("KRA PIN added to this visit.");return null;
+  }
   const readOnly = Boolean(session && session.status !== "Open");
   const precision = restaurant.currencyPrecision;
   const currency = session?.currency || restaurant.currency;
@@ -281,17 +315,13 @@ export function RestaurantSellScreen() {
     roundCount: session?.rounds.length ?? 0,
     readOnly: readOnly || visit.busy,
   });
-  const items = (menu.menu?.items ?? []).filter((item) => {
-    const needle = query.trim().toLowerCase();
-    return (
-      (!category || item.menu_category === category) &&
-      (!needle || `${item.item_code} ${item.item_name} ${item.barcode ?? ""}`.toLowerCase().includes(needle))
-    );
-  });
+  const found = new Map(searchCatalogue(menu.menu?.items ?? [],query).map(item=>[item.item_code,item]));
+  for(const item of lookup.data?.items ?? []) found.set(item.item_code,item);
+  const items = searchCatalogue([...found.values()],query,true).filter(item=>!category || item.menu_category===category);
   const count = unsentCount(draft);
 
   function modifierGroupsFor(item: MenuItemDTO) {
-    const groups = menu.menu?.modifier_groups;
+    const groups = lookup.data?.modifier_groups ?? menu.menu?.modifier_groups;
     return groups?.[item.item_code] ?? (item.variant_of ? groups?.[item.variant_of] : undefined) ?? [];
   }
 
@@ -317,7 +347,7 @@ export function RestaurantSellScreen() {
         template_item_code: item.item_code,
         pos_profile: restaurant.posProfile,
         customer: session?.customer ?? sell.header?.customer,
-        price_list: session?.selling_price_list,
+        price_list: sell.priceList || serviceType?.price_list,
       });
       if (request !== variantRequest.current) return;
       const allowed = menu.menu?.available_item_codes;
@@ -472,6 +502,10 @@ export function RestaurantSellScreen() {
           cartItemCount={count}
           onOpenCart={() => setSheetOpen(true)}
           ListHeaderComponent={<>
+            {sell.canSwitchPriceList && <Button compact icon="tag-outline" disabled={sell.busy || sell.checking}
+              accessibilityLabel="Change restaurant price list" onPress={()=>setPriceListsOpen(true)}>
+              Price list: {sell.priceList || "Automatic"}
+            </Button>}
             {menu.menu?.categories.length ? (
               <ChipRow
                 accessibilityLabel="Menu categories"
@@ -481,7 +515,10 @@ export function RestaurantSellScreen() {
               />
             ) : null}
             <ProgressBar indeterminate style={styles.progress} visible={menu.isStale} />
-            <PosItemSearch onChangeText={setQuery} placeholder="Search the menu" value={query} />
+            <PosItemSearch onChangeText={setQuery} placeholder="Search the menu" value={query}
+              scanLabel="Scan receipt KRA PIN" onScanBarcode={canScanPin?()=>setScanPin(true):undefined}
+              onSubmit={()=>{if(canScanPin&&receiptPin(query))void acceptScan(query).then(error=>{if(error)toast.warning(error)})}}/>
+            {scanPin&&<PosBarcodeScannerModal visible receiptMode onClose={()=>setScanPin(false)} onScan={acceptScan}/>}
           </>}
           ListEmptyComponent={
             !menu.menu && menu.isLoading ? <RestaurantPlaceholder icon="book-open-variant" title="Loading menu" />
@@ -509,6 +546,16 @@ export function RestaurantSellScreen() {
         />
       )}
 
+      {priceListsOpen && sell.canSwitchPriceList && <PosPriceListPickerSheet visible automaticOption
+        options={sell.priceListOptions} selectedPriceList={draft.price_list}
+        onDismiss={()=>setPriceListsOpen(false)}
+        onSelect={name=>{
+          if(name===draft.price_list)return;
+          if(draft.unsent.some(line=>line.pricing_override))
+            Alert.alert("Change price list?", "This recalculates the round and removes manual rates and discounts.",[
+              {text:"Cancel",style:"cancel"},{text:"Change",onPress:()=>void sell.selectPriceList(name)}]);
+          else void sell.selectPriceList(name);
+        }}/>}
       <OrderSheet
         approval={sell.removalDescription && sheetOpen ? <ManagerPinSheet inline action="item_removal"
           description={sell.removalDescription} onClose={sell.cancelRemoval} onApproved={sell.approveRemoval} /> : undefined}
@@ -529,6 +576,12 @@ export function RestaurantSellScreen() {
         onOrderNote={sell.setOrderNote}
         onPlace={() => void place()}
         onQty={(lineId, qty) => void sell.setQty(lineId, qty)}
+        onUom={(lineId, uom) => void sell.setUom(lineId, uom)}
+        onPricing={(lineId, override) => void sell.setPricing(lineId, override)}
+        onTracking={(lineId, tracking) => void sell.setTracking(lineId, tracking)}
+        allowRate={restaurant.profile.allow_rate_change}
+        allowDiscount={restaurant.profile.allow_discount_change}
+        menuItems={menu.isStale ? undefined : menu.menu?.items}
         onRemove={sell.removeLine}
         precision={precision}
         readOnly={readOnly}
@@ -556,7 +609,7 @@ export function RestaurantSellScreen() {
           description={`${settled.invoice.doctype} ${settled.invoice.name}`}
           footer={
             <>
-              {settled.invoice.docstatus === 0 ? <Button onPress={()=>{setSettled(null);setTimeout(()=>setBillOpen(true),MODAL_SETTLE_MS);}}>Review approval</Button> : <>
+              {pending ? (pending.workflow && <Button onPress={()=>{setSettled(null);setTimeout(()=>setBillOpen(true),MODAL_SETTLE_MS);}}>Review approval</Button>) : <>
               <Button disabled={Boolean(receipt.working)} loading={receipt.working === "share"} onPress={() => void receipt.share(settled.invoice)}>
                 Share
               </Button>
@@ -584,19 +637,18 @@ export function RestaurantSellScreen() {
             setSettled(null);
             startNewSale();
           }}
-          title={settled.invoice.docstatus === 0 ? "Awaiting approval" : settled.session.walkout_reason ? "Walkout recorded" :
+          title={pending ? pending.title : settled.session.walkout_reason ? "Walkout recorded" :
             settled.invoice.totals.outstanding_amount ? "Invoice submitted" : "Paid"}
           visible
         >
           <Text style={[styles.contextText, { color: palette.onSurface }]}>
-            {settled.invoice.docstatus === 0 ? "Saved for workflow approval. Do not collect payment again." :
+            {pending ? pending.message :
               settled.session.walkout_reason ? "The unpaid balance remains due from the customer." :
               settled.invoice.totals.outstanding_amount ? `Outstanding: ${formatMoney(settled.invoice.totals.outstanding_amount, currency, precision)}.` :
               `${formatMoney(settled.invoice.totals.paid_amount ?? settled.invoice.totals.grand_total, currency, precision)} received.`}
-            {settled.invoice.totals.change_amount ? ` Change: ${formatMoney(settled.invoice.totals.change_amount, currency, precision)}.` : ""}
+            {!pending && settled.invoice.totals.change_amount ? ` Change: ${formatMoney(settled.invoice.totals.change_amount, currency, precision)}.` : ""}
           </Text>
-          <Text style={[styles.contextMuted, { color: palette.onSurfaceMuted }]}>{settled.invoice.docstatus === 0
-            ? "Workflow approval is still required. The tables remain assigned." : "The tables are free for the next guests."}</Text>
+          {!pending && <Text style={[styles.contextMuted, { color: palette.onSurfaceMuted }]}>The tables are free for the next guests.</Text>}
           {receipt.error ? <Text style={{ color: palette.error }}>{receipt.error}</Text> : null}
         </Sheet>
       ) : null}

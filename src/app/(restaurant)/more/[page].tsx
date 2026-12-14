@@ -21,7 +21,7 @@ export default function RestaurantRecords() {
   const back = () => router.canGoBack() ? router.back() : router.replace("/(restaurant)/more");
   if (page === "sales" && allowed.sales) return <>
     <Stack.Screen options={{ title: "Sales" }} />
-    <PosInvoicesScreen onOpenInvoice={invoice} />
+    <PosInvoicesScreen posProfile={r.posProfile} onOpenInvoice={invoice} />
   </>;
   if (page === "customers" && allowed.customers) return <>
     <Stack.Screen options={{ title: "Customers" }} />

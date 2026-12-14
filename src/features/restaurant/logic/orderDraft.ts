@@ -1,10 +1,13 @@
-import type { OrderLineInput, RestaurantOrderDTO, SelectedModifier } from "@/features/restaurant/types";
+import type { LineTracking, OrderLineInput, RestaurantOrderDTO, SelectedModifier } from "@/features/restaurant/types";
 
 // An order being taken on this device. `order` is what the server last returned
 // (null until the first save); everything else is waiting to be sent with Save.
 export const MAX_NOTE_LENGTH = 500;
 
-export type UnsentLine = {
+export type UnsentLine = LineTracking & {
+	stockSelection?: Pick<import("@/features/restaurant/types").MenuItemDTO, "has_serial_no" | "has_batch_no" | "conversion_factor" | "uoms" | "uom" | "stock_uom">;
+	trackingNeedsReview?: boolean;
+	pricing_override?: OrderLineInput["pricing_override"];
 	modifiers?: SelectedModifier[];
 	line_id: string;
 	item_code: string;
@@ -26,6 +29,9 @@ export type OrderHeader = {
 };
 
 export type OrderDraft = {
+	price_list?: string;
+	receipt_kra_pin?: string;
+	can_scan_receipt_pin?: boolean;
 	/** Written before the first network request; never contains a PIN or token. */
 	placement?: { salesperson?: string };
 	opened_visit?: string;
@@ -145,13 +151,13 @@ function trimEdit(edit: SentLineEdit, serverQty: number, serverNote: string): Se
 
 export function addMenuItem(
 	draft: OrderDraft,
-	item: { item_code: string; item_name: string; uom?: string; modifiers?: SelectedModifier[] },
+	item: { item_code: string; item_name: string; uom?: string; modifiers?: SelectedModifier[]; stockSelection?: UnsentLine["stockSelection"] },
 	newLineId: () => string,
 ): OrderDraft {
 	// Taps on the same item add to its waiting line, unless that line has a note
 	// (a different instruction gets its own line).
 	const signature = (selections?: SelectedModifier[]) => (selections || []).map((choice) => `${choice.group}:${choice.option}`).sort().join("|");
-	const existing = draft.unsent.find((line) => line.item_code === item.item_code && line.uom === item.uom && !line.note && signature(line.modifiers) === signature(item.modifiers));
+	const existing = draft.unsent.find((line) => line.item_code === item.item_code && line.uom === item.uom && !line.note && !line.pricing_override && !hasTracking(line) && signature(line.modifiers) === signature(item.modifiers));
 	if (existing) {
 		return setUnsentQty(draft, existing.line_id, existing.qty + 1);
 	}
@@ -159,14 +165,22 @@ export function addMenuItem(
 		...draft,
 		unsent: [
 			...draft.unsent,
-			{ line_id: newLineId(), item_code: item.item_code, item_name: item.item_name, uom: item.uom, qty: 1, note: "", ...(item.modifiers?.length ? { modifiers: item.modifiers } : {}) },
+			{ line_id: newLineId(), item_code: item.item_code, item_name: item.item_name, uom: item.uom, qty: 1, note: "", ...(item.stockSelection ? {stockSelection:item.stockSelection} : {}), ...(item.modifiers?.length ? { modifiers: item.modifiers } : {}) },
 		],
 	};
 }
 
+function hasTracking(line: UnsentLine) {
+	return Boolean(line.trackingNeedsReview || line.batch_allocations?.length || line.serial_allocations?.length);
+}
+
+export function invalidateTracking(line: UnsentLine): UnsentLine {
+	return hasTracking(line) ? { ...line, batch_allocations: undefined, serial_allocations: undefined, trackingNeedsReview: true } : line;
+}
+
 export function setUnsentQty(draft: OrderDraft, lineId: string, qty: number): OrderDraft {
 	const value = Math.max(1, Math.floor(qty) || 1);
-	return { ...draft, unsent: draft.unsent.map((line) => (line.line_id === lineId ? { ...line, qty: value } : line)) };
+	return { ...draft, unsent: draft.unsent.map((line) => (line.line_id === lineId && line.qty !== value ? { ...invalidateTracking(line), qty: value } : line)) };
 }
 
 export function setUnsentNote(draft: OrderDraft, lineId: string, note: string): OrderDraft {
@@ -255,6 +269,9 @@ export type SaveStep =
 export function lineInput(line: UnsentLine): OrderLineInput {
 	const input: OrderLineInput = { line_id: line.line_id, item_code: line.item_code, qty: line.qty };
 	if (line.uom) input.uom = line.uom;
+	if (line.batch_allocations?.length) input.batch_allocations = line.batch_allocations.map(({ batch_no, qty }) => ({ batch_no, qty }));
+	if (line.serial_allocations?.length) input.serial_allocations = line.serial_allocations.map(({ serial_no, batch_no }) => ({ serial_no, batch_no }));
+	if (line.pricing_override) input.pricing_override = line.pricing_override;
 	if (line.note.trim()) input.note = line.note.trim();
 	if (line.modifiers?.length) input.modifiers = line.modifiers.map(({ group, option }) => ({ group, option }));
 	return input;
@@ -327,15 +344,18 @@ export function itemQuantities(draft: OrderDraft | null): Map<string, number> {
 
 // Running subtotal from menu rates (before service charge and taxes). Lines whose
 // item is not on the current menu are left out and reported.
-export function draftSubtotal(draft: OrderDraft, rates: Map<string, number>): { amount: number; unpriced: number } {
+export function draftSubtotal(draft: OrderDraft, rateFor: (code: string, uom?: string) => number | undefined): { amount: number; unpriced: number } {
 	let amount = 0;
 	let unpriced = 0;
-	const add = (itemCode: string, qty: number) => {
-		const rate = rates.get(itemCode);
+	const add = (itemCode: string, qty: number, uom?: string, override?: OrderLineInput["pricing_override"], extras = 0) => {
+		const base = rateFor(itemCode, uom);
+		const rate = override?.type === "rate" ? override.value : base === undefined ? undefined :
+			override?.type === "discount_percentage" ? base * (1 - override.value / 100) :
+			override?.type === "discount_amount" ? Math.max(0, base - override.value) : base;
 		if (rate === undefined) unpriced += 1;
-		else amount += rate * qty;
+		else amount += (rate + extras) * qty;
 	};
-	for (const line of draft.order?.items ?? []) add(line.item_code, sentQty(draft, line.line_id));
-	for (const line of draft.unsent) add(line.item_code, line.qty);
+	for (const line of draft.order?.items ?? []) add(line.item_code, sentQty(draft, line.line_id),line.uom);
+	for (const line of draft.unsent) add(line.item_code, line.qty,line.uom,line.pricing_override,line.modifiers?.reduce((sum,m)=>sum+m.extra_rate,0));
 	return { amount, unpriced };
 }

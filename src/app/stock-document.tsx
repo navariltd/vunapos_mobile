@@ -1,0 +1,21 @@
+import { router, useLocalSearchParams } from "expo-router";
+import { LaunchReadyRoute } from "@/components/splash/LaunchReadiness";
+import { StockDocumentScreen } from "@/features/stock/StockDocumentScreen";
+import { TransferScreen } from "@/features/stock/TransferScreen";
+import { useAppSession } from "@/features/auth/AppSessionProvider";
+import { posWorkspaceScopeKey, useRootPosBootstrapSnapshot } from "@/sync/PosBootstrapSnapshot";
+
+export default function StockDocumentRoute() {
+  const data=useRootPosBootstrapSnapshot()?.data;
+  const {kind,name}=useLocalSearchParams<{kind:string;name:string}>();
+  const {companyUrl}=useAppSession();
+  const close=()=>router.canGoBack()?router.back():router.replace("/stock");
+  if(kind==="transit"){
+    const scope=companyUrl && data?.pos_session?.cashier?JSON.stringify([companyUrl,data.pos_session.cashier]):null;
+    return <LaunchReadyRoute>{data && <TransferScreen key={JSON.stringify([scope,posWorkspaceScopeKey(data),name])}
+      profile={data.pos_profile.name} name={name} scope={scope} close={close}/>}</LaunchReadyRoute>;
+  }
+  return <LaunchReadyRoute>{data && <StockDocumentScreen
+    key={JSON.stringify([posWorkspaceScopeKey(data),kind,name])} profile={data.pos_profile.name}
+    kind={kind} name={name} close={close}/>}</LaunchReadyRoute>;
+}

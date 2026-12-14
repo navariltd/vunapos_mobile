@@ -21,6 +21,7 @@ type Props = {
   onDismiss: () => void;
   posProfile?: string;
   visible: boolean;
+  clearingCart?: boolean;
 };
 
 type Verification = { token: string };
@@ -32,6 +33,7 @@ export function ManagerPinApprovalDialog({
   onDismiss,
   posProfile,
   visible,
+  clearingCart = false,
 }: Props) {
   const { palette } = useAppearance();
   const styles = createStyles(palette);
@@ -61,6 +63,7 @@ export function ManagerPinApprovalDialog({
         { action: "item_removal", pin, pos_profile: posProfile },
       );
       setPin("");
+      if (!verification.token) throw Error("Manager approval was not confirmed.");
       onApproved(verification.token);
     } catch (requestError) {
       if (
@@ -81,7 +84,7 @@ export function ManagerPinApprovalDialog({
   return (
     <Modal
       animationType="fade"
-      onRequestClose={onDismiss}
+      onRequestClose={() => { if (!isVerifying) onDismiss(); }}
       presentationStyle="overFullScreen"
       statusBarTranslucent
       transparent
@@ -95,7 +98,7 @@ export function ManagerPinApprovalDialog({
           <View accessibilityViewIsModal style={styles.dialog}>
             <Text style={styles.title}>Manager approval required</Text>
             <Text style={styles.subtitle}>
-              Enter a manager PIN before removing this item from the cart.
+              {clearingCart ? "Enter a manager PIN to clear this sale." : "Enter a manager PIN before removing this item from the cart."}
             </Text>
             <TextInput
               accessibilityLabel="Manager PIN"
@@ -123,7 +126,7 @@ export function ManagerPinApprovalDialog({
                 <Text style={styles.cancelLabel}>Cancel</Text>
               </Pressable>
               <Pressable
-                accessibilityLabel="Approve item removal"
+                accessibilityLabel={clearingCart ? "Approve clear cart" : "Approve item removal"}
               disabled={isVerifying || pin.length < 4}
                 onPress={() => void verify()}
                 style={[

@@ -1,0 +1,130 @@
+import {Alert} from "react-native";
+import {fireEvent,render} from "@testing-library/react-native";
+import {TransferScreen} from "@/features/stock/TransferScreen";
+import {receiptQuantities,type TransitItem} from "@/features/stock/receiveTransfer";
+import {useStockAccess} from "@/features/stock/StockLauncher";
+import storage from "expo-sqlite/kv-store";
+
+jest.mock("@/features/stock/StockLauncher",()=>({useStockAccess:jest.fn()}));
+jest.mock("expo-sqlite/kv-store",()=>({getItemSync:jest.fn(),setItemSync:jest.fn(),removeItemSync:jest.fn()}));
+jest.mock("expo-font",()=>({...jest.requireActual("expo-font"),isLoaded:()=>true}));
+const line:TransitItem={name:"row1",item_name:"Milk",item_code:"MILK",remaining_qty:12,stock_uom:"Pcs",whole_stock_uom:true};
+const source={name:"OUT-1",warehouse:"Depot",status:"Awaiting receipt",fingerprint:"review-1",items:[line],receipts:[]};
+const result={name:"IN-1",docstatus:0,items:[],review:"r2",inspection_messages:["Inspection required"],can_submit:false};
+const read=jest.fn(),write=jest.fn();
+const view=<TransferScreen profile="Profile" name="OUT-1" scope="site/cashier" close={()=>{}}/>;
+beforeEach(()=>{
+  jest.resetAllMocks();
+  jest.mocked(useStockAccess).mockReturnValue({cap:{warehouse:"Depot",can_receive:true,can_create_entry:false,can_request:false},isOnline:true,read,write,error:"",retry:jest.fn()});
+  read.mockImplementation(async m=>m==="receipt_details"?result:source);
+});
+afterEach(()=>jest.restoreAllMocks());
+it("replays the exact saved partial receipt after reopening, even when the remaining quantity changes",async()=>{
+  let journal:string|null=null;
+  jest.mocked(storage.setItemSync).mockImplementation((_k,v)=>{if(typeof v!=="string")throw Error("Expected serialized command");journal=v});
+  jest.mocked(storage.getItemSync).mockImplementation(()=>journal);
+  jest.mocked(storage.removeItemSync).mockImplementation(()=>{journal=null;return true});
+  jest.spyOn(Alert,"alert").mockImplementation((_t,_m,buttons)=>buttons?.[1]?.onPress?.());
+  write.mockRejectedValueOnce(Error("no response")).mockResolvedValueOnce({name:"IN-1"});
+  const first=await render(view);
+  await first.findByText("12 Pcs remaining");
+  await fireEvent.changeText(first.getByDisplayValue(""),"3");
+  await fireEvent.press(first.getByText("Review receipt"));
+  await first.findByText("Retry same receipt");
+  const command=write.mock.calls[0][1];
+  expect(command).toEqual({stock_entry:"OUT-1",review:"review-1",request_key:expect.any(String),quantities:[{source_row:"row1",qty:3,uom:"Pcs"}]});
+  expect(command.request_key.length).toBeGreaterThan(0);
+  await first.unmount();
+  read.mockImplementation(async m=>m==="receipt_details"?result:{...source,fingerprint:"review-2",items:[{...line,remaining_qty:9}]});
+  const second=await render(view);
+  await fireEvent.press(await second.findByText("Retry same receipt"));
+  expect(await second.findByText("Inspection required")).toBeTruthy();
+  expect(second.queryByText("Submit receipt")).toBeNull();
+  expect(write.mock.calls).toEqual([["end_transit",command],["end_transit",command]]);
+  expect(journal).toBeNull();
+});
+it("opens the eligible draft and leaves mixed receipts in Desk",async()=>{
+  read.mockImplementation(async m=>m==="receipt_details"?result:{...source,receipts:[
+    {name:"IN-MIX",docstatus:0,has_other_warehouses:true},{name:"IN-1",docstatus:0,has_other_warehouses:false}]});
+  const s=await render(view);
+  await s.findByText("IN-MIX");
+  expect(s.queryByText("Review receipt")).toBeNull();
+  await fireEvent.press(s.getByText("IN-MIX"));
+  expect(read).not.toHaveBeenCalledWith("receipt_details",expect.anything(),expect.anything());
+  await fireEvent.press(s.getByText("IN-1"));
+  expect(await s.findByText("Inspection required")).toBeTruthy();
+});
+it("bounds quantities and takes only the selected tracking identities",()=>{
+  expect(()=>receiptQuantities([line],{row1:"13"},{})).toThrow();
+  expect(()=>receiptQuantities([line],{row1:"0.5"},{})).toThrow();
+  const tracked={...line,tracking:[{batch_no:"A",qty:4},{batch_no:"B",qty:8}]};
+  expect(receiptQuantities([tracked],{},{row1:["0","2"]})).toEqual([
+    {source_row:"row1",uom:"Pcs",qty:2,allocations:[{batch_no:"B",qty:2}]}]);
+  expect(()=>receiptQuantities([tracked],{},{row1:["5"]})).toThrow();
+});
+
+const inspection={name:null,modified:null,docstatus:0,item_name:"Milk",template:null,can_write:true,can_submit:true,
+  readings:[],sample_size:1,manual_inspection:false,status:"Rejected",remarks:""};
+async function inspectionView(state:object=inspection){
+  read.mockImplementation(async method=>{
+    if(method==="inspection_details")return state;
+    if(method==="inspection_templates")return [{name:"Cold chain"}];
+    if(method==="inspection_parameters")return [{name:"Seal integrity"}];
+    if(method==="inspection_template_details")return {...inspection,template:"Cold chain",readings:[{
+      specification:"Temperature",numeric:1,min_value:1,max_value:5,manual_inspection:0,status:"Rejected",values:Array(10).fill("")}]};
+    if(method==="receipt_details")return {...result,items:[{...line,qty:1,uom:"Pcs",inspection:{required:true,blocked:true,status:"Pending",create_url:"allowed"}},
+      {...line,name:"row2",item_name:"Cream",qty:2,uom:"Pcs",inspection:{required:true,blocked:true,status:"Pending"}}]};
+    return {...source,receipts:[{name:"IN-1",docstatus:0,has_other_warehouses:false}]};
+  });
+  const s=await render(view);
+  await fireEvent.press(await s.findByText("IN-1"));
+  await fireEvent.press(await s.findByText("Inspect item"));
+  await s.findByText("Quality inspection");
+  return s;
+}
+it("saves the selected template and readings, reviews the saved result, then submits the same revision",async()=>{
+  const s=await inspectionView();
+  await fireEvent.press(await s.findByText("Choose template"));
+  await fireEvent.press(await s.findByText("Cold chain"));
+  await s.findByText("Temperature");
+  await fireEvent.changeText(s.getByLabelText("Temperature reading 1"),"4");
+  expect(s.queryByText("Submit inspection")).toBeNull();
+  write.mockRejectedValueOnce(Error("Connection interrupted"));
+  await fireEvent.press(s.getByText("Save"));
+  await s.findByText("Connection interrupted");
+  expect(s.getByDisplayValue("4")).toBeTruthy();
+  write.mockImplementationOnce(async(_method,args)=>({...args.payload,name:"QI-1",modified:"version2",status:"Accepted"}));
+  await fireEvent.press(s.getByText("Save"));
+  expect(write).toHaveBeenCalledWith("save_inspection",expect.objectContaining({row_name:"row1",receipt:"IN-1",stock_entry:"OUT-1",payload:expect.objectContaining({
+    template:"Cold chain",submit:false,readings:[expect.objectContaining({values:["4",...Array(9).fill("")]})]})}));
+  jest.spyOn(Alert,"alert").mockImplementation((_t,_m,buttons)=>buttons?.[1]?.onPress?.());
+  write.mockResolvedValueOnce({...inspection,name:"QI-1",docstatus:1,can_write:false,status:"Accepted"});
+  await fireEvent.press(await s.findByText("Submit inspection"));
+  await s.findByText("QI-1 · Submitted · Accepted");
+  expect(write.mock.calls.at(-1)?.[1].payload).toMatchObject({name:"QI-1",modified:"version2",submit:true});
+  await fireEvent.press(s.getByLabelText("Back to receipt"));
+  await s.findByText("Inspect item");
+  expect(read.mock.calls.filter(([m])=>m==="receipt_details")).toHaveLength(2);
+});
+it("offers only the authorized transition to a workflow reviewer without edit access",async()=>{
+  const s=await inspectionView({...inspection,name:"QI-2",modified:"revision",can_write:false,workflow:{state:"Review",actions:[{action:"Approve",next_state:"Approved"}]}});
+  await s.findByText("Approve");
+  expect(s.queryByText("Save")).toBeNull();
+  expect(s.queryByText("Submit inspection")).toBeNull();
+  expect(s.queryByText("Choose template")).toBeNull();
+  jest.spyOn(Alert,"alert").mockImplementation((_t,_m,buttons)=>buttons?.[1]?.onPress?.());
+  write.mockRejectedValueOnce(Error("This inspection changed. Reopen it."));
+  await fireEvent.press(s.getByText("Approve"));
+  await s.findByText("This inspection changed. Reopen it.");
+  expect(write.mock.calls[0][1].payload).toMatchObject({action:"Approve",submit:false,modified:"revision"});
+});
+it("adds a manual check to a receipt item without creating a parameter master",async()=>{
+  const s=await inspectionView();
+  await fireEvent.press(await s.findByText("Add manual check"));
+  await fireEvent.press(await s.findByText("Seal integrity"));
+  await fireEvent.press(s.getByText("Accepted"));
+  write.mockImplementationOnce(async (_method,args)=>({...args.payload,name:"QI-3",modified:"v1"}));
+  await fireEvent.press(s.getByText("Save"));
+  expect(write).toHaveBeenCalledWith("save_inspection",expect.objectContaining({payload:expect.objectContaining({
+    readings:[expect.objectContaining({specification:"Seal integrity",status:"Accepted",manual_inspection:1})],submit:false})}));
+});

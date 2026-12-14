@@ -5,6 +5,12 @@ export type PosNavigationTab =
   "Home" | "Invoices" | "Payments" | "Customers" | "Close Shift";
 
 export type PosCatalogueItem = {
+  item_group?: string;
+  barcodes?: string[];
+  is_qsr?: boolean;
+  ordering_paused?: boolean;
+  recipe_available?: boolean | null;
+  pricing_rule?: {kind?: string} | null;
   actual_qty?: number | null;
   allow_negative_stock?: boolean | number | null;
   barcode?: string | null;
@@ -153,6 +159,8 @@ export type PosCartData = {
 export type PosCartSource = { doctype: string; name: string };
 
 export type PosRestoredInvoice = PosCartData & {
+  customer_is_walkin?: boolean;
+  tax_id?: string | null;
   customer?: string;
   customer_name?: string;
   selling_price_list?: string;
@@ -246,6 +254,7 @@ export type PosBootstrapData = {
   pos_profile: {
     item_groups?: string[] | null;
     allow_credit_sales?: boolean;
+    ask_walkin_kra_pin?: boolean;
     company?: string;
     warehouse?: string;
     allow_customer_creation?: boolean;
@@ -366,6 +375,8 @@ export type PosPaymentMode = {
 };
 
 export type PosGatewayPaymentLink = {
+  consumed?: boolean;
+  handover_required?: boolean;
   amount: number;
   currency?: string;
   mode_of_payment: string;
@@ -719,6 +730,7 @@ export type PosPaymentReconciliationCandidates = {
 };
 
 export type PosPaymentReconciliationAllocation = {
+  outstanding_amount?: number | null;
   allocated_amount: number;
   currency?: string | null;
   invoice: string;
@@ -801,7 +813,7 @@ export type PosClosingPreviewInvoice = {
   posting_time?: string | null;
 };
 
-export type PosClosingPreview = {
+export type PosClosingPreview = import("./cashDrops").CashPreviewFields & {
   cashier: string;
   grand_total: number;
   invoice_count: number;

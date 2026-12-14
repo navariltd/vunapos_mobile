@@ -16,6 +16,7 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
 type PosBarcodeScannerModalProps = {
+  receiptMode?: boolean;
   isResolving?: boolean;
   onClose: () => void;
   onScan: (barcode: string) => Promise<string | null>;
@@ -35,6 +36,7 @@ const barcodeTypes: BarcodeType[] = [
 
 /** A single-use camera preview. It unmounts on close so no background preview remains active. */
 export function PosBarcodeScannerModal({
+  receiptMode = false,
   isResolving = false,
   onClose,
   onScan,
@@ -101,9 +103,9 @@ export function PosBarcodeScannerModal({
           ]}
         >
           <View>
-            <Text style={styles.title}>Scan barcode</Text>
+            <Text style={styles.title}>{receiptMode?"Scan KRA PIN":"Scan barcode"}</Text>
             <Text style={styles.subtitle}>
-              Hold the item barcode inside the frame.
+              {receiptMode?"Hold the KRA PIN barcode inside the frame.":"Hold the item barcode inside the frame."}
             </Text>
           </View>
           <Pressable

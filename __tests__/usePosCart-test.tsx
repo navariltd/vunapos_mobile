@@ -108,6 +108,7 @@ describe("usePosCart", () => {
   it("adds catalogue items through Frappe and uses its calculated item and total values", async () => {
     const hook = await renderHook(() =>
       usePosCart({
+        verificationKey: "OPEN-1",
         customer: { customer: "CUST-001", customerName: "Example customer" },
         posProfile: "POS-001",
       }),
@@ -136,6 +137,7 @@ describe("usePosCart", () => {
       }),
     ]);
     expect(hook.result.current.subtotal).toBe(125);
+    expect(hook.result.current.confirmedPreview?.response.totals.grand_total).toBe(145);
     expect(hook.result.current.taxes).toEqual([
       { description: "VAT", tax_amount: 20 },
     ]);

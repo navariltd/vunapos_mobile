@@ -8,6 +8,7 @@ import {
   PosCartItem,
   PosCatalogueItem,
   PosCheckoutResult,
+  PosCheckoutPreview,
   PosPricingOverride,
   PosCartSource,
   PosHeldInvoice,
@@ -23,6 +24,7 @@ import {
 } from "@/services/frappeClient";
 import { invalidateHeldInvoiceCache } from "@/services/posCacheInvalidation";
 import { posCache, PosCacheScope } from "@/services/posCache";
+import { type ConfirmedCartPreview, previewKey, toCartPayload } from "../cartPreview";
 
 const ACTIVE_CART_RESOURCE = "active-cart";
 const ACTIVE_CART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -97,6 +99,7 @@ function toCartItem(item: PosCatalogueItem): PosCartItem {
 }
 
 type UsePosCartArgs = {
+  verificationKey?: string;
   newItemPosition?: string;
   customer: PosSaleCustomer | null;
   orderType?: PosOrderType;
@@ -130,24 +133,6 @@ type RestoredInvoiceResponse = CartResponse & {
   checkout_field_values?: Record<string, string | number | boolean | null>;
 };
 
-function toCartPayload(items: PosCartItem[]) {
-  return items.map((item) => ({
-    batch_allocations: item.batch_allocations?.map((allocation) => ({
-      batch_no: allocation.batch_no,
-      qty: allocation.qty,
-    })),
-    item_code: item.item_code,
-    item_note: item.item_note || undefined,
-    pricing_override: item.pricing_override,
-    qty: item.qty,
-    conversion_factor:
-      Number(item.conversion_factor || 1) !== 1
-        ? item.conversion_factor
-        : undefined,
-    serial_allocations: item.serial_allocations,
-    uom: item.uom || undefined,
-  }));
-}
 
 function localCart(items: PosCartItem[]): PosCartData {
   const netTotal = items.reduce(
@@ -224,6 +209,7 @@ function cartFromResponse(
 
 /** Session-only cart state calculated by Frappe after each cart change. */
 export function usePosCart({
+  verificationKey,
   newItemPosition,
   customer,
   configurationRefreshKey = 0,
@@ -256,6 +242,7 @@ export function usePosCart({
   const [cartCacheIsStale, setCartCacheIsStale] = useState(false);
   const [cartCacheLastUpdated, setCartCacheLastUpdated] = useState<number | null>(null);
   const requestNumber = useRef(0);
+  const confirmed = useRef<ConfirmedCartPreview | null>(null);
   const addPreview = useRef<Promise<CartResponse> | null>(null);
   useEffect(() => () => {
     requestNumber.current++;
@@ -326,6 +313,7 @@ export function usePosCart({
     ): Promise<PosCartData | null> => {
       const background = options.background === true;
       const request = ++requestNumber.current;
+      confirmed.current = null;
       if (!nextItems.length) {
         const emptyCart = localCart([]);
         itemsRef.current = emptyCart.items;
@@ -369,20 +357,22 @@ export function usePosCart({
           await addPreview.current.catch(() => undefined);
           if (request !== requestNumber.current) return dataRef.current;
         }
-        const task = postVunaMethod<CartResponse>(
+        const itemsPayload = JSON.stringify(toCartPayload(nextItems));
+        const previewStartedAt = Date.now();
+        const task = postVunaMethod<CartResponse & PosCheckoutPreview>(
           companyUrl,
           sessionId,
           "vunapos.api.sales.preview_invoice",
           {
             customer: cartCustomer?.customer || undefined,
-            items: JSON.stringify(toCartPayload(nextItems)),
+            items: itemsPayload,
             ...(invoiceDoctype ? { invoice_doctype: invoiceDoctype } : {}),
             pos_profile: posProfile,
             price_list: cartPriceList,
           },
         );
         if (options.catalogueAdd) addPreview.current = task;
-        let response: CartResponse;
+        let response: CartResponse & PosCheckoutPreview;
         try {
           response = await task;
         } finally {
@@ -390,6 +380,13 @@ export function usePosCart({
         }
         const nextData = cartFromResponse(response, nextItems);
         if (request === requestNumber.current) {
+          if (!invoiceDoctype && verificationKey && Number.isFinite(response.totals.grand_total)) {
+            confirmed.current = {
+              key: previewKey(companyUrl, sessionId, posProfile, verificationKey, cartCustomer.customer, cartPriceList, itemsPayload),
+              confirmedAt: previewStartedAt,
+              response,
+            };
+          }
           itemsRef.current = nextData.items;
           dataRef.current = nextData;
           setData(nextData);
@@ -435,6 +432,7 @@ export function usePosCart({
       companyUrl,
       invalidateSession,
       invoiceDoctype,
+      verificationKey,
       posProfile,
       sessionId,
     ],
@@ -637,6 +635,7 @@ export function usePosCart({
   }
 
   function clear() {
+    confirmed.current = null;
     requestNumber.current += 1;
     addPreview.current = null;
     const emptyCart = { items: [], taxes: [], totals: {} };
@@ -1100,6 +1099,8 @@ export function usePosCart({
     isBackgroundRefreshing,
     isUpdating,
     needsPricing: Boolean(data.needsPricing),
+    confirmedPreview: !data.needsPricing && !error && !isUpdating && !isBackgroundRefreshing && !isOffline && !sourceInvoice
+      ? confirmed.current : null,
     items: data.items,
     refresh,
     restoredCustomer,

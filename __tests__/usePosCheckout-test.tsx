@@ -45,6 +45,7 @@ import {
   useSubmitPosCheckout,
 } from "@/features/pos/hooks/usePosCheckout";
 import { FrappeClientError, getVunaMethod } from "@/services/frappeClient";
+import { CART_PREVIEW_REUSE_MS, previewKey, toCartPayload } from "@/features/pos/cartPreview";
 
 const mockUseAppSession = jest.mocked(useAppSession);
 const mockGetVunaMethod = jest.mocked(getVunaMethod);
@@ -107,6 +108,31 @@ describe("POS checkout hooks", () => {
       expect.any(AbortSignal),
     );
   });
+
+  it.each(["exact", "expired", "customer", "quantity", "session", "loyalty", "unit", "price list", "profile", "configuration"])(
+    "only skips the opening preview for a fresh and exact server confirmation: %s",
+    async scenario => {
+      const response = { items: [], totals: { grand_total: 290 } };
+      const confirmed = {
+        confirmedAt: Date.now() - (scenario === "expired" ? CART_PREVIEW_REUSE_MS : 0),
+        key: previewKey("https://vuna.example.com", scenario === "session" ? "old" : "sid-1",
+          "POS-001", "OPEN-1", "CUST-001", undefined, JSON.stringify(toCartPayload([item]))),
+        response,
+      };
+      mockPreviewVunaMethod.mockResolvedValue({ items: [], totals: { grand_total: 300 } });
+      const hook = await renderHook(() => usePosCheckoutPreview({
+        customer: scenario === "customer" ? "OTHER" : "CUST-001",
+        items: [{ ...item, qty: scenario === "quantity" ? 3 : item.qty, conversion_factor: scenario === "unit" ? 12 : 1 }],
+        verificationKey: scenario === "configuration" ? "OPEN-2" : "OPEN-1",
+        posProfile: scenario === "profile" ? "OTHER" : "POS-001",
+        priceList: scenario === "price list" ? "Retail" : undefined,
+        loyaltyPoints: scenario === "loyalty" ? 1 : 0,
+      }, confirmed));
+      await waitFor(() => expect(hook.result.current.isLoading).toBe(false));
+      expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(scenario === "exact" ? 0 : 1);
+      expect(hook.result.current.data?.totals.grand_total).toBe(scenario === "exact" ? 290 : 300);
+    },
+  );
 
   it("previews a large checkout cart in a POST body instead of a GET URL", async () => {
     const items = Array.from({ length: 25 }, (_, index) => ({

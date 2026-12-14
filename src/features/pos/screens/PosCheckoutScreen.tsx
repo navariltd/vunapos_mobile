@@ -59,6 +59,7 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
 type PosCheckoutScreenProps = {
+  confirmedPreview?: import("../cartPreview").ConfirmedCartPreview | null;
   receiptTaxId?: string;
   currency: string;
   items: PosCartItem[];
@@ -163,6 +164,7 @@ function isCheckoutFieldValuePresent(
  * payment is entered; the submit endpoint repeats all stock and pricing checks.
  */
 export function PosCheckoutScreen({
+  confirmedPreview,
   receiptTaxId,
   currency,
   items,
@@ -233,6 +235,7 @@ export function PosCheckoutScreen({
           verificationKey: sessionVerificationKey,
         }
       : null,
+    confirmedPreview,
   );
   const checkout = useSubmitPosCheckout();
   useEffect(() => {

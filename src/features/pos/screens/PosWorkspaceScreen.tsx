@@ -195,7 +195,9 @@ export function PosWorkspaceScreen() {
       addressName,
     });
   }
+  const checkoutVerification = JSON.stringify([sessionStateKey(posSession), configurationRefreshKey]);
   const cart = usePosCart({
+    verificationKey: checkoutVerification,
     newItemPosition:posProfileConfig?.new_item_position,
     customer: saleCustomer,
     orderType,
@@ -520,6 +522,7 @@ export function PosWorkspaceScreen() {
         <ReceiptPinPrompt choose={choosePin} back={()=>setCheckoutVisible(false)}/>
       ) : checkoutVisible ? (
         <PosCheckoutScreen
+          confirmedPreview={cart.confirmedPreview}
           receiptTaxId={pinGate ? chosenPin : undefined}
           currency={cartCurrency}
           items={cart.items}
@@ -596,10 +599,7 @@ export function PosWorkspaceScreen() {
           subtotal={cart.subtotal}
           bootstrapData={workspaceConfig.data}
           transactionReady={Boolean(sessionReady && !workspaceConfig.isScopeInvalidated)}
-          sessionVerificationKey={JSON.stringify([
-            sessionStateKey(posSession),
-            configurationRefreshKey,
-          ])}
+          sessionVerificationKey={checkoutVerification}
         />
       ) : activeTab === "Home" ? (
         <>

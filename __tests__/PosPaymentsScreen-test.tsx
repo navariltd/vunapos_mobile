@@ -264,17 +264,17 @@ describe("PosPaymentsScreen", () => {
     expect(screen.getByText("Sales Invoice · Paid")).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", {
-        name: "Open Payment Entry ACC-PAY-0001 in ERPNext",
+        name: "Open Payment Entry ACC-PAY-0001 in Desk",
       }),
     );
     await fireEvent.press(
       screen.getByRole("button", {
-        name: "Open Sales Invoice SINV-0001 in ERPNext",
+        name: "Open Sales Invoice SINV-0001 in Desk",
       }),
     );
     await fireEvent.press(
       screen.getByRole("button", {
-        name: "Open VunaPOS Gateway Payment Link GPL-001 in ERPNext",
+        name: "Open VunaPOS Gateway Payment Link GPL-001 in Desk",
       }),
     );
     expect(openRecord).toHaveBeenNthCalledWith(1, {
@@ -435,6 +435,7 @@ describe("PosPaymentsScreen", () => {
           },
         ],
         payments: [
+          {name:"ACC-PAY-0002",amount:29,currency:"KES",posting_date:"2026-09-12"},
           {
             amount: 58,
             currency: "KES",
@@ -484,24 +485,30 @@ describe("PosPaymentsScreen", () => {
     const invoice = screen.getByRole("checkbox", {
       name: "Select invoice SINV-0001",
     });
-    expect(payment.props.accessibilityState).toEqual({ checked: false });
-    expect(invoice.props.accessibilityState).toEqual({ checked: false });
+    expect(payment.props.accessibilityState).toMatchObject({ checked: false });
+    expect(invoice.props.accessibilityState).toMatchObject({ checked: false });
 
-    await fireEvent.press(payment);
-    await fireEvent.press(invoice);
+    await fireEvent.press(screen.getByRole("checkbox",{name:"Select all matching payments"}));
+    expect(screen.getByLabelText("Select payment ACC-PAY-0002")).toBeChecked();
+    await fireEvent.changeText(screen.getByLabelText("Search payments"),"0002");
+    await fireEvent.press(screen.getByRole("checkbox",{name:"Select all matching payments"}));
+    await fireEvent.changeText(screen.getByLabelText("Search payments"),"");
+    expect(screen.getByLabelText("Select payment ACC-PAY-0002")).not.toBeChecked();
+    await fireEvent.changeText(screen.getByLabelText("Search invoices"),"missing");
+    expect(screen.getByText("No matches.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Search invoices"),"");
+    await fireEvent.press(screen.getByRole("checkbox",{name:"Select all matching invoices"}));
     expect(
       screen.getByRole("checkbox", {
         name: "Select payment ACC-PAY-0001",
       }).props.accessibilityState,
-    ).toEqual({ checked: true });
+    ).toMatchObject({ checked: true });
     expect(
       screen.getByRole("checkbox", { name: "Select invoice SINV-0001" }).props
         .accessibilityState,
-    ).toEqual({ checked: true });
+    ).toMatchObject({ checked: true });
 
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Change reconciliation customer" }),
-    );
+
     await fireEvent(screen.getByLabelText("Search reconciliation customers"), "focus");
     await fireEvent.press(
       screen.getByRole("button", {
@@ -516,7 +523,7 @@ describe("PosPaymentsScreen", () => {
       screen.getByRole("checkbox", {
         name: "Select payment ACC-PAY-0001",
       }).props.accessibilityState,
-    ).toEqual({ checked: false });
+    ).toMatchObject({ checked: false });
   });
 
   it("previews the server allocation only after payment and invoice selections, then invalidates it", async () => {
@@ -615,6 +622,7 @@ describe("PosPaymentsScreen", () => {
       posProfile: "POS-001",
     });
     expect(await screen.findByText("Allocation preview")).toBeTruthy();
+    for(const label of ["Reference Name","Invoice No.","Outstanding","Allocated"]) expect(screen.getByText(label)).toBeTruthy();
     expect(screen.getAllByText("ACC-PAY-0001")).toHaveLength(2);
 
     await fireEvent.press(

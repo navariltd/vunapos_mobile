@@ -1056,6 +1056,15 @@ describe("usePosCart", () => {
     expect(hook.result.current.items).toEqual([
       expect.objectContaining({ item_code: "ITEM-001", qty: 2 }),
     ]);
+    mockPostVunaMethod.mockRejectedValueOnce(new Error("Approval expired"));
+    await act(async () => { await expect(hook.result.current.discardSale("old")).rejects.toThrow("Approval expired"); });
+    expect(hook.result.current.sourceInvoice?.name).toBe("SINV-HELD-001");
+    expect(hook.result.current.items).toHaveLength(1);
+    mockPostVunaMethod.mockResolvedValueOnce({items:[]});
+    await act(async () => { await hook.result.current.discardSale("valid"); });
+    expect(mockPostVunaMethod).toHaveBeenLastCalledWith("https://vuna.example.com","sid-1","vunapos.api.sales.clear_invoice",
+      {invoice_doctype:"Sales Invoice", invoice_name:"SINV-HELD-001",manager_pin_token:"valid"});
+    expect(hook.result.current.items).toHaveLength(0);
   });
 
   it("recalculates the current cart when the cashier switches price lists", async () => {

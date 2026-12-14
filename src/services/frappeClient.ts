@@ -635,6 +635,24 @@ export async function getVunaMethod<T>(
   params: VunaMethodParams = {},
   signal?: AbortSignal,
 ): Promise<T> {
+  const message = await getFrappeMethod<VunaEnvelope<T>>(companyUrl, sessionId, method, params, signal);
+  if (!message.ok) {
+    throw new FrappeClientError(
+      message.errors?.[0]?.message ?? "The server could not complete this request.",
+      "api", undefined, undefined, undefined, message.errors?.[0]?.code,
+    );
+  }
+  return message.data;
+}
+
+/** GET a standard Frappe method returning its result directly under message. */
+export async function getFrappeMethod<T>(
+  companyUrl: string,
+  sessionId: string,
+  method: string,
+  params: VunaMethodParams = {},
+  signal?: AbortSignal,
+): Promise<T> {
   try {
     const response = await fetchWithTimeout(
       getMethodUrl(companyUrl, method, params),
@@ -649,7 +667,7 @@ export async function getVunaMethod<T>(
       FRAPPE_REQUEST_TIMEOUT_MS.read,
     );
 
-    const payload = await readMethodResponse<{ message?: VunaEnvelope<T> }>(response, method, companyUrl, sessionId);
+    const payload = await readMethodResponse<{ message?: T }>(response, method, companyUrl, sessionId);
 
     if (!response.ok) {
       throw new FrappeClientError(
@@ -660,24 +678,14 @@ export async function getVunaMethod<T>(
       );
     }
 
-    if (!payload.message) {
+    if (payload.message == null) {
       throw new FrappeClientError(
         "The server returned an invalid JSON API response.",
         "INVALID_SERVER_RESPONSE",
         response.status,
       );
     }
-    if (!payload.message.ok) {
-      const message =
-        payload?.message?.errors?.[0]?.message ??
-        "The server could not complete this request.";
-      throw new FrappeClientError(
-        message, "api", undefined, undefined, undefined,
-        payload.message.errors?.[0]?.code,
-      );
-    }
-
-    return payload.message.data;
+    return payload.message;
   } catch (error) {
     if (error instanceof FrappeClientError) {
       throw error;

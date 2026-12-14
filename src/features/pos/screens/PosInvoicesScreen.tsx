@@ -11,6 +11,7 @@ import {
 import { Text } from "react-native-paper";
 
 import { PosCacheStatus } from "@/features/pos/components/PosCacheStatus";
+import { CheckoutQueue } from "@/features/pos/components/CheckoutQueue";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { PosInvoiceFiltersSheet } from "@/features/pos/components/PosInvoiceFiltersSheet";
 import { PosInvoiceListItem } from "@/features/pos/components/PosInvoiceListItem";
@@ -212,6 +213,7 @@ function HistorySummaryDialog({
 }
 
 type PosInvoicesScreenProps = {
+  posProfile?: string;
   heldRefreshKey?: number;
   /** Retained for call-site compatibility; Home navigation is used instead. */
   onBackToPos?: () => void;
@@ -233,6 +235,7 @@ function formatModified(value?: string | null) {
 }
 
 export function PosInvoicesScreen({
+  posProfile,
   heldRefreshKey = 0,
   onOpenInvoice,
   onRestoreHeld,
@@ -242,7 +245,7 @@ export function PosInvoicesScreen({
   const toast = useToast();
   const { connectionStatus } = useNetworkStatus();
   const styles = createStyles(palette);
-  const [activeTab, setActiveTab] = useState<"history" | "held">("history");
+  const [activeTab, setActiveTab] = useState<"history" | "held" | "queue">("history");
   const [filters, setFilters] =
     useState<PosInvoiceHistoryFilters>(initialFilters);
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
@@ -476,9 +479,17 @@ export function PosInvoicesScreen({
             />
           </>
         ) : null}
+        <DocumentTab active={visibleActiveTab === "queue"} label="Checkout queue" onPress={() => setActiveTab("queue")} />
       </View>
     </ScrollView>
   );
+
+  if (visibleActiveTab === "queue") {
+    return <View style={{flex:1,padding:spacing.md}}>
+      {tabs}
+      <CheckoutQueue profile={posProfile ?? bootstrap.data?.pos_profile.name} currency={currency} precision={currencyPrecision}/>
+    </View>;
+  }
 
   if (visibleActiveTab === "held") {
     const heldError = bootstrap.error ?? held.error ?? restoreError;

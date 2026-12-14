@@ -16,6 +16,25 @@ const type = (purpose: string, layout: Layout) => ({
 	layout,
 });
 describe("mobile Stock Entry contract", () => {
+	it.each(["issue", "receipt", "transfer", "conversion"] as const)("uses stock quantities for tracking in %s", layout => {
+		const milk = line("Milk");
+		milk.item = {...milk.item, has_batch_no:1, uoms:[{uom:"Case", conversion_factor:6}]};
+		milk.uom = "Case";
+		milk.tracking = [{batch_no:"A",qty:"7"}, {batch_no:"B",qty:"5"}];
+		const output = {...line("Bottle"), item:{...line("Bottle").item, has_serial_no:1, has_batch_no:1},
+			tracking:[{serial_no:"S1",batch_no:"Finished",qty:"1"},{serial_no:"S2",batch_no:"Finished",qty:"1"}]};
+		const save = () => entryPayload(type("Depot operation",layout), "Stores", "Depot", [milk], layout==="conversion"?[output]:[]);
+		expect(save().inputs[0]).toMatchObject({qty:2,uom:"Case",tracking:[{batch_no:"A",qty:7},{batch_no:"B",qty:5}]});
+		milk.tracking[1].qty = "4";
+		expect(save).toThrow("Allocate 12 Nos");
+	});
+	it("requires distinct serials and requires their batches on inward rows", () => {
+		const r = {...line("Tracked"),item:{...line("Tracked").item,has_serial_no:1,has_batch_no:1},tracking:[{serial_no:"A",qty:"1"},{serial_no:"B",qty:"1"}]};
+		expect(entryPayload(type("Issue","issue"), "Store","",[r],[]).inputs[0].tracking).toHaveLength(2);
+		expect(()=>entryPayload(type("Receipt","receipt"), "","Store",[r],[])).toThrow();
+		r.tracking[1].serial_no = "A";
+		expect(()=>entryPayload(type("Issue","issue"),"Store","",[r],[])).toThrow();
+	});
 	it("posts receipt valuation and only a target, retaining the selected custom type", () => {
 		expect(
 			entryPayload(

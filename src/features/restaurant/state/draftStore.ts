@@ -34,7 +34,7 @@ export function createDraftStore(initial: DraftState = { draft: null, priced: nu
     setDraft(draft: OrderDraft | null) {
       if (draft === state.draft) return;
       if (draft) {
-        if (draft.unsent.length || (!draft.restaurant_session && draft.table) || Object.keys(draft.headerEdits).length || draft.opened_visit) journal?.write(draft);
+        if (draft.unsent.length || draft.price_list || (!draft.restaurant_session && draft.table) || Object.keys(draft.headerEdits).length || draft.opened_visit) journal?.write(draft);
         else journal?.remove(draft.restaurant_session ?? null);
       }
       state = { ...state, draft, priced: state.priced?.draft === draft ? state.priced : null };

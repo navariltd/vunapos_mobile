@@ -10,8 +10,7 @@ import { memo } from "react";
 import { Text } from "react-native-paper";
 
 import { formatPosCurrency } from "@/features/pos/currency";
-import { PosStockBalanceInfo } from "@/features/pos/components/PosStockBalanceInfo";
-import { formatAvailableStock } from "@/features/pos/stockBalance";
+import { AvailabilityBadge, CatalogueOffer } from "./CatalogueLabels";
 import { PosCatalogueItem } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { radii, spacing, typography } from "@/theme/tokens";
@@ -38,10 +37,6 @@ function taxLabel(item: PosCatalogueItem) {
   return "Tax at checkout";
 }
 
-function quantityLabel(item: PosCatalogueItem) {
-  if (!item.is_stock_item) return "Non-stock item";
-  return formatAvailableStock(item);
-}
 
 export const PosItemCard = memo(function PosItemCard({
   currency,
@@ -103,6 +98,7 @@ export const PosItemCard = memo(function PosItemCard({
           </Text>
         )}
       </Pressable>
+      <View pointerEvents="box-none" style={{position:"absolute",left:6,top:6,right:6}}><AvailabilityBadge item={item}/></View>
       {item.is_product_bundle ? (
         <View
           pointerEvents="none"
@@ -119,7 +115,6 @@ export const PosItemCard = memo(function PosItemCard({
 
       <View style={styles.details}>
         <Text
-          numberOfLines={2}
           style={[styles.itemName, { color: palette.onSurface }]}
         >
           {item.item_name}
@@ -142,19 +137,8 @@ export const PosItemCard = memo(function PosItemCard({
                 currencyPrecision,
               )}
             </Text>
-            {menuPresentation ? menuPresentation.detail : (<View style={styles.quantityRow}>
-              <Text
-                style={[
-                  styles.quantity,
-                  { color: outOfStock ? palette.error : palette.onSurfaceMuted },
-                ]}
-              >
-                {outOfStock ? "Out of stock" : quantityLabel(item)}
-              </Text>
-              {item.actual_qty !== undefined && item.actual_qty !== null ? (
-                <PosStockBalanceInfo item={item} />
-              ) : null}
-            </View>)}
+            <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>
+            {menuPresentation?.detail}
           </View>
           <Pressable
             accessibilityHint={menuPresentation?.hint ?? (
@@ -207,7 +191,7 @@ const styles = StyleSheet.create({
   },
   bundleBadge: {
     borderBottomRightRadius: radii.md,
-    left: 0,
+    right: 0,
     paddingHorizontal: spacing.sm,
     paddingVertical: 5,
     position: "absolute",

@@ -2,7 +2,7 @@ import { Text } from "react-native-paper";
 import { PosItemCard } from "@/features/pos/components/PosItemCard";
 import { PosItemListRow } from "@/features/pos/components/PosItemListRow";
 
-import { formatMoney, hasOffer } from "@/features/restaurant/format";
+
 import type { MenuItemDTO } from "@/features/restaurant/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
 
@@ -60,7 +60,6 @@ export function MenuItemCard({
       detail: <>
         {note && <Text variant="labelSmall" style={{ color: paused ? palette.error : palette.onSurfaceMuted }}>{note}</Text>}
         {quantity > 0 && <Text variant="labelSmall">{quantity} on order</Text>}
-        {hasOffer(item) && <Text variant="labelSmall" style={{ textDecorationLine: "line-through" }}>{formatMoney(item.price_list_rate, currency, precision)}</Text>}
       </>,
     }}
   />;

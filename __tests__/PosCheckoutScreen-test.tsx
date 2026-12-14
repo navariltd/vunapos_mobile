@@ -1843,15 +1843,15 @@ describe("PosCheckoutScreen", () => {
     );
   });
 
-  it("blocks gateway checkout until the server confirms the gateway payment", async () => {
+  it.each([0, 16])("caps prompts and only auto-checks out a full confirmed gateway payment (cash split %i)", async (cash) => {
     const initiate = jest.fn().mockResolvedValue({
-      amount: 116,
+      amount: 116 - cash,
       mode_of_payment: "M-Pesa STK",
       name: "GPL-001",
       status: "Pending",
     });
     const getStatus = jest.fn().mockResolvedValue({
-      amount: 116,
+      amount: 116 - cash,
       mode_of_payment: "M-Pesa STK",
       name: "GPL-001",
       status: "Paid",
@@ -1910,13 +1910,21 @@ describe("PosCheckoutScreen", () => {
       />,
     );
 
+    if (cash) await fireEvent.changeText(screen.getByLabelText("Cash amount"),String(cash));
     await fireEvent.press(screen.getByLabelText("Pay with M-Pesa STK"));
+    expect(Number(screen.getByLabelText("Gateway payment amount").props.value)).toBe(116-cash);
+    for (const invalid of ["0","1.234",String(117-cash)]) {
+      await fireEvent.changeText(screen.getByLabelText("Gateway payment amount"),invalid);
+      await fireEvent.press(screen.getByLabelText("Send STK payment request"));
+      expect(initiate).not.toHaveBeenCalled();
+    }
+    await fireEvent.changeText(screen.getByLabelText("Gateway payment amount"),String(116-cash));
     await fireEvent.press(screen.getByLabelText("Send STK payment request"));
 
     await waitFor(() =>
       expect(initiate).toHaveBeenCalledWith(
         expect.objectContaining({
-          amount: 116,
+          amount: 116-cash,
           customer: "CUST-001",
           modeOfPayment: "M-Pesa STK",
           phoneNumber: "0712345678",
@@ -1950,6 +1958,7 @@ describe("PosCheckoutScreen", () => {
     expect(
       screen.getByLabelText("Complete sale").props.accessibilityState.disabled,
     ).toBe(false);
+    expect(submit).toHaveBeenCalledTimes(cash ? 0 : 1);
   });
 
   it("allows editing and retrying an STK request after it expires", async () => {
@@ -2032,9 +2041,10 @@ describe("PosCheckoutScreen", () => {
     expect(initiate.mock.calls[1][0]).toEqual(
       expect.objectContaining({ phoneNumber: "0798765432" }),
     );
+    expect(initiate.mock.calls[1][0].idempotencyKey).not.toBe(initiate.mock.calls[0][0].idempotencyKey);
   });
 
-  it("unlocks checkout immediately when the matching gateway link is confirmed in realtime", async () => {
+  it.each(["Paid","Authorized"])("handles repeated realtime %s notifications without a duplicate checkout", async status => {
     const initiate = jest.fn().mockResolvedValue({
       amount: 116,
       mode_of_payment: "M-Pesa STK",
@@ -2115,15 +2125,16 @@ describe("PosCheckoutScreen", () => {
       ).toBe(true),
     );
 
-    await act(async () => {
+    for (let notification=0; notification<2; notification++) await act(async () => {
       onGatewayChange?.({
         amount: 116,
         mode_of_payment: "M-Pesa STK",
         name: "GPL-001",
-        status: "Paid",
+        status,
       });
     });
 
+    expect(submit).toHaveBeenCalledTimes(status === "Paid" ? 1 : 0);
     await waitFor(() =>
       expect(screen.queryByLabelText("Close gateway payment")).toBeNull(),
     );
@@ -2132,7 +2143,7 @@ describe("PosCheckoutScreen", () => {
     ).toBe(false);
   });
 
-  it("searches for and attaches an exact matching C2B payment before enabling checkout", async () => {
+  it("auto-checks out after attaching the full matching C2B payment", async () => {
     const attachC2B = jest.fn().mockResolvedValue({
       amount: 116,
       mode_of_payment: "M-Pesa STK",
@@ -2235,6 +2246,7 @@ describe("PosCheckoutScreen", () => {
           .disabled,
       ).toBe(false),
     );
+    expect(submit).toHaveBeenCalledTimes(1);
   });
 
   it("disables completion when an electronic payment exceeds the invoice total", async () => {

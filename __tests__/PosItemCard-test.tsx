@@ -67,6 +67,13 @@ describe("PosItemCard", () => {
     );
   });
 
+  it.each([[true,"QSR"],[false,"Out"],[null,"QSR"]] as const)("shows recipe availability %s without displaying the finished stock count",async(available,label)=>{
+    const screen=await render(<PosItemCard currency="KES" item={{...item,is_qsr:true,recipe_available:available}}
+      menuPresentation={{disabled:false,hint:"Add",detail:null}} onAdd={jest.fn()}/>);
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryByText("8 Nos")).toBeNull();
+  });
+
   it("shows an adding state that prevents duplicate add actions", async () => {
     const onAdd = jest.fn();
     const screen = await render(
@@ -96,7 +103,7 @@ describe("PosItemCard", () => {
       <PosItemCard currency="KES" ignoreStock item={outOfStock} onAdd={onAdd} />,
     );
 
-    expect(screen.getByText("Out of stock")).toBeTruthy();
+    expect(screen.getByText("Out")).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Add Item with image"));
     expect(onAdd).toHaveBeenCalledWith(outOfStock);
   });

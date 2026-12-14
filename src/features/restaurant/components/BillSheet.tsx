@@ -4,6 +4,8 @@ import { ActivityIndicator, Button, HelperText, IconButton, Switch, Text, TextIn
 
 import { checkoutSession, previewSessionBill, recordWalkout } from "@/features/restaurant/api/restaurantApi";
 import { VisitGateway } from "./VisitGateway";
+import { ReceiptPinPrompt } from "@/features/pos/components/ReceiptPinPrompt";
+import { needsReceiptPin } from "@/features/pos/receiptPin";
 import { VisitFields, VisitLoyalty, VisitWorkflow } from "./VisitBillOptions";
 import { visitReceipts } from "../logic/visitReceipts";
 import { useRestaurantPin } from "@/features/restaurant/context/RestaurantPin";
@@ -50,6 +52,7 @@ export function BillSheet({
   );
   const preview = usePolledResource(JSON.stringify([session.name,restaurant.posProfile,points]), fetcher, { intervalMs: 0 });
   const [paying, setPaying] = useState(false);
+  const [decision,decide]=useState<{key:string;pin:string} | null>(null);
   const [walkout, setWalkout] = useState<SessionBillDTO | null>(null);
   const output = useReceipt();
   const bill = preview.data;
@@ -78,8 +81,14 @@ export function BillSheet({
     <VisitWorkflow bill={bill} changed={onClose} />
   </Sheet>;
   if (paying) {
+    const key=JSON.stringify([restaurant.posProfile,bill.session.name,bill.session.customer,bill.session.receipt_kra_pin]);
+    const gate=needsReceiptPin(restaurant.profile.ask_walkin_kra_pin,bill.session.customer_is_walkin,bill.invoice.tax_id);
+    const receiptTaxId=restaurant.profile.ask_walkin_kra_pin && bill.session.customer_is_walkin
+      ? (decision?.key===key?decision.pin:bill.session.receipt_kra_pin||undefined) : undefined;
+    if(gate && receiptTaxId===undefined)return <ReceiptPinPrompt key={key} back={()=>setPaying(false)} choose={pin=>decide({key,pin})}/>;
     return (
       <PaymentStep
+        receiptTaxId={receiptTaxId}
         bill={bill}
         currency={currency}
         onBack={() => setPaying(false)}
@@ -219,6 +228,7 @@ function WalkoutReview({ bill, onSettled, back }: { bill: SessionBillDTO; onSett
 }
 
 function PaymentStep({
+  receiptTaxId,
   bill,
   currency,
   precision,
@@ -227,6 +237,7 @@ function PaymentStep({
   onSettled,
   onClose,
 }: {
+  receiptTaxId?: string;
   bill: SessionBillDTO;
   currency: string;
   precision: number;
@@ -286,7 +297,7 @@ function PaymentStep({
         loyalty_points: bill.invoice.loyalty_points || undefined,
         is_credit_sale: creditSale || undefined,
         due_date: creditSale ? dueDate : undefined,
-        tax_id: taxId.trim() || undefined,
+        tax_id: receiptTaxId ?? (taxId.trim() || undefined),
       });
       pin.completed();
       onSettled(settlement);
@@ -386,7 +397,8 @@ function PaymentStep({
         </View>
       ) : null}
       {creditSale ? <TextInput dense label="Due date (YYYY-MM-DD)" mode="outlined" onChangeText={setDueDate} value={dueDate} /> : null}
-      <TextInput dense label="Customer tax ID (optional)" mode="outlined" onChangeText={setTaxId} value={taxId} />
+      {receiptTaxId !== undefined ? <Text>{receiptTaxId ? "Receipt KRA PIN: "+receiptTaxId : "Receipt without KRA PIN"}</Text> :
+        <TextInput dense label="Customer tax ID (optional)" mode="outlined" onChangeText={setTaxId} value={taxId} />}
       <VisitFields bill={bill} fields={fields} setFields={setFields} address={address} setAddress={setAddress} />
       {!!missing && <HelperText type="info">Complete {missing.label} before checkout.</HelperText>}
       {summary.error && rows.some((row) => row.amount.trim()) ? <HelperText type="info">{summary.error}</HelperText> : null}

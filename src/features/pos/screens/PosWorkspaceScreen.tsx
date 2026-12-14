@@ -11,6 +11,8 @@ import { OpenPosShiftResult } from "@/features/pos/hooks/useOpenPosShift";
 import { PosHomeScreen } from "@/features/pos/screens/PosHomeScreen";
 import { PosCartScreen } from "@/features/pos/screens/PosCartScreen";
 import { PosCheckoutScreen } from "@/features/pos/screens/PosCheckoutScreen";
+import { ReceiptPinPrompt } from "@/features/pos/components/ReceiptPinPrompt";
+import { needsReceiptPin } from "@/features/pos/receiptPin";
 import { PosCloseShiftScreen } from "@/features/pos/screens/PosCloseShiftScreen";
 import {
   initialCustomerDirectoryViewState,
@@ -160,14 +162,23 @@ export function PosWorkspaceScreen() {
     paymentEntry: PosInvoicePaymentEntry;
     returnToCustomer?: string;
   } | null>(null);
-  const [selectedSaleCustomer, setSelectedSaleCustomer] =
+  const [selectedSaleCustomer, selectSaleCustomer] =
     useState<PosSaleCustomer | null>(null);
+  const [pinChoice, setPinChoice] = useState<{scope:string;pin:string} | null>(null);
+  const setSelectedSaleCustomer = useCallback((customer:PosSaleCustomer|null)=>{
+    setPinChoice(null);
+    selectSaleCustomer(customer);
+  },[]);
   const [selectedPriceList, setSelectedPriceList] = useState<string>();
   const [draftCheckoutFieldValues, setDraftCheckoutFieldValues] =
     useState<PosCheckoutFieldValues>({});
   // A selected customer belongs to the active cart only. The POS Profile
   // default is the fallback for every new cart.
   const saleCustomer = selectedSaleCustomer ?? defaultSaleCustomer;
+  const pinScope = JSON.stringify([posProfile,posSession?.opening_entry,saleCustomer?.customer]);
+  const pinGate = orderType === "Invoice" && needsReceiptPin(posProfileConfig?.ask_walkin_kra_pin,saleCustomer?.isWalkin,saleCustomer?.taxId);
+  const chosenPin = pinChoice?.scope === pinScope ? pinChoice.pin : undefined;
+  const choosePin = (pin:string)=>setPinChoice({scope:pinScope,pin});
   const [postSaleRefreshKey, setPostSaleRefreshKey] = useState(0);
   const [heldRefreshKey, setHeldRefreshKey] = useState(0);
   const customerShippingAddresses = usePosCustomerShippingAddresses(
@@ -185,6 +196,7 @@ export function PosWorkspaceScreen() {
     });
   }
   const cart = usePosCart({
+    newItemPosition:posProfileConfig?.new_item_position,
     customer: saleCustomer,
     orderType,
     posProfile,
@@ -222,6 +234,7 @@ export function PosWorkspaceScreen() {
     restoredPriceListIsPermitted,
     selectedPriceList,
     selectedSaleCustomer,
+    setSelectedSaleCustomer,
   ]);
   const salespersonPin = useSalespersonPin();
   const reloadWorkspace = workspaceConfig.reload;
@@ -287,6 +300,10 @@ export function PosWorkspaceScreen() {
   }
 
   function startSale(customer: PosSaleCustomer) {
+    if (cart.itemCount && posProfileConfig?.require_manager_pin_item_removal) {
+      toast.info("Hold the current sale or clear it with manager approval before starting another.");
+      return;
+    }
     if (!cart.clear()) return;
     setSelectedPriceList(undefined);
     setDraftCheckoutFieldValues({});
@@ -331,6 +348,8 @@ export function PosWorkspaceScreen() {
         ? {
             customer: restored.customer,
             customerName: restored.customer_name || restored.customer,
+            isWalkin: restored.customer_is_walkin,
+            taxId: restored.tax_id,
           }
         : null,
     );
@@ -468,6 +487,8 @@ export function PosWorkspaceScreen() {
                 ? {
                     customer: restored.customer,
                     customerName: restored.customer_name || restored.customer,
+                    isWalkin: restored.customer_is_walkin,
+                    taxId: restored.tax_id,
                   }
                 : null,
             );
@@ -495,8 +516,11 @@ export function PosWorkspaceScreen() {
           onReceivePayment={openReceivePayment}
           onStartSale={startSale}
         />
+      ) : checkoutVisible && pinGate && chosenPin === undefined ? (
+        <ReceiptPinPrompt choose={choosePin} back={()=>setCheckoutVisible(false)}/>
       ) : checkoutVisible ? (
         <PosCheckoutScreen
+          receiptTaxId={pinGate ? chosenPin : undefined}
           currency={cartCurrency}
           items={cart.items}
           onApplyDeliveryCharge={cart.applyDeliveryCharge}
@@ -580,6 +604,7 @@ export function PosWorkspaceScreen() {
       ) : activeTab === "Home" ? (
         <>
           <PosHomeScreen
+            onReceiptPin={pinGate ? pin=>{choosePin(pin);toast.success("KRA PIN added to this receipt.")} : undefined}
             cartItemCount={cart.itemCount}
             customerSelectionDisabled={cart.isUpdating}
             onAddToCart={async (item, currency) => {
@@ -620,13 +645,13 @@ export function PosWorkspaceScreen() {
                   if (!cart.requiresCustomer && !cart.isUpdating && !cart.error)
                     setCheckoutVisible(true);
                 }}
-                onClear={() => {
-                  if (!cart.clear()) return false;
+                onClear={async (managerPinToken) => {
+                  await cart.discardSale(managerPinToken);
+                  setHeldRefreshKey((current) => current + 1);
                   setShippingAddressName("");
                   setSelectedPriceList(undefined);
                   setDraftCheckoutFieldValues({});
                   setSelectedSaleCustomer(null);
-                  return true;
                 }}
                 onHold={async () => {
                   const heldInvoice = await cart.hold();
@@ -736,6 +761,7 @@ export function PosWorkspaceScreen() {
         />
       ) : (
         <PosInvoicesScreen
+          posProfile={posProfile}
           heldRefreshKey={heldRefreshKey}
           onOpenInvoice={setSelectedInvoice}
           onRestoreHeld={(invoice) => restoreDraft(invoice)}

@@ -1,3 +1,4 @@
+import { CatalogueOffer } from "./CatalogueLabels";
 import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -220,6 +221,7 @@ export function PosVariantPickerSheet({
                       ) : null}
                     </View>
                     <View style={styles.variantAction}>
+                      <CatalogueOffer item={variant} currency={currency} precision={currencyPrecision}/>
                       <Text
                         style={[
                           styles.variantPrice,

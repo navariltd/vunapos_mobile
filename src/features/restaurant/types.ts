@@ -36,12 +36,20 @@ export type RestaurantPaymentMode = {
 };
 
 export type RestaurantDefaultCustomer = {
+  is_walkin?: boolean;
+  tax_id?: string | null;
   customer: string;
   customer_name?: string | null;
 };
 
 /** The parts of the bootstrap profile restaurant mode reads. */
 export type RestaurantProfile = {
+  allow_price_list_switching?: boolean;
+  allowed_price_lists?: import("@/features/pos/types").PosPriceList[];
+  price_list?: string | null;
+  allow_rate_change?: boolean;
+  allow_discount_change?: boolean;
+  ask_walkin_kra_pin?: boolean;
   checkout_fields?: import("@/features/pos/types").PosCheckoutFieldDefinition[];
   enable_salesperson_pin?: boolean;
   require_pin_before_every_sale?: boolean;
@@ -138,6 +146,11 @@ export type ItemTaxDTO = {
 };
 
 export type MenuItemDTO = {
+  recipe_available?: boolean | null;
+  barcodes?: string[];
+  pricing_rule?: import("@/features/pos/types").PosCatalogueItem["pricing_rule"];
+  has_batch_no?: boolean | number;
+  has_serial_no?: boolean | number;
   item_code: string;
   item_name: string;
   item_group?: string;
@@ -147,6 +160,8 @@ export type MenuItemDTO = {
   uom?: string;
   stock_uom?: string;
   sales_uom?: string | null;
+  conversion_factor?: number;
+  uoms?: import("@/features/pos/types").PosItemUom[];
   rate?: number;
   price_list_rate?: number;
   actual_qty?: number;
@@ -225,9 +240,11 @@ export type InvoiceTaxDTO = {
 };
 
 export type InvoiceDTO = {
+  tax_id?: string | null;
   doctype: string;
   name: string;
   docstatus: 0 | 1 | 2;
+  queue_status?: string | null;
   customer?: string;
   customer_name?: string;
   selling_price_list?: string;
@@ -388,6 +405,8 @@ export type KitchenTicketSummaryDTO = {
 };
 
 export type RestaurantSessionDTO = Omit<RestaurantSessionSummaryDTO, "tables"> & {
+  customer_is_walkin?: boolean;
+  receipt_kra_pin?: string | null;
   status: RestaurantSessionStatus;
   pos_profile: string;
   restaurant: string;
@@ -409,7 +428,13 @@ export type RestaurantSessionDTO = Omit<RestaurantSessionSummaryDTO, "tables"> &
   rounds: RestaurantOrderDTO[];
 };
 
-export type OrderLineInput = {
+export type LineTracking = {
+  batch_allocations?: import("@/features/pos/types").PosBatchAllocation[];
+  serial_allocations?: import("@/features/pos/types").PosSerialAllocation[];
+};
+
+export type OrderLineInput = LineTracking & {
+  pricing_override?: import("@/features/pos/types").PosPricingOverride;
   item_code: string;
   qty: number;
   uom?: string;
@@ -446,7 +471,7 @@ export type KitchenRoutingIssue = {
   stations: { name: string; station_name: string }[];
 };
 
-export type KitchenAction = "Accept" | "Start" | "Ready" | "Serve" | "Undo Serve" | "Cancel Remake";
+export type KitchenAction = "Accept" | "Start" | "Start cooking" | "Ready" | "Serve" | "Undo Serve" | "Cancel Remake";
 
 export type KitchenLineProgress = {
   accepted_qty: number;
@@ -495,6 +520,9 @@ export type KitchenTicketActionDTO = {
 };
 
 export type KitchenTicketDTO = KitchenTicketSummaryDTO & {
+  placed_at?: string | null;
+  service_color?: string | null;
+  customer_name?: string | null;
   timing?: {
     sent_at: string | null;
     finished_at: string | null;
@@ -539,6 +567,7 @@ export type KitchenStage = "acceptance" | "queue" | "preparation" | "service";
 export type KitchenStageWait = { stage: KitchenStage; pending: boolean; since: string | null };
 
 export type KitchenBoardDTO = {
+  pickup_count?: number | null;
   can_manage_availability?: boolean;
   stations: KitchenStationDTO[];
   tickets: KitchenTicketDTO[];
@@ -568,7 +597,7 @@ export type ClosingPaymentDTO = {
   difference: number;
 };
 
-export type ClosingPreviewDTO = {
+export type ClosingPreviewDTO = import("../pos/cashDrops").CashPreviewFields & {
   opening_entry: string;
   pos_profile: string;
   cashier: string;

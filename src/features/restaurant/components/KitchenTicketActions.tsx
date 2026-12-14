@@ -19,7 +19,7 @@ const ROUTINE_LABELS: Partial<Record<KitchenAction, string>> = {
   Accept: "Accept",
   Start: "Start preparing",
   Ready: "Ready all",
-  Serve: "Serve all",
+  Serve: "Serve",
 };
 
 type Actions = ReturnType<typeof useKitchenActions>;

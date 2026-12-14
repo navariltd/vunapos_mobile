@@ -13,6 +13,7 @@ import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspa
 import { PosCustomerComboBox } from "@/features/pos/components/PosCustomerComboBox";
 import type { PosCustomerComboBoxHandle } from "@/features/pos/components/PosCustomerComboBox";
 import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScannerModal";
+import { receiptPin } from "../receiptPin";
 import { PosItemCard } from "@/features/pos/components/PosItemCard";
 import { PosItemListRow } from "@/features/pos/components/PosItemListRow";
 import { PosItemSearch } from "@/features/pos/components/PosItemSearch";
@@ -21,6 +22,7 @@ import { PosVariantPickerSheet } from "@/features/pos/components/PosVariantPicke
 import { useToast } from "@/components/feedback/ToastProvider";
 import { usePosBarcodeScan } from "@/features/pos/hooks/usePosBarcodeScan";
 import { usePosBootstrap } from "@/features/pos/hooks/usePosBootstrap";
+import { requiresManualSelection } from "../catalogueSearch";
 import { matchesCatalogueQuery, usePosItemSearch } from "@/features/pos/hooks/usePosItemSearch";
 import { usePosProductBundle } from "@/features/pos/hooks/usePosProductBundle";
 import { usePosTemplateVariants } from "@/features/pos/hooks/usePosTemplateVariants";
@@ -58,6 +60,7 @@ type PosHomeScreenProps = {
     currency: string,
   ) => Promise<boolean | string | void> | boolean | string | void;
   onOpenCart: () => void;
+  onReceiptPin?: (pin:string)=>void;
   customerSelectionDisabled?: boolean;
   onSelectSaleCustomer?: (customer: PosCustomerSearchResult) => void;
   orderType?: PosOrderType;
@@ -72,6 +75,7 @@ export function PosHomeScreen({
   cartItemCount,
   onAddToCart,
   onOpenCart,
+  onReceiptPin,
   customerSelectionDisabled = false,
   onSelectSaleCustomer,
   orderType = "Invoice",
@@ -113,19 +117,20 @@ export function PosHomeScreen({
     loadAll: !useBootstrapCatalogue,
     posProfile: bootstrap.data?.pos_profile.name,
     priceList: useBootstrapCatalogue ? undefined : pricingContext?.priceList,
-    query: searchQuery,
+    query: onReceiptPin && receiptPin(searchQuery) ? "" : searchQuery,
   });
   const bootstrapItems = bootstrap.data?.items ?? [];
   const cachedItems = itemSearch.cachedItems ?? [];
+  const groups = bootstrap.data?.pos_profile.item_groups;
   const localItems =
     cachedItems.length > 0
       ? cachedItems
-      : bootstrapItems;
+      : (pricingContext?.customer || pricingContext?.priceList) && !useBootstrapCatalogue ? [] : bootstrapItems;
   const localMatches = localItems.filter((item) =>
-    matchesCatalogueQuery(item, searchQuery),
+    (groups == null || (!!item.item_group && groups.includes(item.item_group))) && matchesCatalogueQuery(item, searchQuery),
   );
   const items =
-    isOffline || (!searchQuery.trim() && !itemSearch.hasLoaded)
+    (isOffline && !itemSearch.items.length) || (!searchQuery.trim() && !itemSearch.hasLoaded)
       ? localMatches
       : itemSearch.items;
   const currency = bootstrap.data?.pos_profile.currency || "KES";
@@ -275,7 +280,7 @@ export function PosHomeScreen({
     if (
       !bootstrap.data?.pos_profile.automatically_add_filtered_item_to_cart ||
       !searchTerm ||
-      !candidate ||
+      !candidate || requiresManualSelection(candidate, searchTerm) ||
       itemSearch.isLoading ||
       pendingItemCode ||
       autoAddedSearchKey.current === searchKey
@@ -314,6 +319,8 @@ export function PosHomeScreen({
   }
 
   async function scanBarcode(barcode: string) {
+    const pin=receiptPin(barcode);
+    if(pin && onReceiptPin){onReceiptPin(pin);setSearchQuery("");return null}
     const result = await barcodeScan.resolve(barcode);
     if (!result.ok) return result.message;
     const item = result.item;
@@ -444,7 +451,7 @@ export function PosHomeScreen({
             <PosItemSearch
               onChangeText={setSearchQuery}
               onScanBarcode={() => setBarcodeScannerVisible(true)}
-              onSubmit={() => setAddError(null)}
+              onSubmit={() => {setAddError(null);const pin=receiptPin(searchQuery);if(pin && onReceiptPin){onReceiptPin(pin);setSearchQuery("")}}}
               scanDisabled={false}
               value={searchQuery}
             />

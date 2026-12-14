@@ -59,6 +59,7 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
 type PosCheckoutScreenProps = {
+  receiptTaxId?: string;
   currency: string;
   items: PosCartItem[];
   onApplyDeliveryCharge?: (
@@ -162,6 +163,7 @@ function isCheckoutFieldValuePresent(
  * payment is entered; the submit endpoint repeats all stock and pricing checks.
  */
 export function PosCheckoutScreen({
+  receiptTaxId,
   currency,
   items,
   onApplyDeliveryCharge,
@@ -263,7 +265,10 @@ export function PosCheckoutScreen({
   const appliedSaleTypeDefault = useRef(false);
   const initializedPaymentKey = useRef<string | null>(null);
   const previousPaymentTotalMinor = useRef<number | null>(null);
-  const gatewayIdempotencyKeys = useRef<Record<string, string>>({});
+  const gatewayAttempts = useRef<Record<string, { key: string; previousTerminal?: string }>>({});
+  const gatewayInFlight = useRef(false);
+  const [startingGateway, setStartingGateway] = useState(false);
+  const autoCheckoutLink = useRef<string | null>(null);
   const [dueDate, setDueDate] = useState(today());
   const [deliveryDate, setDeliveryDate] = useState(today());
   const [isDueDatePickerVisible, setIsDueDatePickerVisible] = useState(false);
@@ -550,7 +555,9 @@ export function PosCheckoutScreen({
     (payment) =>
       gatewayModes.some(
         (mode) => mode.mode_of_payment === payment.mode_of_payment,
-      ) && !isSuccessfulGatewayPayment(gatewayLinks[payment.mode_of_payment]),
+      ) && (!isSuccessfulGatewayPayment(gatewayLinks[payment.mode_of_payment]) ||
+        totalToMinorUnits(gatewayLinks[payment.mode_of_payment]!.amount, precision) !==
+          totalToMinorUnits(payment.amount, precision)),
   );
   const allowsSalesOrderAdvancePayments = Boolean(
     !isInvoice && profile?.allow_sales_order_payments,
@@ -712,6 +719,30 @@ export function PosCheckoutScreen({
     : undefined;
   const isActiveGatewayPending = isPendingGatewayPayment(activeGatewayLink);
   const isActiveGatewayVerified = isSuccessfulGatewayPayment(activeGatewayLink);
+  function gatewayLimit(name: string) {
+    return Math.max(0, totalMinor - paymentModes.reduce((sum, mode) =>
+      sum + (mode.mode_of_payment === name ? 0 :
+        (parsePaymentAmount(paymentAmounts[mode.mode_of_payment] || "", precision) ?? totalMinor)), 0));
+  }
+  const gatewayMinor = activeGatewayMode
+    ? parsePaymentAmount(paymentAmounts[activeGatewayMode.mode_of_payment] || "", precision) : null;
+  const gatewayMaximum = activeGatewayMode ? gatewayLimit(activeGatewayMode.mode_of_payment) : 0;
+  const validGatewayAmount = gatewayMinor !== null && gatewayMinor > 0 && gatewayMinor <= gatewayMaximum;
+  const gatewayLocked = startingGateway || gatewayPayment.isWorking || isActiveGatewayPending || isActiveGatewayVerified;
+
+  // Only a payment explicitly started here may finish this invoice. Consume the
+  // intent even if blocked: filling a missing checkout field later must not post it.
+  useEffect(() => {
+    if (!autoCheckoutLink.current) return;
+    const link = Object.values(gatewayLinks).find(l => l?.name === autoCheckoutLink.current);
+    if (!link || isPendingGatewayPayment(link)) return;
+    autoCheckoutLink.current = null;
+    if (link.status === "Paid" && !link.consumed && !link.handover_required &&
+      (!link.currency || link.currency === currency) && isInvoice && !activeWorkflow && !isCreditSale &&
+      isReadyToSubmit && totalMinor > 0 && allocation.remainingMinor === 0 &&
+      totalToMinorUnits(link.amount, precision) === totalMinor &&
+      paymentInputs.some(p => p.gateway_payment_link === link.name)) requestSubmit();
+  });
 
   useEffect(() => {
     if (!activeGatewayLink || !isActiveGatewayVerified) return;
@@ -748,14 +779,16 @@ export function PosCheckoutScreen({
 
   function openGatewayPayment(mode: PosPaymentMode) {
     gatewayPayment.clearError();
-    setPaymentAmounts(
-      allocateAllToMode(
-        paymentModes,
-        mode.mode_of_payment,
-        totalMinor,
-        precision,
-      ),
-    );
+    const name = mode.mode_of_payment;
+    const existing = gatewayLinks[name];
+    const initial = createInitialPaymentAmounts(manualModes, totalMinor, precision);
+    if (existing && (isPendingGatewayPayment(existing) || isSuccessfulGatewayPayment(existing))) {
+      setPaymentAmounts({...paymentAmounts,[name]:minorUnitsToInput(totalToMinorUnits(existing.amount,precision),precision)});
+    } else if (!paymentAmounts[name]) {
+      const untouched = paymentModes.every(m => (paymentAmounts[m.mode_of_payment] || "") === (initial[m.mode_of_payment] || ""));
+      setPaymentAmounts(untouched ? allocateAllToMode(paymentModes,name,totalMinor,precision) :
+        {...paymentAmounts,[name]:minorUnitsToInput(gatewayLimit(name),precision)});
+    }
     setGatewayPhone((current) => saleCustomer?.mobile?.trim() || current);
     setGatewayMethod("STK");
     setC2bQuery("");
@@ -766,10 +799,26 @@ export function PosCheckoutScreen({
 
   function clearGatewayPayment(modeOfPayment: string) {
     setGatewayLinks((current) => ({ ...current, [modeOfPayment]: undefined }));
-    setPaymentAmounts(
-      createInitialPaymentAmounts(manualModes, totalMinor, precision),
-    );
+    setPaymentAmounts(current => ({...current, [modeOfPayment]: ""}));
     setActiveGatewayMode(null);
+  }
+
+  function gatewayKey(mode: string) {
+    const link = gatewayLinks[mode];
+    const previousTerminal = link && ["Failed","Cancelled","Expired"].includes(link.status) ? link.name : undefined;
+    const attempt = gatewayAttempts.current[mode];
+    if (attempt && attempt.previousTerminal === previousTerminal) return attempt.key;
+    const key = createGatewayIdempotencyKey(mode);
+    gatewayAttempts.current[mode] = {key,previousTerminal};
+    return key;
+  }
+
+  async function startGateway(action: () => Promise<void>) {
+    if (gatewayInFlight.current || gatewayLocked) return;
+    gatewayInFlight.current = true;
+    setStartingGateway(true);
+    try { await action(); }
+    finally { gatewayInFlight.current = false; setStartingGateway(false); }
   }
 
   async function initiateGatewayPayment() {
@@ -779,21 +828,9 @@ export function PosCheckoutScreen({
         paymentAmounts[activeGatewayMode.mode_of_payment] || "",
         precision,
       ) || 0;
-    if (!amountMinor || !gatewayPhone.trim()) return;
+    if (!validGatewayAmount || gatewayLocked || !gatewayPhone.trim()) return;
     const modeOfPayment = activeGatewayMode.mode_of_payment;
-    const existingLink = gatewayLinks[modeOfPayment];
-    const canRetry =
-      Boolean(gatewayPayment.error) ||
-      Boolean(
-        existingLink &&
-          !isPendingGatewayPayment(existingLink) &&
-          !isSuccessfulGatewayPayment(existingLink),
-      );
-    if (canRetry) delete gatewayIdempotencyKeys.current[modeOfPayment];
-    const idempotencyKey =
-      gatewayIdempotencyKeys.current[modeOfPayment] ||
-      (gatewayIdempotencyKeys.current[modeOfPayment] =
-        createGatewayIdempotencyKey(modeOfPayment));
+    const idempotencyKey = gatewayKey(modeOfPayment);
     // Gateway providers need a stable transaction reference. A brand-new
     // local cart has no document name yet, so materialize the same draft the
     // SPA uses before opening the gateway payment. Existing drafts continue
@@ -811,8 +848,10 @@ export function PosCheckoutScreen({
       phoneNumber: gatewayPhone.trim(),
       posProfile: profile.name,
     });
-    if (link)
+    if (link) {
+      autoCheckoutLink.current = amountMinor === totalMinor ? link.name : null;
       setGatewayLinks((current) => ({ ...current, [modeOfPayment]: link }));
+    }
   }
 
   async function refreshGatewayPayment() {
@@ -828,7 +867,12 @@ export function PosCheckoutScreen({
   async function cancelGatewayPayment() {
     if (!activeGatewayMode) return;
     const link = gatewayLinks[activeGatewayMode.mode_of_payment];
-    if (link) await gatewayPayment.cancel(link.name);
+    if (link) {
+      const cancelled = await gatewayPayment.cancel(link.name);
+      if (!cancelled || cancelled.status !== "Cancelled") return;
+    }
+    delete gatewayAttempts.current[activeGatewayMode.mode_of_payment];
+    autoCheckoutLink.current = null;
     clearGatewayPayment(activeGatewayMode.mode_of_payment);
   }
 
@@ -853,14 +897,11 @@ export function PosCheckoutScreen({
     const amountMinor =
       parsePaymentAmount(paymentAmounts[modeOfPayment] || "", precision) || 0;
     if (
-      !amountMinor ||
+      !validGatewayAmount || gatewayLocked ||
       totalToMinorUnits(payment.amount, precision) !== amountMinor
     )
       return;
-    const idempotencyKey =
-      gatewayIdempotencyKeys.current[modeOfPayment] ||
-      (gatewayIdempotencyKeys.current[modeOfPayment] =
-        createGatewayIdempotencyKey(modeOfPayment));
+    const idempotencyKey = gatewayKey(modeOfPayment);
     const link = await gatewayPayment.attachC2B({
       amount: amountMinor / currencyScale(precision),
       currency,
@@ -871,6 +912,7 @@ export function PosCheckoutScreen({
       transactionReference: payment.transaction_id,
     });
     if (link) {
+      autoCheckoutLink.current = amountMinor === totalMinor ? link.name : null;
       setGatewayLinks((current) => ({ ...current, [modeOfPayment]: link }));
       setActiveGatewayMode(null);
     }
@@ -1069,9 +1111,9 @@ export function PosCheckoutScreen({
       return;
     }
     if (isInvoice) {
-      if (totalMinor > 0 && !manualModes.length) {
+      if (totalMinor > 0 && !paymentModes.length) {
         setValidationError(
-          "No manual payment mode is configured for this POS profile.",
+          "No payment mode is configured for this POS profile.",
         );
         return;
       }
@@ -1151,7 +1193,7 @@ export function PosCheckoutScreen({
         salespersonToken: salesperson?.token,
         shippingAddressName: shippingAddressName || undefined,
         sourceInvoice,
-        taxId: isWalkinCustomer ? checkoutTaxId.trim() || undefined : undefined,
+        taxId: isWalkinCustomer ? receiptTaxId ?? (checkoutTaxId.trim() || undefined) : undefined,
         workflowAction: sourceInvoice ? undefined : initialWorkflowAction,
       });
       if (result) onComplete(result);
@@ -1466,7 +1508,9 @@ export function PosCheckoutScreen({
           </View>
         ) : null}
 
-        {isWalkinCustomer ? (
+        {receiptTaxId !== undefined ? (
+          <Text style={styles.cardHint}>{receiptTaxId ? "Receipt KRA PIN: "+receiptTaxId : "Receipt without KRA PIN"}</Text>
+        ) : isWalkinCustomer ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Transaction Tax ID</Text>
             <Text style={styles.cardHint}>
@@ -1682,7 +1726,7 @@ export function PosCheckoutScreen({
                   );
                 })}
               </View>
-            ) : (
+            ) : gatewayModes.length ? null : (
               <Text style={isInvoice ? styles.errorText : styles.cardHint}>
                 {isInvoice
                   ? "No manual payment mode is configured for this POS profile."
@@ -1974,7 +2018,7 @@ export function PosCheckoutScreen({
       <Modal
         animationType="slide"
         onRequestClose={() => {
-          if (!gatewayPayment.isWorking) setActiveGatewayMode(null);
+          if (!startingGateway && !gatewayPayment.isWorking) setActiveGatewayMode(null);
         }}
         presentationStyle="pageSheet"
         visible={Boolean(activeGatewayMode)}
@@ -2009,7 +2053,7 @@ export function PosCheckoutScreen({
                 </View>
                 <Pressable
                   accessibilityLabel="Close gateway payment"
-                  disabled={gatewayPayment.isWorking}
+                  disabled={startingGateway || gatewayPayment.isWorking}
                   onPress={() => setActiveGatewayMode(null)}
                   style={styles.backButton}
                 >
@@ -2020,6 +2064,13 @@ export function PosCheckoutScreen({
                   />
                 </Pressable>
               </View>
+              <Text style={styles.fieldLabel}>Amount ({currency})</Text>
+              <TextInput accessibilityLabel="Gateway payment amount" editable={!gatewayLocked}
+                inputMode="decimal" keyboardType="decimal-pad" style={styles.input}
+                value={paymentAmounts[activeGatewayMode.mode_of_payment] || ""}
+                onChangeText={amount => setPaymentAmounts(current => ({...current,[activeGatewayMode.mode_of_payment]:amount}))}/>
+              {!validGatewayAmount ? <Text style={styles.errorText}>Enter an amount above zero and no more than {formatCurrency(gatewayMaximum / currencyScale(precision),currency,precision)}.</Text> :
+                isInvoice && !isCreditSale && !activeWorkflow ? <Text style={styles.cardHint}>A confirmed full payment completes the sale if all checkout details are ready.</Text> : null}
               <View style={styles.gatewayMethodButtons}>
                 <Pressable
                   accessibilityLabel="Use STK Push"
@@ -2150,11 +2201,11 @@ export function PosCheckoutScreen({
                             <Pressable
                               accessibilityLabel={`Attach C2B payment ${payment.transaction_id}`}
                               disabled={
-                                !amountMatches || gatewayPayment.isWorking
+                                !amountMatches || !validGatewayAmount || gatewayLocked
                               }
                               key={payment.name}
                               onPress={() =>
-                                void attachC2BGatewayPayment(payment)
+                                void startGateway(() => attachC2BGatewayPayment(payment))
                               }
                               style={[
                                 styles.c2bPayment,
@@ -2223,11 +2274,13 @@ export function PosCheckoutScreen({
                     accessibilityLabel="Send STK payment request"
                     disabled={
                       gatewayPayment.isWorking ||
+                      startingGateway ||
+                      !validGatewayAmount ||
                       !gatewayPhone.trim() ||
                       isActiveGatewayPending ||
                       isActiveGatewayVerified
                     }
-                    onPress={() => void initiateGatewayPayment()}
+                    onPress={() => void startGateway(initiateGatewayPayment)}
                     style={[
                       styles.submitButton,
                       (gatewayPayment.isWorking ||

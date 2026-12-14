@@ -111,16 +111,18 @@ export function RestaurantProvider({ children }: PropsWithChildren) {
   const snapshot = useRootPosBootstrapSnapshot();
   const data = snapshot?.data;
   const reload = snapshot?.reload;
-  const clockConnection = useMemo(
+  // Bootstrap can refresh on resume without changing the authenticated session.
+  // Keep subscriptions and in-flight menu reads attached to the same connection.
+  const connection = useMemo(
     () => (companyUrl && sessionId ? { companyUrl, sessionId } : null),
     [companyUrl, sessionId],
   );
-  useServerClockSync(clockConnection);
+  useServerClockSync(connection);
   const value = useMemo(() => {
     const bootstrap = readRestaurantBootstrap(data);
-    if (!bootstrap || !companyUrl || !sessionId || !reload) return null;
-    return buildRestaurantContext({ bootstrap, connection: { companyUrl, sessionId }, reload });
-  }, [companyUrl, data, reload, sessionId]);
+    if (!bootstrap || !connection || !reload) return null;
+    return buildRestaurantContext({ bootstrap, connection, reload });
+  }, [connection, data, reload]);
   const scope = JSON.stringify([companyUrl, value?.shift?.cashier, value?.posProfile, value?.profile.company, value?.profile.warehouse]);
   const identified = Boolean(companyUrl && value?.shift?.cashier && value?.posProfile);
   const cartStore = useMemo(() => createDraftStore(undefined,

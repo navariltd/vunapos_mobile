@@ -10,7 +10,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Button, IconButton, ProgressBar, Text } from "react-native-paper";
 
 import { useToast } from "@/components/feedback/ToastProvider";
-import { getSession, getTemplateVariants, searchCustomers } from "@/features/restaurant/api/restaurantApi";
+import { getMenu, getSession, getTemplateVariants, searchCustomers } from "@/features/restaurant/api/restaurantApi";
 import { PosPriceListPickerSheet } from "@/features/pos/components/PosPriceListPickerSheet";
 import { restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
 import { BillSheet } from "@/features/restaurant/components/BillSheet";
@@ -32,6 +32,7 @@ import { VariantPickerSheet } from "@/features/restaurant/components/VariantPick
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { formatMoney, itemImageUrl } from "@/features/restaurant/format";
 import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource";
+import { searchCatalogue } from "@/features/pos/catalogueSearch";
 import { useSellController } from "@/features/restaurant/hooks/useSellController";
 import { useReceipt } from "@/features/restaurant/hooks/useReceipt";
 import { useVisitActions } from "@/features/restaurant/hooks/useVisitActions";
@@ -121,6 +122,16 @@ export function RestaurantSellScreen() {
     setTimeout(next, MODAL_SETTLE_MS);
   }
   const { draft, menu, serviceType, setError } = sell;
+  const [searchTerm,setSearchTerm] = useState("");
+  useEffect(()=>{
+    const timer=setTimeout(()=>setSearchTerm(query.trim()),300);
+    return ()=>clearTimeout(timer);
+  },[query]);
+  const lookup = usePolledResource(
+    draft && !sell.needsTable && !menu.isStale && searchTerm.length >= 3 && searchTerm === query.trim() && !receiptPin(searchTerm)
+      ? JSON.stringify(["menu-search",restaurant.posProfile,draft.service_type,draft.table,session?.customer ?? sell.header?.customer,sell.priceList,searchTerm]) : null,
+    ()=>getMenu(restaurant.connection,{pos_profile:restaurant.posProfile,service_type:draft?.service_type,table:draft?.table,
+      customer:session?.customer ?? sell.header?.customer,price_list:sell.priceList,query:searchTerm}), {intervalMs:0});
   const canScanPin=restaurant.profile.ask_walkin_kra_pin && (session ? session.status==="Open" && session.customer_is_walkin : draft?.can_scan_receipt_pin && !draft.placement && !draft.opened_visit);
   async function acceptScan(raw:string):Promise<string|null>{
     const pin=receiptPin(raw);
@@ -304,17 +315,13 @@ export function RestaurantSellScreen() {
     roundCount: session?.rounds.length ?? 0,
     readOnly: readOnly || visit.busy,
   });
-  const items = (menu.menu?.items ?? []).filter((item) => {
-    const needle = query.trim().toLowerCase();
-    return (
-      (!category || item.menu_category === category) &&
-      (!needle || `${item.item_code} ${item.item_name} ${item.barcode ?? ""}`.toLowerCase().includes(needle))
-    );
-  });
+  const found = new Map(searchCatalogue(menu.menu?.items ?? [],query).map(item=>[item.item_code,item]));
+  for(const item of lookup.data?.items ?? []) found.set(item.item_code,item);
+  const items = searchCatalogue([...found.values()],query,true).filter(item=>!category || item.menu_category===category);
   const count = unsentCount(draft);
 
   function modifierGroupsFor(item: MenuItemDTO) {
-    const groups = menu.menu?.modifier_groups;
+    const groups = lookup.data?.modifier_groups ?? menu.menu?.modifier_groups;
     return groups?.[item.item_code] ?? (item.variant_of ? groups?.[item.variant_of] : undefined) ?? [];
   }
 

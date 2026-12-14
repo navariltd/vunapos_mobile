@@ -5,6 +5,12 @@ export type PosNavigationTab =
   "Home" | "Invoices" | "Payments" | "Customers" | "Close Shift";
 
 export type PosCatalogueItem = {
+  item_group?: string;
+  barcodes?: string[];
+  is_qsr?: boolean;
+  ordering_paused?: boolean;
+  recipe_available?: boolean | null;
+  pricing_rule?: {kind?: string} | null;
   actual_qty?: number | null;
   allow_negative_stock?: boolean | number | null;
   barcode?: string | null;

@@ -622,6 +622,7 @@ describe("PosHomeScreen", () => {
       item_code: "SHIRT-TEMPLATE",
       item_name: "Vuna shirt",
     };
+    mockUsePosItemSearch.mockReturnValue({items:[template],error:null,cachedItems:[],hasLoaded:true,isLoading:false,reload:jest.fn()});
     const variant = {
       actual_qty: 2,
       item_code: "SHIRT-BLUE-M",

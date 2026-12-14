@@ -22,6 +22,7 @@ import { PosVariantPickerSheet } from "@/features/pos/components/PosVariantPicke
 import { useToast } from "@/components/feedback/ToastProvider";
 import { usePosBarcodeScan } from "@/features/pos/hooks/usePosBarcodeScan";
 import { usePosBootstrap } from "@/features/pos/hooks/usePosBootstrap";
+import { requiresManualSelection } from "../catalogueSearch";
 import { matchesCatalogueQuery, usePosItemSearch } from "@/features/pos/hooks/usePosItemSearch";
 import { usePosProductBundle } from "@/features/pos/hooks/usePosProductBundle";
 import { usePosTemplateVariants } from "@/features/pos/hooks/usePosTemplateVariants";
@@ -120,15 +121,16 @@ export function PosHomeScreen({
   });
   const bootstrapItems = bootstrap.data?.items ?? [];
   const cachedItems = itemSearch.cachedItems ?? [];
+  const groups = bootstrap.data?.pos_profile.item_groups;
   const localItems =
     cachedItems.length > 0
       ? cachedItems
-      : bootstrapItems;
+      : (pricingContext?.customer || pricingContext?.priceList) && !useBootstrapCatalogue ? [] : bootstrapItems;
   const localMatches = localItems.filter((item) =>
-    matchesCatalogueQuery(item, searchQuery),
+    (groups == null || (!!item.item_group && groups.includes(item.item_group))) && matchesCatalogueQuery(item, searchQuery),
   );
   const items =
-    isOffline || (!searchQuery.trim() && !itemSearch.hasLoaded)
+    (isOffline && !itemSearch.items.length) || (!searchQuery.trim() && !itemSearch.hasLoaded)
       ? localMatches
       : itemSearch.items;
   const currency = bootstrap.data?.pos_profile.currency || "KES";
@@ -278,7 +280,7 @@ export function PosHomeScreen({
     if (
       !bootstrap.data?.pos_profile.automatically_add_filtered_item_to_cart ||
       !searchTerm ||
-      !candidate ||
+      !candidate || requiresManualSelection(candidate, searchTerm) ||
       itemSearch.isLoading ||
       pendingItemCode ||
       autoAddedSearchKey.current === searchKey

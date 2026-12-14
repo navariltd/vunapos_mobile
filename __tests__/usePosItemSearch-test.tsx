@@ -54,6 +54,14 @@ describe('usePosItemSearch', () => {
     }, expect.any(AbortSignal));
   });
 
+  it('keeps a server-resolved serial without admitting cached or live rows outside the profile',async()=>{
+    const permitted={item_code:"MILK",item_name:"Milk",item_group:"Dairy"};
+    const excluded={item_code:"SN-002",item_name:"SN-002",item_group:"Other"};
+    mockGetVunaMethod.mockResolvedValue([permitted,excluded]);
+    const hook=await renderHook(()=>usePosItemSearch({initialItems:[excluded],itemGroups:["Dairy"],posProfile:"POS-001",query:"SN-002"}));
+    await waitFor(()=>expect(hook.result.current.items).toEqual([permitted]));
+  });
+
   it('does not search until the cashier enters a query', async () => {
     const hook = await renderHook(() => usePosItemSearch({ posProfile: 'POS-001', query: '   ' }));
 

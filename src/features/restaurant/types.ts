@@ -146,6 +146,9 @@ export type ItemTaxDTO = {
 };
 
 export type MenuItemDTO = {
+  recipe_available?: boolean | null;
+  barcodes?: string[];
+  pricing_rule?: import("@/features/pos/types").PosCatalogueItem["pricing_rule"];
   has_batch_no?: boolean | number;
   has_serial_no?: boolean | number;
   item_code: string;

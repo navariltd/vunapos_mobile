@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { catalogueMatch, searchCatalogue } from "../catalogueSearch";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { usePosCachedResource } from "@/hooks/usePosCachedResource";
 import { PosCatalogueItem } from "@/features/pos/types";
@@ -41,7 +42,7 @@ function mergeCatalogueRows(
 export function matchesCatalogueQuery(item: PosCatalogueItem, query: string) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const searchable = `${item.item_name} ${item.item_code} ${item.barcode || ""}`.toLowerCase();
-  return words.every((word) => searchable.includes(word));
+  return !words.length || !!catalogueMatch(item, query) || (words.length > 1 && words.every((word) => searchable.includes(word)));
 }
 
 function serverSearchTerm(query: string) {
@@ -75,8 +76,10 @@ export function usePosItemSearch({
   // query: the bootstrap contains only the first 500 items and a local match
   // must not hide additional matching rows outside that snapshot.
   const canUseInitialItems = !customer && !priceList;
+  const permitted = (item: PosCatalogueItem) => itemGroups == null || (!!item.item_group && itemGroups.includes(item.item_group));
+  const scopedInitial = initialItems?.filter(permitted);
   const initialMatches = canUseInitialItems
-    ? (initialItems ?? []).filter((item) => matchesCatalogueQuery(item, normalizedQuery))
+    ? (scopedInitial ?? []).filter((item) => matchesCatalogueQuery(item, normalizedQuery))
     : [];
 
   useEffect(() => {
@@ -141,11 +144,11 @@ export function usePosItemSearch({
     load,
   });
   const serverItems = debouncedQuery === normalizedQuery
-    ? (resource.data ?? []).filter((item) => matchesCatalogueQuery(item, normalizedQuery))
+    ? (resource.data ?? []).filter(permitted).filter((item) => !/\s/.test(normalizedQuery) || matchesCatalogueQuery(item, normalizedQuery))
     : [];
   const localRows = normalizedQuery
     ? initialMatches
-    : initialItems ?? [];
+    : scopedInitial ?? [];
   const mergedItems = canUseInitialItems
     ? mergeCatalogueRows(localRows, serverItems)
     : serverItems;
@@ -153,20 +156,19 @@ export function usePosItemSearch({
   return {
     cachedItems:
       !debouncedQuery && canUseInitialItems && initialItems !== undefined
-        ? initialItems ?? []
+        ? scopedInitial ?? []
         : !debouncedQuery && loadAll
-          ? resource.data ?? []
+          ? resource.data?.filter(permitted) ?? []
           : [],
     error: resource.error,
     hasLoaded:
       resource.data !== null ||
       (canUseInitialItems && initialItems !== undefined),
     isLoading:
-      Boolean(cacheKey) &&
-      (normalizedQuery !== debouncedQuery || resource.isLoading),
+      normalizedQuery !== debouncedQuery || (Boolean(cacheKey) && resource.isLoading),
     isRefreshing: resource.isRefreshing,
     isStale: resource.isStale,
-    items: resource.data && debouncedQuery === normalizedQuery ? mergedItems : initialMatches,
+    items: searchCatalogue(resource.data && debouncedQuery === normalizedQuery ? mergedItems : initialMatches, normalizedQuery, true),
     lastUpdated: resource.lastUpdated,
     reload: resource.refresh,
   };

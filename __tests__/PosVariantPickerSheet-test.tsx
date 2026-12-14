@@ -20,6 +20,8 @@ const variant = {
   item_code: "SHIRT-BLUE-M",
   item_name: "Vuna shirt · Blue · M",
   rate: 1200,
+  price_list_rate:1500,
+  pricing_rule:{kind:"price"},
   stock_uom: "Nos",
 };
 
@@ -43,6 +45,7 @@ describe("PosVariantPickerSheet", () => {
     expect(screen.getByText("Choose a variant")).toBeTruthy();
     expect(screen.getByText("Colour: Blue · Size: M")).toBeTruthy();
     expect(screen.getByText("KES 1,200.00")).toBeTruthy();
+    expect(screen.getByText("KES 1,500.00")).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Add variant Vuna shirt · Blue · M"));
     expect(onSelect).toHaveBeenCalledWith(variant);
   });

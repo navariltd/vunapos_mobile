@@ -4,6 +4,7 @@ import { memo } from "react";
 import { Text } from "react-native-paper";
 
 import { formatPosCurrency } from "@/features/pos/currency";
+import { AvailabilityBadge, CatalogueOffer } from "./CatalogueLabels";
 import { PosStockBalanceInfo } from "@/features/pos/components/PosStockBalanceInfo";
 import { formatAvailableStock } from "@/features/pos/stockBalance";
 import { PosCatalogueItem } from "@/features/pos/types";
@@ -78,7 +79,6 @@ export const PosItemListRow = memo(function PosItemListRow({
     >
       <View style={styles.details}>
         <Text
-          numberOfLines={1}
           style={[styles.name, { color: palette.onSurface }]}
         >
           {item.item_name}
@@ -115,7 +115,8 @@ export const PosItemListRow = memo(function PosItemListRow({
             currencyPrecision,
           )}
         </Text>
-        {menuPresentation ? menuPresentation.detail : (<View style={styles.quantityRow}>
+        <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>
+        {menuPresentation ? <><AvailabilityBadge item={item}/>{menuPresentation.detail}</> : (<View style={styles.quantityRow}>
           <Text
             style={[
               styles.quantity,

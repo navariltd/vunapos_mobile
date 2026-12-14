@@ -1,3 +1,4 @@
+import { CatalogueOffer } from "@/features/pos/components/CatalogueLabels";
 import { Pressable, StyleSheet, View } from "react-native";
 import { ActivityIndicator, Text } from "react-native-paper";
 
@@ -55,7 +56,8 @@ export function VariantPickerSheet({
                 <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>{variant.item_name}</Text>
               ) : null}
             </View>
-            <Text style={[styles.name, { color: palette.onSurface }]}>{formatMoney(variant.rate, currency, precision)}</Text>
+            <View><CatalogueOffer item={variant} currency={currency} precision={precision}/>
+              <Text style={[styles.name, { color: palette.onSurface }]}>{formatMoney(variant.rate, currency, precision)}</Text></View>
           </Pressable>
         );
       })}

@@ -1,4 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useState } from "react";
+import { PosUomPickerSheet } from "@/features/pos/components/PosUomPickerSheet";
 import { Modal, ScrollView, StyleSheet, View } from "react-native";
 import { Button, IconButton, Text, TextInput } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -6,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { PosCartBody, PosCartFooter, PosCartHeader } from "@/features/pos/components/PosCartLayout";
 import { formatMoney } from "@/features/restaurant/format";
 import { MAX_NOTE_LENGTH, type OrderDraft } from "@/features/restaurant/logic/orderDraft";
-import type { InvoiceDTO } from "@/features/restaurant/types";
+import type { InvoiceDTO, MenuItemDTO } from "@/features/restaurant/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { radii, spacing, typography } from "@/theme/tokens";
 
@@ -25,6 +27,8 @@ type OrderSheetProps = {
   readOnly: boolean;
   onClose: () => void;
   onQty: (lineId: string, qty: number) => void;
+  menuItems?: MenuItemDTO[];
+  onUom: (lineId: string, uom: string) => void;
   onNote: (lineId: string, note: string) => void;
   onRemove: (lineId: string) => void;
   onOrderNote: (note: string) => void;
@@ -47,6 +51,8 @@ export function OrderSheet({
   readOnly,
   onClose,
   onQty,
+  menuItems,
+  onUom,
   onNote,
   onRemove,
   onOrderNote,
@@ -55,6 +61,10 @@ export function OrderSheet({
 }: OrderSheetProps) {
   const { palette } = useAppearance();
   const locked = readOnly || busy;
+  const [picker, setPicker] = useState<string | null>(null);
+  const byCode = new Map(menuItems?.map(item => [item.item_code,item]));
+  const picked = draft.unsent.find(row => row.line_id === picker);
+  const options = picked && byCode.get(picked.item_code)?.uoms?.filter(option => option.conversion_factor > 0);
   const money = (value: number | undefined) => formatMoney(value, currency, precision);
   const taxes = (invoice?.taxes ?? []).filter((row) => Number(row.tax_amount || 0) !== 0);
 
@@ -72,6 +82,11 @@ export function OrderSheet({
                 <View style={styles.lineTop}>
                   <View style={styles.lineName}>
                     <Text style={[styles.itemName, { color: palette.onSurface }]}>{line.item_name}</Text>
+                    {(byCode.get(line.item_code)?.uoms?.filter(option => option.conversion_factor > 0).length ?? 0) > 1 ? (
+                      <Button compact icon="chevron-down" disabled={locked || checking} accessibilityLabel={`Change selling unit for ${line.item_name}`} onPress={() => setPicker(line.line_id)}>
+                        {line.uom || byCode.get(line.item_code)?.uom || "Selling unit"}
+                      </Button>
+                    ) : line.uom ? <Text variant="bodySmall">{line.uom}</Text> : null}
                     {line.modifiers?.length ? (
                       <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
                         {line.modifiers.map((choice) => choice.label).join(" · ")}
@@ -156,6 +171,11 @@ export function OrderSheet({
           </PosCartFooter>
         ) : null}
         </>}
+        {visible && !approval && !locked && picked && options && options.length > 1 && (
+          <PosUomPickerSheet visible itemName={picked.item_name} options={options} selectedUom={picked.uom}
+            onDismiss={() => setPicker(null)}
+            onSelect={uom => {setPicker(null); if (!checking && uom !== picked.uom) onUom(picked.line_id, uom)}}/>
+        )}
       </SafeAreaView>
     </Modal>
   );

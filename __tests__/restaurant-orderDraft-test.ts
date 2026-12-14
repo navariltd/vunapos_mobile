@@ -230,7 +230,7 @@ describe("draftSubtotal", () => {
 			["GE-BIRYANI", 950],
 			["GE-TEA", 150],
 		]);
-		expect(draftSubtotal(draft, rates)).toEqual({ amount: 3 * 950 + 150, unpriced: 1 });
+		expect(draftSubtotal(draft, code => rates.get(code))).toEqual({ amount: 3 * 950 + 150, unpriced: 1 });
 	});
 });
 

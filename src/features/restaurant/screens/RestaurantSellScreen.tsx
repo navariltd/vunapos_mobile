@@ -553,6 +553,8 @@ export function RestaurantSellScreen() {
         onOrderNote={sell.setOrderNote}
         onPlace={() => void place()}
         onQty={(lineId, qty) => void sell.setQty(lineId, qty)}
+        onUom={(lineId, uom) => void sell.setUom(lineId, uom)}
+        menuItems={menu.isStale ? undefined : menu.menu?.items}
         onRemove={sell.removeLine}
         precision={precision}
         readOnly={readOnly}

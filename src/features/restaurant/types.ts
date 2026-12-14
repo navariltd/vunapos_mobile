@@ -150,6 +150,8 @@ export type MenuItemDTO = {
   uom?: string;
   stock_uom?: string;
   sales_uom?: string | null;
+  conversion_factor?: number;
+  uoms?: import("@/features/pos/types").PosItemUom[];
   rate?: number;
   price_list_rate?: number;
   actual_qty?: number;

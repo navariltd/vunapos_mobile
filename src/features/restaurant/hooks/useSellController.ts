@@ -273,6 +273,13 @@ export function useSellController({
   const removeLine = (lineId: string) => requestRemoval(lineId);
   const setQty = (lineId: string, qty: number) => qty === 0 ? removeLine(lineId) :
     checkedEdit((current) => setUnsentQty(current, lineId, qty)).catch(() => undefined);
+  const setUom = (lineId: string, uom: string) => checkedEdit(current => {
+    const line = current.unsent.find(row => row.line_id === lineId);
+    const item = menu.menu?.items.find(row => row.item_code === line?.item_code);
+    if (!line || menu.isStale || !item?.uoms?.some(option => option.uom === uom && option.conversion_factor > 0))
+      throw new Error("This selling unit is not available on the current menu.");
+    return { ...current, unsent: current.unsent.map(row => row === line ? {...row, uom} : row) };
+  }).catch(() => undefined);
   const setNote = (lineId: string, note: string) => draftStore.updateDraft((current) => setUnsentNote(current, lineId, note));
   const setOrderNote = (orderNote: string) => draftStore.updateDraft((current) => setHeader(current, { order_note: orderNote }));
   /** A new sale's customer and guests (an open visit changes these through update_session). */
@@ -398,9 +405,15 @@ export function useSellController({
     return placeOrder(routing);
   };
 
-  const rates = new Map<string, number>();
-  for (const item of menu.menu?.items ?? []) if (item.rate !== undefined) rates.set(item.item_code, item.rate);
-  const localSubtotal = draft ? draftSubtotal(draft, rates).amount : 0;
+  const menuItems = new Map((menu.menu?.items ?? []).map(item => [item.item_code, item]));
+  const localSubtotal = draft ? draftSubtotal(draft, (code,uom) => {
+    const item = menuItems.get(code);
+    if (!item || !uom || uom === item.uom) return item?.rate;
+    const option = item.uoms?.find(row => row.uom === uom);
+    if (!option) return undefined;
+    const baseFactor = item.conversion_factor || item.uoms?.find(row => row.uom === item.uom)?.conversion_factor || 1;
+    return option.rate ?? (item.rate === undefined ? undefined : item.rate * option.conversion_factor / baseFactor);
+  }).amount : 0;
 
   return {
     draft,
@@ -426,6 +439,7 @@ export function useSellController({
     },
     addItem,
     setQty,
+    setUom,
     setNote,
     setOrderNote,
     setDraftCustomer,

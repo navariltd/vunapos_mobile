@@ -329,15 +329,15 @@ export function itemQuantities(draft: OrderDraft | null): Map<string, number> {
 
 // Running subtotal from menu rates (before service charge and taxes). Lines whose
 // item is not on the current menu are left out and reported.
-export function draftSubtotal(draft: OrderDraft, rates: Map<string, number>): { amount: number; unpriced: number } {
+export function draftSubtotal(draft: OrderDraft, rateFor: (code: string, uom?: string) => number | undefined): { amount: number; unpriced: number } {
 	let amount = 0;
 	let unpriced = 0;
-	const add = (itemCode: string, qty: number) => {
-		const rate = rates.get(itemCode);
+	const add = (itemCode: string, qty: number, uom?: string) => {
+		const rate = rateFor(itemCode, uom);
 		if (rate === undefined) unpriced += 1;
 		else amount += rate * qty;
 	};
-	for (const line of draft.order?.items ?? []) add(line.item_code, sentQty(draft, line.line_id));
-	for (const line of draft.unsent) add(line.item_code, line.qty);
+	for (const line of draft.order?.items ?? []) add(line.item_code, sentQty(draft, line.line_id),line.uom);
+	for (const line of draft.unsent) add(line.item_code, line.qty,line.uom);
 	return { amount, unpriced };
 }

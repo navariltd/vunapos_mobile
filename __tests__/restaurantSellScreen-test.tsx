@@ -104,6 +104,8 @@ describe("restaurant Sell screen", () => {
   });
 
   it("places a takeaway round through the shared catalogue and cart", async () => {
+    mockApi.getMenu.mockResolvedValue({categories:[],items:[{item_code:"BURGER",item_name:"Beef Burger",uom:"Each",rate:1010,
+      uoms:[{uom:"Each",conversion_factor:1},{uom:"Pair",conversion_factor:2}]}]});
     mockApi.validateCart.mockResolvedValue({ valid: true, qsr_items: [], invoice: {
       items: [], taxes: [], totals: { net_total: 1010, grand_total: 1010 },
     } });
@@ -114,10 +116,13 @@ describe("restaurant Sell screen", () => {
     await fireEvent.press(await screen.findByLabelText("Cart, 1 items"));
     expect(screen.getByText("Cart")).toBeTruthy();
     expect(screen.queryByText("Proceed to checkout")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Change selling unit for Beef Burger"));
+    await fireEvent.press(await screen.findByLabelText("Use unit Pair"));
+    await waitFor(() => expect(draftStore.getState().draft?.unsent[0].uom).toBe("Pair"));
     await fireEvent.press(screen.getByText("Place order"));
     await waitFor(() => expect(mockApi.createSessionRound).toHaveBeenCalledTimes(1));
     expect(mockApi.createSessionRound.mock.calls[0][1]).toMatchObject({
-      session: "VISIT-1", items: [expect.objectContaining({ item_code: "BURGER", qty: 1 })],
+      session: "VISIT-1", items: [expect.objectContaining({ item_code: "BURGER", qty: 1, uom:"Pair" })],
     });
   });
 

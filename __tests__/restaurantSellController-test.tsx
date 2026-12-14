@@ -99,6 +99,30 @@ describe("restaurant sell controller", () => {
     expect(result.current.draft?.unsent[0].qty).toBe(1);
   });
 
+  it("validates a unit change on the same line and keeps the last accepted unit on rejection", async () => {
+    const item = {...biryani, uoms:[
+      {uom:"Plate",conversion_factor:1},{uom:"Tray",conversion_factor:4,rate:3200}
+    ]};
+    mockApi.getMenu.mockResolvedValue({items:[item],categories:[]});
+    const {result}=await setup();
+    await act(async()=>{await result.current.chooseTable({name:"T4",table_label:"4"})});
+    await waitFor(()=>expect(result.current.menu.menu?.items).toEqual([item]));
+    await act(async()=>{await result.current.addItem(item)});
+    const id=result.current.draft!.unsent[0].line_id;
+    await act(async()=>{await result.current.setUom(id,"Tray")});
+    expect(mockApi.validateCart.mock.lastCall?.[1].items).toEqual([expect.objectContaining({line_id:id,uom:"Tray",qty:1})]);
+    expect(result.current.localSubtotal).toBe(3200);
+    mockApi.validateCart.mockRejectedValueOnce(new RestaurantApiError("Unavailable"));
+    await act(async()=>{await result.current.setUom(id,"Plate")});
+    expect(result.current.draft?.unsent[0].uom).toBe("Tray");
+    mockApi.openSession.mockResolvedValueOnce({name:"VISIT-1",rounds:[]});
+    mockApi.createSessionRound.mockResolvedValueOnce({name:"SO-1"});
+    await act(async()=>{await result.current.placeOrder()});
+    expect(mockApi.createSessionRound.mock.lastCall?.[1].items).toEqual([
+      expect.objectContaining({line_id:id,uom:"Tray",qty:1}),
+    ]);
+  });
+
   it("opens the visit once and reuses it when retrying a failed round", async () => {
     const { result } = await setup();
     await waitFor(() => expect(result.current.draft).not.toBeNull());

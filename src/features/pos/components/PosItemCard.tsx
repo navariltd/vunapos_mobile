@@ -35,7 +35,7 @@ function taxLabel(item: PosCatalogueItem) {
     ? item.item_tax.inclusive_tax_rate
     : item.item_tax?.exclusive_tax_rate;
   if (rate !== undefined && rate !== null)
-    return `Tax ${item.item_tax?.inclusive ? "incl." : "excl."} · ${rate}%`;
+    return `${item.item_tax?.inclusive ? "Incl." : "Excl."} · ${rate}%`;
   return "Tax at checkout";
 }
 

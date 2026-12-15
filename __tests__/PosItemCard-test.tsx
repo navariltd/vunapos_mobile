@@ -40,7 +40,7 @@ describe("PosItemCard", () => {
       uri: "https://vuna.example.com/files/item.png",
     });
     expect(screen.getByText("ITEM-001")).toBeTruthy();
-    expect(screen.getByText("Tax excl. · 16%")).toBeTruthy();
+    expect(screen.getByText("Excl. · 16%")).toBeTruthy();
     expect(screen.getByText("KES 50.00")).toBeTruthy();
     expect(screen.getByText("8 Nos")).toBeTruthy();
   });

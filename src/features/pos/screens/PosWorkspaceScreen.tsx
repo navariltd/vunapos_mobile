@@ -639,7 +639,7 @@ export function PosWorkspaceScreen() {
             useBootstrapCatalogue={!selectedSaleCustomer && !selectedPriceList}
           />
           {cartVisible ? (
-            <PosCartDrawer onClose={() => setCartVisible(false)} ref={cartDrawerRef}>
+            <PosCartDrawer lines={cart.items.length} onClose={() => setCartVisible(false)} ref={cartDrawerRef}>
               <PosCartScreen
                 allowCustomerCreation={Boolean(
                   posProfileConfig?.allow_customer_creation,

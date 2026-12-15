@@ -12,12 +12,13 @@ import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosCartDrawerProps = PropsWithChildren<{
   onClose: () => void;
+  lines?: number;
 }>;
 
 export type PosCartDrawerHandle = { close: () => void };
 
 /** Keeps the catalogue mounted behind the quick-access cart, like the SPA. */
-export const PosCartDrawer = forwardRef<PosCartDrawerHandle, PosCartDrawerProps>(function PosCartDrawer({ children, onClose }, ref) {
+export const PosCartDrawer = forwardRef<PosCartDrawerHandle, PosCartDrawerProps>(function PosCartDrawer({ children, onClose, lines = 0 }, ref) {
   const palette = useSellingPalette();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -91,8 +92,8 @@ export const PosCartDrawer = forwardRef<PosCartDrawerHandle, PosCartDrawerProps>
           <View accessibilityViewIsModal style={styles.panelBody}>
             <View style={[styles.header, { borderBottomColor: palette.border }]}>
               <View style={styles.heading}>
-                <MaterialCommunityIcons color={palette.primary} name="cart-outline" size={20} />
                 <Text style={[styles.title, { color: palette.onSurface }]}>Cart</Text>
+                <Text style={{ color: palette.onSurfaceMuted, fontSize: typography.size.tiny }}>{lines} {lines === 1 ? "line" : "lines"}</Text>
               </View>
               <Pressable
                 accessibilityLabel="Close cart"

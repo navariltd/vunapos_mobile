@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import type { PropsWithChildren, ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { PosFixedPageHeader } from "./PosFixedPageHeader";
@@ -26,7 +26,8 @@ export function PosCartHeader({ subtitle, onBack, action }: { subtitle: string; 
 }
 
 export function PosCartBody({ children }: PropsWithChildren) {
-  return <KeyboardAwareFormScroll style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>{children}</KeyboardAwareFormScroll>;
+  const { height } = useWindowDimensions();
+  return <KeyboardAwareFormScroll stickyHeaderIndices={height >= 800 ? [0] : undefined} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>{children}</KeyboardAwareFormScroll>;
 }
 
 export function PosCartFooter({ children }: PropsWithChildren) {
@@ -41,6 +42,6 @@ const styles = StyleSheet.create({
   title: { fontFamily: typography.fontFamily.semibold, fontSize: 20 },
   subtitle: { fontFamily: typography.fontFamily.regular, fontSize: typography.size.small },
   scroll: { flex: 1 },
-  content: { gap: spacing.sm, padding: spacing.sm, paddingBottom: spacing.md },
+  content: { flexGrow: 1, gap: spacing.sm, padding: spacing.sm, paddingBottom: spacing.md },
   footer: { borderTopWidth: 1, maxHeight: "52%", paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
 });

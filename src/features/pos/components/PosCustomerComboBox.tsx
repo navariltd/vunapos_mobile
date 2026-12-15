@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useImperativeHandle, useRef, useState, type ReactNode } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { Text } from "react-native-paper";
 
@@ -10,11 +10,13 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
 type PosCustomerComboBoxProps = {
+  borderLabel?: ReactNode;
   accessibilityLabel: string;
   allowCustomerCreation: boolean;
   disabled?: boolean;
   floatingOptions?: boolean;
   invalid?: boolean;
+  showIcon?: boolean;
   onOpen?: () => void;
   onSelect: (customer: PosCustomerSearchResult) => void;
   optionAccessibilityPrefix?: string;
@@ -27,11 +29,13 @@ export type PosCustomerComboBoxHandle = { dismiss: () => void };
 
 /** Search permitted customers inline; typed text never changes the active sale. */
 export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCustomerComboBoxProps>(function PosCustomerComboBox({
+  borderLabel,
   accessibilityLabel,
   allowCustomerCreation,
   disabled = false,
   floatingOptions = false,
   invalid = false,
+  showIcon = false,
   onOpen,
   onSelect,
   optionAccessibilityPrefix = "Select customer",
@@ -79,8 +83,10 @@ export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCust
   }
 
   return (
-    <View onTouchStart={(event) => event.stopPropagation()} style={[styles.container, floatingOptions && styles.floatingContainer]}>
+    <View onTouchStart={(event) => event.stopPropagation()} style={[styles.container, floatingOptions && styles.floatingContainer, Boolean(borderLabel) && styles.labelledContainer]}>
+      {borderLabel && <View pointerEvents="none" style={styles.borderLabel}>{borderLabel}</View>}
       <View style={[styles.inputRow, invalid && styles.invalid, disabled && styles.disabled]} testID="customer-combobox-input-row">
+        {showIcon && <MaterialCommunityIcons name="account-outline" size={20} color={palette.onSurfaceMuted} />}
         <TextInput
           ref={inputRef}
           accessibilityLabel={accessibilityLabel}
@@ -101,7 +107,7 @@ export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCust
           }}
           placeholder={placeholder}
           placeholderTextColor={palette.onSurfaceMuted}
-          style={styles.input}
+          style={[styles.input, Boolean(borderLabel) && styles.labelledInput]}
           value={isOpen ? query : selectedCustomer?.customerName || ""}
         />
         <Pressable
@@ -204,6 +210,9 @@ export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCust
 
 function createStyles(palette: AppPalette) {
   return StyleSheet.create({
+    labelledContainer: { marginTop: 8 },
+    borderLabel: { position: "absolute", top: -8, left: 12, maxWidth: "90%", zIndex: 3, paddingHorizontal: 4, backgroundColor: palette.surfaceContainer },
+    labelledInput: { fontSize: typography.size.small },
     container: { gap: spacing.xs },
     floatingContainer: { zIndex: 2 },
     inputRow: {

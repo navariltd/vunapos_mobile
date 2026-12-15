@@ -74,7 +74,7 @@ describe("PosSessionGateScreen", () => {
       />,
     );
 
-    expect(screen.getAllByText("Start POS shift")).toHaveLength(2);
+    expect(screen.getByText("Open your shift")).toBeTruthy();
     const cashInput = screen.getByLabelText("Cash opening balance");
     expect(cashInput).toHaveProp("value", "0");
     await fireEvent(cashInput, "focus");

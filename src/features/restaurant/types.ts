@@ -600,6 +600,7 @@ export type ClosingPaymentDTO = {
 };
 
 export type ClosingPreviewDTO = import("../pos/cashDrops").CashPreviewFields & {
+  cashier_full_name?: string | null;
   opening_entry: string;
   pos_profile: string;
   cashier: string;

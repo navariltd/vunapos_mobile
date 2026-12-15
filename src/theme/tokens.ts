@@ -109,3 +109,5 @@ export const typography = {
     tiny: 11,
   },
 } as const;
+
+export const shiftActionColors = {light: {background:"#C54514", foreground:"#FFFFFF"},dark:{background:"#F58C54",foreground:"#191B1D"}} as const;

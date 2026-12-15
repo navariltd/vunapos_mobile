@@ -343,6 +343,7 @@ export type PosCheckoutFieldDefinition = {
 };
 
 export type PosSession = {
+  cashier_full_name?: string | null;
   closing_entry?: string | null;
   has_opening_entry: boolean;
   opening_entry?: string | null;
@@ -817,6 +818,7 @@ export type PosClosingPreviewInvoice = {
 };
 
 export type PosClosingPreview = import("./cashDrops").CashPreviewFields & {
+  cashier_full_name?: string | null;
   cashier: string;
   grand_total: number;
   invoice_count: number;

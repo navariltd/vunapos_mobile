@@ -87,6 +87,7 @@ export function effectivePosConfigurationFingerprint(
           opening_entry: bootstrap.pos_session.opening_entry,
           opened_at: bootstrap.pos_session.opened_at,
           cashier: bootstrap.pos_session.cashier,
+          cashier_full_name: bootstrap.pos_session.cashier_full_name,
           pos_profile: bootstrap.pos_session.pos_profile,
           ready: bootstrap.pos_session.ready,
           status: bootstrap.pos_session.status,

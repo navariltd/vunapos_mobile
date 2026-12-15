@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { stockShortage } from "@/features/pos/stockAvailability";
 import { checkRound } from "../logic/stockSnapshot";
-import { previewCart } from "../api/restaurantApi";
 
-import { approveCartRemoval, createSessionRound, getMenu, getSession, openSession, recoverSessionRound, validateCart } from "@/features/restaurant/api/restaurantApi";
+import { approveCartRemoval, createSessionRound, getMenu, getSession, openSession, previewCart, recoverSessionRound, validateCart } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorCode, restaurantErrorMessage, RestaurantApiError } from "@/features/restaurant/api/restaurantClient";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { useRestaurantPin } from "@/features/restaurant/context/RestaurantPin";
@@ -90,10 +89,11 @@ export function useSellController({
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   // Display only. Never journal, price, or place an unvalidated tap.
-  const liveAdds = useRef(new Map<symbol, {
+  type PendingAdd = {
     item: string; factor: number; key: string; table: OrderDraft["table"]; service: string; store: typeof draftStore;
-  }>());
-  const [pendingAdds, setPendingAdds] = useState(() => new Map(liveAdds.current));
+  };
+  const liveAdds = useRef(new Map<symbol, PendingAdd>());
+  const [pendingAdds, setPendingAdds] = useState(() => new Map<symbol, PendingAdd>());
   const [routingIssue, setRoutingIssue] = useState<KitchenRoutingIssue | null>(null);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -165,11 +165,6 @@ export function useSellController({
   const locallyChecked = useRef(new WeakSet<OrderDraft>());
   const stockChanged = !!draft && !menu.isStale && !Object.keys(draft.kitchen_routing ?? {}).length &&
     checkRound(menu.menu?.stock_snapshot, draft.unsent) === "short";
-  useEffect(() => {
-    const message = "Stock changed. Reduce the quantity in this round before placing the order.";
-    if (stockChanged) setError(message);
-    else setError(current => current === message ? null : current);
-  }, [stockChanged]);
   useEffect(() => {
     if (!draft || !locallyChecked.current.has(draft)) return;
     const step = planSave(draft)[0];
@@ -563,7 +558,7 @@ export function useSellController({
     quantities: itemQuantities(draft),
     pricedInvoice,
     localSubtotal,
-    error,
+    error: error ?? (stockChanged ? "Stock changed. Reduce the quantity in this round before placing the order." : null),
     setError,
     busy,
     placeOrder,

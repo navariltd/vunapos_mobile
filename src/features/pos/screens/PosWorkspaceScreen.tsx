@@ -707,6 +707,10 @@ export function PosWorkspaceScreen() {
                   const warning = await cart.updateQuantity(itemCode, quantity);
                   if (warning) toast.warning(warning);
                 }}
+                onDuplicateItem={async (lineId) => {
+                  const warning = await cart.duplicateItem(lineId);
+                  if (warning) toast.warning(warning);
+                }}
                 onUpdateSerialAllocations={cart.updateSerialAllocations}
                 onUpdateUom={cart.updateUom}
                 orderType={orderType}

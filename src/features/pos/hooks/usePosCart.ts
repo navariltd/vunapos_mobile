@@ -26,6 +26,7 @@ import {
 import { invalidateHeldInvoiceCache } from "@/services/posCacheInvalidation";
 import { posCache, PosCacheScope } from "@/services/posCache";
 import { type ConfirmedCartPreview, previewKey, toCartPayload } from "../cartPreview";
+import { createCartLineId, getCartLineId } from "../cartLineIdentity";
 
 const ACTIVE_CART_RESOURCE = "active-cart";
 const ACTIVE_CART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -187,15 +188,20 @@ function cartFromResponse(
   data: CartResponse,
   previousItems: PosCartItem[],
 ): PosCartData {
-  const previousByCode = new Map(
-    previousItems.map((item) => [item.item_code, item]),
-  );
+  const unmatched = new Set(previousItems);
+  const usedIds = new Set<string>();
   return {
     ...data,
     items: data.items.map((item) => {
-      const previous = previousByCode.get(item.item_code);
+      const candidates = [...unmatched].filter(row => row.item_code === item.item_code && Boolean(row.is_free_item) === Boolean(item.is_free_item));
+      const previous = candidates.find(row => (row.uom || row.stock_uom) === (item.uom || item.stock_uom)) || candidates[0];
+      if (previous) unmatched.delete(previous);
+      let lineId = previous ? getCartLineId(previous) : item.item_code;
+      if (usedIds.has(lineId)) lineId = createCartLineId(item.item_code);
+      usedIds.add(lineId);
       return {
         ...item,
+        cart_line_id: lineId,
         allow_negative_stock: Boolean(item.allow_negative_stock),
         available_qty: item.actual_qty ?? previous?.available_qty ?? null,
         is_stock_item: Boolean(item.is_stock_item),
@@ -607,6 +613,7 @@ export function usePosCart({
     const existing = current.find(
       (cartItem) =>
         cartItem.item_code === itemForCart.item_code &&
+        !cartItem.is_free_item &&
         (cartItem.uom || cartItem.stock_uom) ===
           (itemForCart.uom || itemForCart.stock_uom) &&
         Number(cartItem.conversion_factor || 1) ===
@@ -614,11 +621,7 @@ export function usePosCart({
     );
     const nextItems = existing
       ? current.map((cartItem) =>
-          cartItem.item_code === itemForCart.item_code &&
-          (cartItem.uom || cartItem.stock_uom) ===
-            (itemForCart.uom || itemForCart.stock_uom) &&
-          Number(cartItem.conversion_factor || 1) ===
-            Number(itemForCart.conversion_factor || 1)
+          cartItem === existing
             ? { ...clearTrackingAllocations(cartItem), qty: cartItem.qty + 1 }
             : cartItem,
         )
@@ -883,17 +886,41 @@ export function usePosCart({
     }
   }
 
+  async function duplicateItem(lineId: string): Promise<string | undefined> {
+    const source = itemsRef.current.find(item => getCartLineId(item) === lineId);
+    if (!source || source.is_free_item) return "This line cannot be duplicated.";
+    const rate = Number(source.price_list_rate ?? source.catalogue_rate ?? source.rate);
+    const duplicate: PosCartItem = {
+      ...clearTrackingAllocations(source),
+      cart_line_id: createCartLineId(source.item_code), qty: 1, rate, amount: rate,
+      discount_amount: 0, discount_percentage: 0, pricing_override: undefined,
+      pricing_override_audit: null, pricing_override_by: null, pricing_rules: null, item_note: null,
+    };
+    const nextItems = newItemPosition === "Bottom" ? [...itemsRef.current, duplicate] : [duplicate, ...itemsRef.current];
+    if (orderType !== "Order" && source.is_stock_item && !source.allow_negative_stock && !source.is_product_bundle) {
+      const required = nextItems.filter(item => item.item_code === source.item_code && !item.is_free_item)
+        .reduce((total, item) => total + item.qty * (item.conversion_factor || 1), 0);
+      const shortage = stockShortage(source.item_name, required, source.available_qty, source.stock_uom);
+      if (shortage) return shortage;
+    }
+    if (saveOfflineEdit(nextItems)) return;
+    // Duplication remains an explicit validated action. An error keeps the
+    // original cart, never two rows with copied serial/batch selections.
+    const result = await refresh(nextItems);
+    if (!result) return lastRefreshErrorRef.current || "Unable to duplicate this line.";
+  }
+
   async function remove(itemCode: string) {
-    const nextItems = itemsRef.current.filter((item) => item.item_code !== itemCode);
+    const nextItems = itemsRef.current.filter((item) => getCartLineId(item) !== itemCode);
     return saveOfflineEdit(nextItems) || (await refresh(nextItems)) !== null;
   }
 
   async function updateQuantity(itemCode: string, quantity: number) {
     if (!Number.isFinite(quantity)) return;
-    const row = itemsRef.current.find(item => item.item_code === itemCode);
+    const row = itemsRef.current.find(item => getCartLineId(item) === itemCode);
     if (!row || quantity === row.qty) return;
     const nextItems = itemsRef.current.flatMap((item) => {
-      if (item.item_code !== itemCode) return [item];
+      if (getCartLineId(item) !== itemCode) return [item];
       if (quantity <= 0) return [];
       return [
         quantity === item.qty
@@ -902,7 +929,7 @@ export function usePosCart({
       ];
     });
     if (quantity > 0 && orderType !== "Order" && row.is_stock_item && !row.allow_negative_stock && !row.is_product_bundle) {
-      const required = nextItems.filter(item => item.item_code === itemCode && !item.is_free_item)
+      const required = nextItems.filter(item => item.item_code === row.item_code && !item.is_free_item)
         .reduce((total, item) => total + item.qty * (item.conversion_factor || 1), 0);
       const shortage = stockShortage(row.item_name, required, row.available_qty, row.stock_uom);
       if (shortage) return shortage;
@@ -939,7 +966,7 @@ export function usePosCart({
     }
     return refresh(
       itemsRef.current.map((item) =>
-        item.item_code === itemCode
+        getCartLineId(item) === itemCode
           ? { ...item, item_note: cleanNote || null }
           : item,
       ),
@@ -953,7 +980,7 @@ export function usePosCart({
   ) {
     return refresh(
       itemsRef.current.map((item) =>
-        item.item_code === itemCode
+        getCartLineId(item) === itemCode
           ? { ...item, batch_allocations: allocations }
           : item,
       ),
@@ -967,7 +994,7 @@ export function usePosCart({
   ) {
     return refresh(
       itemsRef.current.map((item) =>
-        item.item_code === itemCode
+        getCartLineId(item) === itemCode
           ? { ...item, serial_allocations: allocations }
           : item,
       ),
@@ -991,7 +1018,7 @@ export function usePosCart({
     }
     return refresh(
       itemsRef.current.map((item) => {
-        if (item.item_code !== itemCode) return item;
+        if (getCartLineId(item) !== itemCode) return item;
         const priceListRate = item.price_list_rate ?? item.rate;
         if (!pricingOverride) {
           return {
@@ -1035,7 +1062,7 @@ export function usePosCart({
   async function updateUom(itemCode: string, uom: string) {
     if (!uom) return;
     if (connectionStatus === "offline" && customerRef.current) {
-      const row = itemsRef.current.find(item => item.item_code === itemCode);
+      const row = itemsRef.current.find(item => getCartLineId(item) === itemCode);
       const unit = row?.uoms?.find(unit => unit.uom === uom);
       if (!row || !unit || !(unit.conversion_factor > 0)) {
         setError("Reconnect to check this selling unit.");
@@ -1051,7 +1078,7 @@ export function usePosCart({
     }
     await refresh(
       itemsRef.current.map((item) =>
-        item.item_code === itemCode
+        getCartLineId(item) === itemCode
           ? {
               ...clearTrackingAllocations(item),
               pricing_override: undefined,
@@ -1151,6 +1178,7 @@ export function usePosCart({
 
   return {
     add,
+    duplicateItem,
     applyDeliveryCharge,
     clear,
     discardSale,

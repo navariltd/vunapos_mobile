@@ -44,6 +44,7 @@ jest.mock("@/services/posCache", () => ({
 
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
+import { getCartLineId } from "@/features/pos/cartLineIdentity";
 import { PosSaleCustomer } from "@/features/pos/types";
 import { getVunaMethod } from "@/services/frappeClient";
 
@@ -61,6 +62,73 @@ const item = {
 };
 
 describe("usePosCart", () => {
+  it("duplicates clean rows and edits only the chosen copy through preview, UOM and removal", async () => {
+    mockPreviewVunaMethod.mockImplementation(async (_site, _sid, _method, params) => {
+      const rows = JSON.parse(params.items).map((row: Record<string, unknown>) => ({
+        ...row, item_name: "Stock item", is_stock_item: true, actual_qty: 100, stock_uom: "Nos",
+        conversion_factor: row.uom === "Box" ? 10 : 1,
+        rate: row.uom === "Box" ? 1000 : 125, price_list_rate: row.uom === "Box" ? 1000 : 125,
+        uoms: [{ uom: "Nos", conversion_factor: 1 }, { uom: "Box", conversion_factor: 10 }],
+      }));
+      return { items: rows, taxes: [], totals: { grand_total: 1000 } };
+    });
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001", newItemPosition: "Bottom" }));
+    await act(async () => { await hook.result.current.add({ ...item, actual_qty: 100 }); });
+    const originalId = getCartLineId(hook.result.current.items[0]);
+    await act(async () => { await hook.result.current.updateItemNote(originalId, "Original note"); });
+    await act(async () => { await hook.result.current.updateBatchAllocations(originalId, [{ batch_no: "A", qty: 1 }]); });
+    await act(async () => { await hook.result.current.duplicateItem(originalId); });
+    const copy = hook.result.current.items[1];
+    const copyId = getCartLineId(copy);
+    expect(copyId).not.toBe(originalId);
+    expect(copy.qty).toBe(1);
+    expect(copy.item_note).toBeUndefined();
+    expect(copy.batch_allocations).toBeUndefined();
+    expect(copy.pricing_override).toBeUndefined();
+    expect(hook.result.current.items[0].item_note).toBe("Original note");
+    await act(async () => { await hook.result.current.updateQuantity(copyId, 3); });
+    expect(hook.result.current.items.map(row => row.qty)).toEqual([1, 3]);
+    await act(async () => { await hook.result.current.updateUom(copyId, "Box"); });
+    expect(hook.result.current.items.map(row => row.uom)).toEqual(["Nos", "Box"]);
+    expect(getCartLineId(hook.result.current.items[1])).toBe(copyId);
+    await act(async () => { await hook.result.current.updateItemNote(copyId, "Copy note"); });
+    expect(hook.result.current.items.map(row => row.item_note)).toEqual(["Original note", "Copy note"]);
+    await act(async () => { await hook.result.current.updatePricing(copyId, { type: "discount_percentage", value: 10 }); });
+    expect(hook.result.current.items[0].pricing_override).toBeUndefined();
+    expect(hook.result.current.items[1].pricing_override?.value).toBe(10);
+    await act(async () => { await hook.result.current.updateUom(copyId, "Nos"); });
+    await act(async () => { await hook.result.current.add({ ...item, actual_qty: 100 }); });
+    expect(hook.result.current.items.map(row => row.qty)).toEqual([2, 3]);
+    await act(async () => { await hook.result.current.remove(copyId); });
+    expect(hook.result.current.items).toHaveLength(1);
+    expect(getCartLineId(hook.result.current.items[0])).toBe(originalId);
+  });
+
+  it("checks aggregate stock before duplicating or increasing a duplicate", async () => {
+    mockUseNetworkStatus.mockReturnValue({ connectionStatus: "offline" });
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001", newItemPosition: "Bottom" }));
+    await act(async () => { await hook.result.current.add({ ...item, actual_qty: 2 }); });
+    const id = getCartLineId(hook.result.current.items[0]);
+    await act(async () => { await hook.result.current.duplicateItem(id); });
+    expect(hook.result.current.items).toHaveLength(2);
+    let warning: string | undefined;
+    await act(async () => { warning = await hook.result.current.duplicateItem(id); });
+    expect(warning).toContain("available");
+    await act(async () => { warning = await hook.result.current.updateQuantity(getCartLineId(hook.result.current.items[1]), 2); });
+    expect(warning).toContain("available");
+    expect(hook.result.current.items.map(row => row.qty)).toEqual([1, 1]);
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
+  });
+
+  it("assigns independent identities when a held invoice contains repeated item codes", async () => {
+    const rows = [1, 3].map(qty => ({ ...item, qty, uom: "Nos", actual_qty: 100 }));
+    mockPostVunaMethod.mockResolvedValueOnce({ doctype: "Sales Invoice", name: "INV-1", items: rows, taxes: [], totals: {} });
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.restoreHeldInvoice({ doctype: "Sales Invoice", name: "INV-1" }); });
+    expect(hook.result.current.items).toHaveLength(2);
+    expect(new Set(hook.result.current.items.map(getCartLineId)).size).toBe(2);
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     mockPosCacheRead.mockResolvedValue(null);

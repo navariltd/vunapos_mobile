@@ -1307,6 +1307,7 @@ describe("PosCartScreen", () => {
   });
 
   it("offers permitted pricing edits, skips unchanged rates and retains reset", async () => {
+    const duplicate = jest.fn();
     const screen = await render(
       <PosCartScreen
         allowCustomerCreation={false}
@@ -1337,6 +1338,7 @@ describe("PosCartScreen", () => {
         onRetry={onRetry}
         onSelectSaleCustomer={onSelectSaleCustomer}
         onUpdatePricing={onUpdatePricing}
+        onDuplicateItem={duplicate}
         onUpdateQuantity={onUpdateQuantity}
         orderType="Invoice"
         requiresCustomer={false}
@@ -1375,6 +1377,8 @@ describe("PosCartScreen", () => {
       screen.getByLabelText("Reset manual price for Stock item"),
     );
     expect(onUpdatePricing).toHaveBeenCalledWith("ITEM-001", undefined);
+    await fireEvent.press(screen.getByLabelText("Duplicate line for Stock item"));
+    expect(duplicate).toHaveBeenCalledWith("ITEM-001");
   });
 
   it("edits and saves quantities from the live batch list for a batch-tracked item", async () => {

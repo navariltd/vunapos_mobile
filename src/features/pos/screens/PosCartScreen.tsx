@@ -2,6 +2,7 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { OutlinedInput } from "@/components/forms/OutlinedInput";
+import { getCartLineId } from "../cartLineIdentity";
 import { Text } from "react-native-paper";
 
 import { ClearCartConfirmationDialog } from "@/features/pos/components/ClearCartConfirmationDialog";
@@ -57,6 +58,7 @@ type PosCartScreenProps = {
   onClear: (managerPinToken?: string) => void | Promise<void>;
   onHold?: () => Promise<{ name: string } | null>;
   onRemove: (itemCode: string) => void;
+  onDuplicateItem?: (lineId: string) => void;
   onRetry: () => void;
   onUpdateBatchAllocations?: (
     itemCode: string,
@@ -268,19 +270,6 @@ function PricingEditor({
           </View>
         </View>
       ) : null}
-      {item.pricing_override ? (
-        <Pressable
-          accessibilityLabel={`Reset manual price for ${item.item_name}`}
-          disabled={disabled}
-          onPress={() => onUpdate(undefined)}
-          style={[
-            styles.pricingResetButton,
-            disabled && styles.controlDisabled,
-          ]}
-        >
-          <Text style={styles.pricingResetLabel}>Reset pricing</Text>
-        </Pressable>
-      ) : null}
       {error ? <Text style={styles.pricingError}>{error}</Text> : null}
     </View>
   );
@@ -296,6 +285,8 @@ function CartLine({
   item,
   orderType,
   onOpenUomPicker,
+  onDuplicate,
+  otherStockQty = 0,
   onRemove,
   onUpdateBatchAllocations,
   onUpdateNote,
@@ -312,6 +303,8 @@ function CartLine({
   item: PosCartItem;
   orderType: PosOrderType;
   onOpenUomPicker: () => void;
+  onDuplicate?: () => void;
+  otherStockQty?: number;
   onRemove: () => void;
   onUpdateBatchAllocations: (allocations: PosBatchAllocation[]) => void;
   onUpdateNote: (note: string) => void;
@@ -339,7 +332,8 @@ function CartLine({
     item.available_qty !== null
       ? item.available_qty / Number(item.conversion_factor || 1)
       : null;
-  const maximum = orderType === "Order" ? null : availableQuantity;
+  const maximum = orderType === "Order" || availableQuantity === null ? null
+    : Math.max(0, availableQuantity - otherStockQty / Number(item.conversion_factor || 1));
   const isCarton = item.uom?.trim().toLowerCase() === "carton";
   const displayedMaximum =
     availableQuantity === null
@@ -573,6 +567,26 @@ function CartLine({
             key={`${item.rate}-${item.discount_percentage || 0}-${item.discount_amount || 0}`}
             onUpdate={onUpdatePricing}
           />
+          <View style={styles.itemActions}>
+          {item.pricing_override && (allowRateChange || allowDiscountChange) ? (
+            <Pressable accessibilityRole="button"
+              accessibilityLabel={`Reset manual price for ${item.item_name}`}
+              disabled={itemDisabled} onPress={() => onUpdatePricing(undefined)}
+              style={[styles.pricingResetButton, itemDisabled && styles.controlDisabled]}>
+              <Text style={styles.pricingResetLabel}>Reset pricing</Text>
+            </Pressable>
+          ) : null}
+          {onDuplicate && !item.is_free_item ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Duplicate line for ${item.item_name}`}
+              disabled={itemDisabled} onPress={onDuplicate}
+              style={[styles.pricingResetButton, itemDisabled && styles.controlDisabled]}>
+              <View style={styles.itemActionContent}>
+                <MaterialCommunityIcons name="content-copy" size={16} color={palette.onSurfaceMuted} />
+                <Text style={styles.noteLabel}>Duplicate line</Text>
+              </View>
+            </Pressable>
+          ) : null}
+          </View>
           {item.pricing_override ? (
             <Text style={styles.pricingAudit}>
               Custom price ·{" "}
@@ -736,6 +750,7 @@ export function PosCartScreen({
   onSelectShippingAddress,
   onUpdateBatchAllocations,
   onUpdateItemNote,
+  onDuplicateItem,
   onUpdatePricing,
   onUpdateQuantity,
   onUpdateSerialAllocations,
@@ -798,6 +813,7 @@ export function PosCartScreen({
   const [showRequiredFields, setShowRequiredFields] = useState(false);
   const [shippingAddressQuery, setShippingAddressQuery] = useState("");
   const shippingAddressInputRef = useRef<TextInput>(null);
+  const phoneLayout = useWindowDimensions().width < 600;
   const customerComboRef = useRef<PosCustomerComboBoxHandle>(null);
   const [priceListPickerVisible, setPriceListPickerVisible] = useState(false);
   const [uomPickerItem, setUomPickerItem] = useState<PosCartItem | null>(null);
@@ -879,9 +895,11 @@ export function PosCartScreen({
               customerComboRef.current?.dismiss();
               event.stopPropagation();
             }}
-            style={styles.shippingAddressCombo}
+            style={[styles.shippingAddressCombo, phoneLayout && styles.shippingAddressCompact]}
           >
-            <Text style={styles.requiredFieldLabel} testID="cart-shipping-address-label">
+            <Text pointerEvents="none" numberOfLines={1}
+              style={[styles.requiredFieldLabel, phoneLayout && styles.customerBorderLabel, phoneLayout && styles.shippingAddressBorderLabel]}
+              testID="cart-shipping-address-label">
               Shipping address
             </Text>
             <View
@@ -908,7 +926,7 @@ export function PosCartScreen({
                 placeholder={saleCustomer ? "Search and select an address" : "Select a customer first"}
                 placeholderTextColor={palette.onSurfaceMuted}
                 selection={shippingAddressPickerVisible ? undefined : { start: 0, end: 0 }}
-                style={styles.shippingAddressSearchInput}
+                style={[styles.shippingAddressSearchInput, phoneLayout && { fontSize: typography.size.small }]}
                 value={
                   shippingAddressPickerVisible
                     ? shippingAddressQuery
@@ -1049,28 +1067,31 @@ export function PosCartScreen({
                 currencyPrecision={currencyPrecision}
                 disabled={isCartBusy}
                 item={item}
+                otherStockQty={items.filter(row => row !== item && row.item_code === item.item_code && !row.is_free_item)
+                  .reduce((total, row) => total + row.qty * Number(row.conversion_factor || 1), 0)}
                 orderType={orderType}
-                key={item.item_code}
+                key={getCartLineId(item)}
                 onOpenUomPicker={() => setUomPickerItem(item)}
+                onDuplicate={onDuplicateItem ? () => onDuplicateItem(getCartLineId(item)) : undefined}
                 onRemove={() =>
                   requireManagerPinForItemRemoval
                     ? setManagerPinItem(item)
-                    : onRemove(item.item_code)
+                    : onRemove(getCartLineId(item))
                 }
                 onUpdateBatchAllocations={(allocations) =>
-                  onUpdateBatchAllocations?.(item.item_code, allocations)
+                  onUpdateBatchAllocations?.(getCartLineId(item), allocations)
                 }
                 onUpdateNote={(note) =>
-                  onUpdateItemNote?.(item.item_code, note)
+                  onUpdateItemNote?.(getCartLineId(item), note)
                 }
                 onUpdatePricing={(override) =>
-                  onUpdatePricing?.(item.item_code, override)
+                  onUpdatePricing?.(getCartLineId(item), override)
                 }
                 onUpdateQuantity={(quantity) =>
-                  onUpdateQuantity(item.item_code, quantity)
+                  onUpdateQuantity(getCartLineId(item), quantity)
                 }
                 onUpdateSerialAllocations={(allocations) =>
-                  onUpdateSerialAllocations?.(item.item_code, allocations)
+                  onUpdateSerialAllocations?.(getCartLineId(item), allocations)
                 }
                 posProfile={posProfile}
               />
@@ -1258,7 +1279,7 @@ export function PosCartScreen({
         itemName={uomPickerItem?.item_name || ""}
         onDismiss={() => setUomPickerItem(null)}
         onSelect={(uom) => {
-          if (uomPickerItem) onUpdateUom?.(uomPickerItem.item_code, uom);
+          if (uomPickerItem) onUpdateUom?.(getCartLineId(uomPickerItem), uom);
           setUomPickerItem(null);
         }}
         options={(uomPickerItem?.uoms || []).filter(
@@ -1278,7 +1299,7 @@ export function PosCartScreen({
             void discard(token);
             return;
           }
-          if (managerPinItem) onRemove(managerPinItem.item_code);
+          if (managerPinItem) onRemove(getCartLineId(managerPinItem));
           setManagerPinItem(null);
         }}
         onDismiss={() => { setClearApproval(false); setManagerPinItem(null); }}
@@ -1433,6 +1454,11 @@ function createStyles(palette: AppPalette, compact = false) {
   shippingAddressCombo: {
     gap: spacing.xs,
     zIndex: 1,
+  },
+  shippingAddressCompact: { marginTop: spacing.xs, gap: 0 },
+  shippingAddressBorderLabel: {
+    position: "absolute", top: -8, left: 12, zIndex: 2, maxWidth: "90%",
+    paddingHorizontal: 4, backgroundColor: palette.surfaceContainer,
   },
   shippingAddressSelector: {
     alignItems: "center",
@@ -1742,12 +1768,24 @@ function createStyles(palette: AppPalette, compact = false) {
     flexDirection: "row",
     gap: spacing.xs,
   },
+  itemActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  itemActionContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
   pricingResetButton: {
     alignItems: "center",
     borderColor: palette.border,
     borderRadius: radii.sm,
     borderWidth: 1,
-    minHeight: 36,
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: spacing.sm,
   },
   pricingResetLabel: {

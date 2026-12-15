@@ -54,6 +54,8 @@ export type PosProductBundle = {
 };
 
 export type PosCartItem = {
+  /** Local stable identity; not an ERPNext item code or document row name. */
+  cart_line_id?: string;
   amount?: number;
   allow_negative_stock: boolean;
   available_qty: number | null;

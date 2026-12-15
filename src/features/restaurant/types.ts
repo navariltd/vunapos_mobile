@@ -67,7 +67,8 @@ export type RestaurantProfile = {
   default_customer?: RestaurantDefaultCustomer | string | null;
   modes_of_payment?: RestaurantPaymentMode[];
   new_item_position?: "Top" | "Bottom" | string;
-  allow_customer_management?: boolean;
+  navigation_access?: { kitchen?: boolean; sales: boolean; customers: boolean; receive: boolean; history: boolean; reconcile: boolean };
+	allow_customer_management?: boolean;
   allow_customer_creation?: boolean;
   allow_customer_payments?: boolean;
   allow_payment_history?: boolean;
@@ -600,6 +601,7 @@ export type ClosingPaymentDTO = {
 };
 
 export type ClosingPreviewDTO = import("../pos/cashDrops").CashPreviewFields & {
+  cashier_full_name?: string | null;
   opening_entry: string;
   pos_profile: string;
   cashier: string;

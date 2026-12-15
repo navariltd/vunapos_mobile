@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, BackHandler, ScrollView, View } from "react-native";
+import { createContext, useContext, type PropsWithChildren, useCallback, useEffect, useRef, useState } from "react";
+import { Alert, AppState, BackHandler, ScrollView, View } from "react-native";
 import type { TextInput as NativeInput } from "react-native";
 import { ActivityIndicator, Button, IconButton, List, Text, TextInput } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -43,10 +43,12 @@ type Write = <T>(method: string, args: Record<string, unknown>) => Promise<T>;
 const message = (e: unknown) =>
 	e instanceof Error ? e.message : "The stock operation failed.";
 
-export function useStockAccess(profile: string) {
+function useLocalStockAccess(profile: string, revision?:string, warehouse?:string) {
 	const { companyUrl, sessionId } = useAppSession();
 	const { isOnline } = useNetworkStatus();
-	const [cap, setCap] = useState<Cap | null>(null);
+	const [result, setResult] = useState<{scope:string;cap:Cap} | null>(null);
+ const scope=JSON.stringify([companyUrl,sessionId,profile,warehouse]);
+ const cap=result?.scope===scope ? result.cap : null;
 	const [error, fail] = useState("");
 	const [version, reload] = useState(0);
 	const read: Read = useCallback(
@@ -72,12 +74,34 @@ export function useStockAccess(profile: string) {
 		if (isOnline && companyUrl && sessionId && profile)
 			void read<Cap>("capabilities", {}, ac.signal)
 				.then((c) => {
-					if (!ac.signal.aborted) { setCap(c); fail(""); }
+					if (!ac.signal.aborted) { setResult({scope,cap:c}); fail(""); }
 				})
-				.catch(e => { if (!ac.signal.aborted) { setCap(null); fail(message(e)); } });
+				.catch(e => { if (!ac.signal.aborted) { if (!isFrappeConnectionError(e)) setResult(null); fail(message(e)); } });
 		return () => ac.abort();
-	}, [read, isOnline, companyUrl, sessionId, profile, version]);
+	}, [read, isOnline, companyUrl, sessionId, profile, version, scope, revision]);
 	return {cap, read, write, isOnline, error, retry:()=>reload(n=>n+1)};
+}
+
+const AccessContext = createContext<{profile:string; access:ReturnType<typeof useLocalStockAccess>} | null>(null);
+export function StockAccessProvider({profile,revision,warehouse,children}: PropsWithChildren<{profile:string;revision:string;warehouse?:string}>) {
+  const access=useLocalStockAccess(profile,revision,warehouse);
+  const retry=useRef(access.retry);
+  useEffect(()=>{retry.current=access.retry;},[access.retry]);
+  useEffect(()=>{
+    if(!profile) return;
+    const subscription=AppState.addEventListener("change",state=>{if(state==="active")retry.current();});
+    return ()=>subscription.remove();
+  },[profile]);
+  return <AccessContext.Provider value={{profile,access}}>{children}</AccessContext.Provider>;
+}
+export function useSharedStockAccess(){return useContext(AccessContext);}
+export function useStockAccess(profile:string) {
+  const shared=useContext(AccessContext);
+  const local=useLocalStockAccess(shared?.profile === profile ? "" : profile);
+  return shared?.profile===profile ? shared.access : local;
+}
+export function hasStockAccess(cap:Cap|null) {
+  return Boolean(cap && (cap.can_receive || cap.can_request || cap.can_create_entry || cap.can_view_entries || cap.can_view_requests));
 }
 
 type Kind = "request" | "entry";
@@ -86,13 +110,13 @@ export type StockHistoryNav = {
 	restore:()=>string|null;
 	remember:(tab:string)=>void;
 };
-export function StockWorkspace({profile, close, mode, onNew, history, focused=true}:{profile:string;close:()=>void;mode?:Kind;onNew?:(kind:Kind)=>void;history?:StockHistoryNav;focused?:boolean}) {
+export function StockWorkspace({profile, close, mode, onNew, history, focused=true, embedded=false}:{embedded?:boolean;profile:string;close:()=>void;mode?:Kind;onNew?:(kind:Kind)=>void;history?:StockHistoryNav;focused?:boolean}) {
 	const {cap,read,write,isOnline,error,retry} = useStockAccess(profile);
 	const {palette} = useAppearance();
 	const [choosing, choose] = useState(false);
 	const open = (kind:Kind) => { choose(false); onNew?.(kind); };
 	const permitted = cap && (mode === "entry" ? cap.can_create_entry : mode === "request" ? cap.can_request : cap.can_receive || cap.can_request || cap.can_create_entry || cap.can_view_entries || cap.can_view_requests);
-	return <SafeAreaView style={{flex:1,backgroundColor:palette.background}}>
+	return <SafeAreaView edges={embedded ? [] : undefined} style={{flex:1,backgroundColor:palette.background}}>
 		{cap && permitted ? mode ? <Editor mode={mode} cap={cap} read={read} write={write} close={close}/> : <>
 			<View style={{flexDirection:"row",alignItems:"center",paddingRight:spacing.md,paddingVertical:spacing.sm,borderBottomWidth:1,borderColor:palette.borderSubtle}}>
 				<IconButton accessibilityLabel="Back to POS" icon="arrow-left" onPress={close}/>

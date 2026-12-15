@@ -1,14 +1,12 @@
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
 
-import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
+import {
+  ShiftForm,
+  ShiftBalanceList,
+  ShiftBalance,
+} from "@/features/pos/components/ShiftForm";
 import { useToast } from "@/components/feedback/ToastProvider";
 import {
   OpenPosShiftResult,
@@ -24,6 +22,7 @@ type PosSessionGateScreenProps = {
   paymentModes?: PosPaymentMode[];
   posProfile?: string;
   preservedDraft?: boolean;
+  showHeader?: boolean;
   session: PosSession | null;
 };
 
@@ -45,20 +44,20 @@ export function PosSessionGateScreen({
   paymentModes = [],
   posProfile,
   preservedDraft = false,
+  showHeader = true,
   session,
 }: PosSessionGateScreenProps) {
   const { palette } = useAppearance();
   const toast = useToast();
   const opening = useOpenPosShift();
   const [amounts, setAmounts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(
-      paymentModes.map((mode) => [mode.mode_of_payment, "0"]),
-    ),
+    Object.fromEntries(paymentModes.map((mode) => [mode.mode_of_payment, "0"])),
   );
   const [validationError, setValidationError] = useState<string | null>(null);
   useEffect(() => {
     if (validationError || opening.error) {
-      const message = validationError || opening.error || "Unable to open POS shift.";
+      const message =
+        validationError || opening.error || "Unable to open POS shift.";
       toast.error(message, { title: "POS shift needs attention" });
     }
   }, [opening.error, toast, validationError]);
@@ -69,7 +68,9 @@ export function PosSessionGateScreen({
         <Text style={[styles.message, { color: palette.onSurfaceMuted }]}>
           Checking POS session…
         </Text>
-        {preservedDraft ? <Text>Your unfinished sale is preserved.</Text> : null}
+        {preservedDraft ? (
+          <Text>Your unfinished sale is preserved.</Text>
+        ) : null}
       </View>
     );
   }
@@ -121,135 +122,88 @@ export function PosSessionGateScreen({
       : closingInProgress
         ? "ERPNext is consolidating this shift. Sales remain blocked until it completes."
         : "The POS session could not be verified. Refresh and try again.";
-    return <SessionMessage
-      message={preservedDraft ? `${message} Your unfinished sale is preserved.` : message}
-      title={title}
-    />;
+    return (
+      <SessionMessage
+        message={
+          preservedDraft
+            ? `${message} Your unfinished sale is preserved.`
+            : message
+        }
+        title={title}
+      />
+    );
   }
 
   return (
-    <KeyboardAwareFormScroll
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-      style={{ backgroundColor: palette.background }}
+    <ShiftForm
+      title="Open your shift"
+      showHeader={showHeader}
+      cashier={session.cashier_full_name}
+      profile={posProfile}
+      action={opening.isOpening ? "Starting…" : "Start shift"}
+      actionLabel="Start POS shift"
+      disabled={!canOpen}
+      onSubmit={() => void submitOpening()}
     >
-      <View style={styles.heading}>
-        <Text style={[styles.title, { color: palette.onSurface }]}>
-          Start POS shift
-        </Text>
+      {preservedDraft ? (
         <Text style={[styles.message, { color: palette.onSurfaceMuted }]}>
-          Enter the opening balance for each payment mode in{" "}
-          {posProfile || "your POS profile"}.
+          Your unfinished sale is preserved. Review it after opening the shift
+          before submitting.
         </Text>
-        {preservedDraft ? (
-          <Text style={[styles.message, { color: palette.onSurfaceMuted }]}>
-            Your unfinished sale is preserved. Review it after opening the shift before submitting.
-          </Text>
-        ) : null}
-      </View>
-
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <Text style={[styles.cardTitle, { color: palette.onSurface }]}>
-          Opening balances
-        </Text>
+      ) : null}
+      <Text style={[styles.cardTitle, { color: palette.onSurface }]}>
+        Opening balances
+      </Text>
+      <ShiftBalanceList>
         {paymentModes.map((mode) => (
-          <View
+          <ShiftBalance
             key={mode.mode_of_payment}
-            style={[
-              styles.paymentMode,
-              {
-                backgroundColor: palette.surfaceContainer,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <Text
-              style={[styles.modeName, { color: palette.onSurface }]}
-            >
-              {mode.mode_of_payment} ({currency || "currency"})
-            </Text>
-            <View
-              style={[
-                styles.amountField,
-                {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
-                },
-              ]}
-            >
-              <TextInput
-                accessibilityLabel={`${mode.mode_of_payment} opening balance`}
-                editable={!opening.isOpening}
-                keyboardType="decimal-pad"
-                onBlur={() => {
-                  if (!amounts[mode.mode_of_payment]?.trim()) {
-                    setAmounts((current) => ({
-                      ...current,
-                      [mode.mode_of_payment]: "0",
-                    }));
-                  }
-                }}
-                onChangeText={(value) =>
-                  setAmounts((current) => ({
-                    ...current,
-                    [mode.mode_of_payment]: value,
-                  }))
-                }
-                onFocus={() => {
-                  if (amounts[mode.mode_of_payment] === "0") {
-                    setAmounts((current) => ({
-                      ...current,
-                      [mode.mode_of_payment]: "",
-                    }));
-                  }
-                }}
-                placeholder="0"
-                placeholderTextColor={palette.onSurfaceMuted}
-                style={[styles.amountInput, { color: palette.onSurface }]}
-                value={amounts[mode.mode_of_payment] ?? "0"}
-              />
-            </View>
-          </View>
+            name={mode.mode_of_payment}
+            currency={currency}
+            paymentType={mode.type}
+            accessibilityLabel={`${mode.mode_of_payment} opening balance`}
+            editable={!opening.isOpening}
+            keyboardType="decimal-pad"
+            onBlur={() => {
+              if (!amounts[mode.mode_of_payment]?.trim()) {
+                setAmounts((current) => ({
+                  ...current,
+                  [mode.mode_of_payment]: "0",
+                }));
+              }
+            }}
+            onChangeText={(value) =>
+              setAmounts((current) => ({
+                ...current,
+                [mode.mode_of_payment]: value,
+              }))
+            }
+            onFocus={() => {
+              if (amounts[mode.mode_of_payment] === "0") {
+                setAmounts((current) => ({
+                  ...current,
+                  [mode.mode_of_payment]: "",
+                }));
+              }
+            }}
+            placeholder="0"
+            placeholderTextColor={palette.onSurfaceMuted}
+            value={amounts[mode.mode_of_payment] ?? "0"}
+          />
         ))}
-        {!paymentModes.length ? (
-          <Text style={[styles.message, { color: palette.error }]}>
-            No payment modes are configured for this POS Profile. Ask an
-            administrator to configure them before opening a shift.
-          </Text>
-        ) : null}
-        {validationError || opening.error ? (
-          <Text style={[styles.message, { color: palette.error }]}>
-            {validationError || opening.error}
-          </Text>
-        ) : null}
-        <Pressable
-          accessibilityLabel="Start POS shift"
-          accessibilityState={{ disabled: !canOpen }}
-          disabled={!canOpen}
-          onPress={() => void submitOpening()}
-          style={[
-            styles.primaryButton,
-            { backgroundColor: palette.primary },
-            !canOpen && styles.disabledButton,
-          ]}
-        >
-          {opening.isOpening ? (
-            <ActivityIndicator color={palette.onPrimary} />
-          ) : (
-            <Text
-              style={[styles.primaryButtonLabel, { color: palette.onPrimary }]}
-            >
-              Start POS shift
-            </Text>
-          )}
-        </Pressable>
-      </View>
-    </KeyboardAwareFormScroll>
+      </ShiftBalanceList>
+      {!paymentModes.length ? (
+        <Text style={[styles.message, { color: palette.error }]}>
+          No payment modes are configured for this POS Profile. Ask an
+          administrator to configure them before opening a shift.
+        </Text>
+      ) : null}
+      {validationError || opening.error ? (
+        <Text style={[styles.message, { color: palette.error }]}>
+          {validationError || opening.error}
+        </Text>
+      ) : null}
+    </ShiftForm>
   );
 }
 
@@ -282,21 +236,6 @@ function SessionMessage({
 }
 
 const styles = StyleSheet.create({
-  amountField: {
-    alignItems: "center",
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    flexDirection: "row",
-    minWidth: 138,
-  },
-  amountInput: {
-    flex: 1,
-    fontFamily: typography.fontFamily.medium,
-    fontSize: typography.size.body,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-    textAlign: "left",
-  },
   card: {
     borderRadius: radii.lg,
     borderWidth: 1,
@@ -313,43 +252,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: spacing.lg,
   },
-  content: {
-    flexGrow: 1,
-    gap: spacing.lg,
-    justifyContent: "center",
-    padding: spacing.lg,
-  },
-  disabledButton: { opacity: 0.5 },
-  heading: { gap: spacing.xs },
   message: {
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.body,
     lineHeight: typography.lineHeight.body,
-  },
-  modeName: {
-    flex: 1,
-    fontFamily: typography.fontFamily.medium,
-    fontSize: typography.size.body,
-    lineHeight: typography.lineHeight.body,
-  },
-  paymentMode: {
-    alignItems: "center",
-    borderRadius: radii.md,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.sm,
-  },
-  primaryButton: {
-    alignItems: "center",
-    borderRadius: radii.md,
-    justifyContent: "center",
-    minHeight: 48,
-    paddingHorizontal: spacing.md,
-  },
-  primaryButtonLabel: {
-    fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.body,
   },
   title: { fontFamily: typography.fontFamily.semibold, fontSize: 22 },
 });

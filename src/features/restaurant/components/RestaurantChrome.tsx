@@ -1,7 +1,7 @@
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
+
+import { NavigationMenuButton } from "@/features/shell/components/NavigationMenu";
 import { PropsWithChildren } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -9,7 +9,7 @@ import { ConnectionBanner } from "@/features/restaurant/components/ConnectionBan
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { restaurantRoleLabel } from "@/features/restaurant/logic/restaurantRoles";
 import { useAppearance } from "@/theme/AppearanceProvider";
-import { radii, spacing, typography } from "@/theme/tokens";
+import { spacing, typography } from "@/theme/tokens";
 
 /** Top bar and connectivity banner around every restaurant screen. */
 export function RestaurantChrome({ children, showProfileButton = true }: PropsWithChildren<{ showProfileButton?: boolean }>) {
@@ -20,6 +20,7 @@ export function RestaurantChrome({ children, showProfileButton = true }: PropsWi
   return (
     <SafeAreaView edges={["top"]} style={[styles.root, { backgroundColor: palette.background }]}>
       <View style={[styles.bar, { backgroundColor: palette.surface, borderBottomColor: palette.border }]}>
+        {showProfileButton && <NavigationMenuButton/>}
         <View style={styles.titles}>
           <Text numberOfLines={1} style={[styles.title, { color: palette.onSurface }]}>
             {title}
@@ -28,13 +29,7 @@ export function RestaurantChrome({ children, showProfileButton = true }: PropsWi
             {restaurantRoleLabel(restaurant.roles)}
           </Text>
         </View>
-        {showProfileButton ? <Pressable
-          accessibilityLabel="Open profile"
-          onPress={() => router.navigate("/(restaurant)/more")}
-          style={[styles.profileButton, { borderColor: palette.border, backgroundColor: palette.surfaceContainer }]}
-        >
-          <MaterialCommunityIcons color={palette.onSurface} name="account-circle-outline" size={24} />
-        </Pressable> : null}
+
       </View>
       <ConnectionBanner />
       <View style={styles.content}>{children}</View>
@@ -53,14 +48,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   content: { flex: 1 },
-  profileButton: {
-    alignItems: "center",
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    height: 34,
-    justifyContent: "center",
-    width: 34,
-  },
   root: { flex: 1 },
   subtitle: { fontFamily: typography.fontFamily.regular, fontSize: typography.size.tiny },
   title: { fontFamily: typography.fontFamily.semibold, fontSize: typography.size.body },

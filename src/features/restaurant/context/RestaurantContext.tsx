@@ -18,6 +18,7 @@ import { useRootPosBootstrapSnapshot } from "@/sync/PosBootstrapSnapshot";
 
 /** The cashier/waiter's own POS shift, from bootstrap.pos_session. */
 export type RestaurantShift = {
+  cashier_full_name?: string | null;
   cashier?: string;
   ready: boolean;
   has_opening_entry: boolean;

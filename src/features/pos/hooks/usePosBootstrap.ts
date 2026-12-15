@@ -30,7 +30,7 @@ export type PosBootstrapState = {
   isScopeInvalidated?: boolean;
   isStale?: boolean;
   lastUpdated?: number | null;
-  reload: (options?: { full?: boolean; paymentsOnly?: boolean }) => void | Promise<void>;
+  reload: (options?: { full?: boolean; paymentsOnly?: boolean; selectProfile?: string }) => void | Promise<void>;
 };
 
 /** Alias kept for shell consumers; configuration and catalogue share one snapshot. */
@@ -381,10 +381,17 @@ export function usePosBootstrap(options?: {
   });
   const refreshResource = resource.refresh;
   const reload = useCallback(
-    async (options?: { full?: boolean; paymentsOnly?: boolean }) => {
+    async (options?: { full?: boolean; paymentsOnly?: boolean; selectProfile?: string }) => {
       if (options?.full) pendingFullRefreshesRef.current += 1;
       try {
-        if (options?.paymentsOnly && !options.full) {
+        if (options?.selectProfile && companyUrl && sessionId) {
+          const selected = options.selectProfile;
+          await refreshResource({afterCurrent:true, loader:async (signal) => {
+            const data = requireBootstrapPayload(await getVunaMethod<PosBootstrapData>(companyUrl, sessionId, "vunapos.api.pos.get_pos_bootstrap", {pos_profile:selected}, signal));
+            if (data.pos_profile.name !== selected) throw new Error("The selected profile is unavailable.");
+            return withSyncMetadata(null, normalizeBootstrap(data), data.mode);
+          }});
+        } else if (options?.paymentsOnly && !options.full) {
           await refreshResource({afterCurrent: true, loader: (signal, cached) => load(signal, cached, true)});
         } else {
           await refreshResource({ afterCurrent: options?.full === true });
@@ -393,7 +400,7 @@ export function usePosBootstrap(options?: {
         if (options?.full) pendingFullRefreshesRef.current -= 1;
       }
     },
-    [refreshResource, load],
+    [refreshResource, load, companyUrl, sessionId],
   );
   // Older cached bootstrap responses predate the normalized top-level field.
   // Normalize after reading the cache as well as inside `load`, so a valid

@@ -6,20 +6,26 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
 } from "react-native";
 import { Text } from "react-native-paper";
 
 import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { useToast } from "@/components/feedback/ToastProvider";
+import {
+  ShiftForm,
+  ShiftBalanceList,
+  ShiftClosingTotals,
+  ShiftBalance,
+} from "@/features/pos/components/ShiftForm";
 import { ShiftCashDrops } from "@/features/pos/components/ShiftCashDrops";
+import { ShiftDialogSurface } from "@/features/pos/components/ShiftDialogSurface";
 import { formatPosCurrency } from "@/features/pos/currency";
 import { useClosePosShift } from "@/features/pos/hooks/useClosePosShift";
 import { usePosClosingPreview } from "@/features/pos/hooks/usePosClosingPreview";
 import { PosClosingPreviewInvoice, PosSession } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
-import { radii, spacing, typography } from "@/theme/tokens";
+import { radii, shiftActionColors, spacing, typography } from "@/theme/tokens";
 
 type PosCloseShiftScreenProps = {
   currency?: string;
@@ -42,7 +48,8 @@ export function PosCloseShiftScreen({
   onShiftClosed,
   posProfile,
 }: PosCloseShiftScreenProps) {
-  const { palette } = useAppearance();
+  const { palette, appearance } = useAppearance();
+  const actionColors = shiftActionColors[appearance === "dark" ? "dark" : "light"];
   const toast = useToast();
   const preview = usePosClosingPreview(posProfile);
   const closeShift = useClosePosShift();
@@ -79,7 +86,7 @@ export function PosCloseShiftScreen({
     return countedAmounts[modeOfPayment] ?? formatAmountInput(expectedAmount);
   }
 
-  function reviewCounts() {
+  async function reviewCounts() {
     if (!preview.data) return;
 
     for (const payment of preview.data.payments) {
@@ -104,7 +111,7 @@ export function PosCloseShiftScreen({
 
     closeShift.clearError();
     setValidationError(null);
-    setConfirmationVisible(true);
+    await confirmClose();
   }
 
   async function confirmClose() {
@@ -134,391 +141,359 @@ export function PosCloseShiftScreen({
 
   return (
     <>
-      <KeyboardAwareFormScroll
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        style={{ backgroundColor: palette.background }}
+      <View
+        style={{ flex: 1, filter: confirmationVisible ? [{ blur: 4 }] : [] }}
       >
-        <View style={styles.header}>
-          <View style={styles.heading}>
-            <Text style={[styles.title, { color: palette.onSurface }]}>
-              Close POS Shift
-            </Text>
-            <Text
-              style={[styles.description, { color: palette.onSurfaceMuted }]}
-            >
-              Reconcile the till and close {posProfile}.
-            </Text>
-          </View>
-        </View>
-
-        {preview.isLoading ? (
-          <View style={styles.loadingState}>
-            <ActivityIndicator color={palette.primary} />
-            <Text style={[styles.stateText, { color: palette.onSurfaceMuted }]}>
-              Loading shift totals…
-            </Text>
-          </View>
-        ) : preview.error ? (
-          <StateCard message={preview.error} palette={palette} tone="error">
-            <Pressable
-              accessibilityLabel="Retry closing preview"
-              accessibilityRole="button"
-              onPress={preview.reload}
-              style={[styles.retryButton, { borderColor: palette.border }]}
-            >
-              <Text
-                style={[styles.backButtonLabel, { color: palette.onSurface }]}
-              >
-                Retry
+        <KeyboardAwareFormScroll
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          style={{ backgroundColor: palette.background }}
+        >
+          <View style={styles.header}>
+            <View style={styles.heading}>
+              <Text style={[styles.title, { color: palette.onSurface }]}>
+                Shift overview
               </Text>
-            </Pressable>
-          </StateCard>
-        ) : preview.data ? (
-          <>
-            <View style={styles.summaryGrid}>
-              <SummaryCard
-                label="Invoices"
-                value={String(preview.data.invoice_count)}
-              />
-              <SummaryCard
-                label="Net sales"
-                value={formatPosCurrency(
-                  preview.data.net_total,
-                  currency,
-                  currencyPrecision,
-                )}
-              />
-              <SummaryCard
-                label="Grand total"
-                value={formatPosCurrency(
-                  preview.data.grand_total,
-                  currency,
-                  currencyPrecision,
-                )}
-              />
+              <Text
+                style={[styles.description, { color: palette.onSurfaceMuted }]}
+              >
+                {posProfile}
+              </Text>
             </View>
-            {(preview.data.cash_drop_controls || !!preview.data.cash_drops?.length) && (
-              <ShiftCashDrops
-                preview={preview.data}
-                currency={currency}
-                precision={currencyPrecision}
-                disabled={closeShift.isClosing}
-                onBanked={preview.reload}
-                onRecorded={(mode) => {
-                  setCountedAmounts(old => {
-                    const next = { ...old };
-                    delete next[mode];
-                    return next;
-                  });
-                  preview.reload();
-                }}
-              />
-            )}
-            {preview.data.payment_activity ? (
+          </View>
+
+          {preview.isLoading ? (
+            <View style={styles.loadingState}>
+              <ActivityIndicator color={palette.primary} />
+              <Text
+                style={[styles.stateText, { color: palette.onSurfaceMuted }]}
+              >
+                Loading shift totals…
+              </Text>
+            </View>
+          ) : preview.error ? (
+            <StateCard message={preview.error} palette={palette} tone="error">
+              <Pressable
+                accessibilityLabel="Retry closing preview"
+                accessibilityRole="button"
+                onPress={preview.reload}
+                style={[styles.retryButton, { borderColor: palette.border }]}
+              >
+                <Text
+                  style={[styles.backButtonLabel, { color: palette.onSurface }]}
+                >
+                  Retry
+                </Text>
+              </Pressable>
+            </StateCard>
+          ) : preview.data ? (
+            <>
+              <View style={styles.summaryGrid}>
+                <SummaryCard
+                  label="Invoices"
+                  value={String(preview.data.invoice_count)}
+                />
+                <SummaryCard
+                  label="Net sales"
+                  value={formatPosCurrency(
+                    preview.data.net_total,
+                    currency,
+                    currencyPrecision,
+                  )}
+                />
+                <SummaryCard
+                  label="Grand total"
+                  value={formatPosCurrency(
+                    preview.data.grand_total,
+                    currency,
+                    currencyPrecision,
+                  )}
+                />
+              </View>
+              {(preview.data.cash_drop_controls ||
+                !!preview.data.cash_drops?.length) && (
+                <ShiftCashDrops
+                  preview={preview.data}
+                  currency={currency}
+                  precision={currencyPrecision}
+                  disabled={closeShift.isClosing}
+                  onBanked={preview.reload}
+                  onRecorded={(mode) => {
+                    setCountedAmounts((old) => {
+                      const next = { ...old };
+                      delete next[mode];
+                      return next;
+                    });
+                    preview.reload();
+                  }}
+                />
+              )}
+              {preview.data.payment_activity ? (
+                <View
+                  style={[
+                    styles.activityCard,
+                    {
+                      backgroundColor: palette.surfaceContainer,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.sectionTitle, { color: palette.onSurface }]}
+                  >
+                    Shift payment activity
+                  </Text>
+                  <Text
+                    style={[
+                      styles.activityDescription,
+                      { color: palette.onSurfaceMuted },
+                    ]}
+                  >
+                    Credit sales are reported as sales, but only their deposits
+                    are included in cash received. Reconciled credits are
+                    allocations only.
+                  </Text>
+                  <View style={styles.activityGrid}>
+                    <ActivityValue
+                      label="Checkout collections"
+                      value={preview.data.payment_activity.sales_collected}
+                      currency={currency}
+                      currencyPrecision={currencyPrecision}
+                    />
+                    <ActivityValue
+                      label="Credit sales"
+                      value={preview.data.payment_activity.credit_sales}
+                      currency={currency}
+                      currencyPrecision={currencyPrecision}
+                    />
+                    <ActivityValue
+                      label="Credit outstanding"
+                      value={preview.data.payment_activity.credit_outstanding}
+                      currency={currency}
+                      currencyPrecision={currencyPrecision}
+                    />
+                    <ActivityValue
+                      label="Old invoice payments"
+                      value={
+                        preview.data.payment_activity
+                          .outstanding_invoice_payments
+                      }
+                      currency={currency}
+                      currencyPrecision={currencyPrecision}
+                    />
+                    <ActivityValue
+                      label="Customer advances"
+                      value={preview.data.payment_activity.customer_advances}
+                      currency={currency}
+                      currencyPrecision={currencyPrecision}
+                    />
+                    <ActivityValue
+                      label="Credits reconciled"
+                      value={
+                        preview.data.payment_activity
+                          .reconciled_existing_credits
+                      }
+                      currency={currency}
+                      currencyPrecision={currencyPrecision}
+                    />
+                    <ActivityValue
+                      label="Cash received"
+                      value={preview.data.payment_activity.cash_received}
+                      currency={currency}
+                      currencyPrecision={currencyPrecision}
+                    />
+                  </View>
+                </View>
+              ) : null}
               <View
                 style={[
-                  styles.activityCard,
+                  styles.salesCard,
                   {
                     backgroundColor: palette.surfaceContainer,
                     borderColor: palette.border,
                   },
                 ]}
               >
-                <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
-                  Shift payment activity
-                </Text>
-                <Text
-                  style={[styles.activityDescription, { color: palette.onSurfaceMuted }]}
-                >
-                  Credit sales are reported as sales, but only their deposits are
-                  included in cash received. Reconciled credits are allocations only.
-                </Text>
-                <View style={styles.activityGrid}>
-                  <ActivityValue
-                    label="Checkout collections"
-                    value={preview.data.payment_activity.sales_collected}
-                    currency={currency}
-                    currencyPrecision={currencyPrecision}
-                  />
-                  <ActivityValue
-                    label="Credit sales"
-                    value={preview.data.payment_activity.credit_sales}
-                    currency={currency}
-                    currencyPrecision={currencyPrecision}
-                  />
-                  <ActivityValue
-                    label="Credit outstanding"
-                    value={preview.data.payment_activity.credit_outstanding}
-                    currency={currency}
-                    currencyPrecision={currencyPrecision}
-                  />
-                  <ActivityValue
-                    label="Old invoice payments"
-                    value={preview.data.payment_activity.outstanding_invoice_payments}
-                    currency={currency}
-                    currencyPrecision={currencyPrecision}
-                  />
-                  <ActivityValue
-                    label="Customer advances"
-                    value={preview.data.payment_activity.customer_advances}
-                    currency={currency}
-                    currencyPrecision={currencyPrecision}
-                  />
-                  <ActivityValue
-                    label="Credits reconciled"
-                    value={preview.data.payment_activity.reconciled_existing_credits}
-                    currency={currency}
-                    currencyPrecision={currencyPrecision}
-                  />
-                  <ActivityValue
-                    label="Cash received"
-                    value={preview.data.payment_activity.cash_received}
-                    currency={currency}
-                    currencyPrecision={currencyPrecision}
-                  />
-                </View>
-              </View>
-            ) : null}
-            <View
-              style={[
-                styles.salesCard,
-                {
-                  backgroundColor: palette.surfaceContainer,
-                  borderColor: palette.border,
-                },
-              ]}
-            >
-              <View style={styles.salesHeading}>
-                <View style={styles.heading}>
+                <View style={styles.salesHeading}>
+                  <View style={styles.heading}>
+                    <Text
+                      style={[
+                        styles.sectionTitle,
+                        { color: palette.onSurface },
+                      ]}
+                    >
+                      Sales in this shift
+                    </Text>
+                    <Text
+                      style={[
+                        styles.paymentMeta,
+                        { color: palette.onSurfaceMuted },
+                      ]}
+                    >
+                      Invoices included in this closing reconciliation.
+                    </Text>
+                  </View>
                   <Text
-                    style={[styles.sectionTitle, { color: palette.onSurface }]}
+                    style={[styles.salesCount, { color: palette.onSurface }]}
                   >
-                    Sales in this shift
+                    {preview.data.invoice_count} total
                   </Text>
-                  <Text
+                </View>
+                {shiftInvoices.length > MAX_VISIBLE_SHIFT_SALES ? (
+                  <ScrollView
+                    contentContainerStyle={styles.salesList}
+                    nestedScrollEnabled
+                    showsVerticalScrollIndicator
+                    style={styles.salesListViewport}
+                    testID="shift-sales-scroll"
+                  >
+                    {saleRows}
+                  </ScrollView>
+                ) : shiftInvoices.length ? (
+                  <View style={styles.salesList}>{saleRows}</View>
+                ) : (
+                  <View
                     style={[
-                      styles.paymentMeta,
-                      { color: palette.onSurfaceMuted },
+                      styles.noSalesState,
+                      { backgroundColor: palette.surface },
                     ]}
                   >
-                    Invoices included in this closing reconciliation.
-                  </Text>
-                </View>
-                <Text style={[styles.salesCount, { color: palette.onSurface }]}>
-                  {preview.data.invoice_count} total
-                </Text>
+                    <Text
+                      style={[
+                        styles.paymentMeta,
+                        { color: palette.onSurfaceMuted },
+                      ]}
+                    >
+                      No submitted VunaPOS invoices belong to this opening
+                      session yet.
+                    </Text>
+                  </View>
+                )}
               </View>
-              {shiftInvoices.length > MAX_VISIBLE_SHIFT_SALES ? (
-                <ScrollView
-                  contentContainerStyle={styles.salesList}
-                  nestedScrollEnabled
-                  showsVerticalScrollIndicator
-                  style={styles.salesListViewport}
-                  testID="shift-sales-scroll"
-                >
-                  {saleRows}
-                </ScrollView>
-              ) : shiftInvoices.length ? (
-                <View style={styles.salesList}>{saleRows}</View>
-              ) : (
-                <View
+              <View style={styles.actionRow}>
+                <Pressable
+                  accessibilityLabel="Refresh shift totals"
+                  accessibilityRole="button"
+                  onPress={preview.reload}
                   style={[
-                    styles.noSalesState,
-                    { backgroundColor: palette.surface },
+                    styles.refreshButton,
+                    styles.actionButton,
+                    { borderColor: palette.border },
+                  ]}
+                >
+                  <MaterialCommunityIcons
+                    color={palette.onSurface}
+                    name="refresh"
+                    size={18}
+                  />
+                  <Text
+                    style={[
+                      styles.backButtonLabel,
+                      { color: palette.onSurface },
+                    ]}
+                  >
+                    Refresh totals
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel="Close POS shift"
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setValidationError(null);
+                    setConfirmationVisible(true);
+                  }}
+                  style={[
+                    styles.reviewButton,
+                    styles.actionButton,
+                    { backgroundColor: actionColors.background },
                   ]}
                 >
                   <Text
-                    style={[styles.paymentMeta, { color: palette.onSurfaceMuted }]}
+                    style={[
+                      styles.reviewButtonLabel,
+                      { color: actionColors.foreground },
+                    ]}
                   >
-                    No submitted VunaPOS invoices belong to this opening session
-                    yet.
+                    Close POS Shift
                   </Text>
-                </View>
-              )}
-            </View>
-            <View
-              style={[
-                styles.reconciliationCard,
-                {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
-                },
-              ]}
+                </Pressable>
+              </View>
+            </>
+          ) : (
+            <StateCard
+              message="Unable to load closing summary."
+              palette={palette}
+              tone="error"
+            />
+          )}
+        </KeyboardAwareFormScroll>
+      </View>
+      {preview.data && confirmationVisible ? (
+        <Modal
+          transparent
+          animationType="fade"
+          onRequestClose={() => {
+            if (!closeShift.isClosing) setConfirmationVisible(false);
+          }}
+        >
+          <ShiftDialogSurface>
+            <ShiftForm
+              title="Close your shift"
+              cashier={preview.data.cashier_full_name}
+              profile={posProfile}
+              action={closeShift.isClosing ? "Closing…" : "Close shift"}
+              actionLabel="Close POS Shift"
+              disabled={closeShift.isClosing}
+              onSubmit={() => void reviewCounts()}
+              onDismiss={() => {
+                if (!closeShift.isClosing) setConfirmationVisible(false);
+              }}
             >
-              <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
-                Payment reconciliation
-              </Text>
-              {validationError ? (
+              <Text style={{ color: palette.onSurface }}>Closing balances</Text>
+              <ShiftBalanceList>
+                {preview.data.payments.map((p) => {
+                  const raw = countedAmount(
+                    p.mode_of_payment,
+                    p.expected_amount,
+                  );
+                  const count = parseAmountInput(raw);
+                  const money = (v: number) =>
+                    formatPosCurrency(v, currency, currencyPrecision);
+                  return (
+                    <ShiftBalance
+                      key={p.mode_of_payment}
+                      name={p.mode_of_payment}
+                      currency={currency}
+                      detail={`Expected ${money(p.expected_amount)} · ${count === null ? "Awaiting count" : count === p.expected_amount ? "Matched" : money(Math.abs(count - p.expected_amount)) + (count < p.expected_amount ? " short" : " over")}`}
+                      value={raw}
+                      accessibilityLabel={`Counted amount ${p.mode_of_payment}`}
+                      editable={!closeShift.isClosing}
+                      onChangeText={(value) =>
+                        setCountedAmounts((current) => ({
+                          ...current,
+                          [p.mode_of_payment]: formatAmountInput(value),
+                        }))
+                      }
+                    />
+                  );
+                })}
+              </ShiftBalanceList>
+              <ShiftClosingTotals payments={preview.data.payments}
+                counted={(name, expected) => parseAmountInput(countedAmount(name, expected))}
+                money={value => formatPosCurrency(value, currency, currencyPrecision)} />
+              {!preview.data.payments.length && (
+                <Text>No payment modes need closing reconciliation.</Text>
+              )}
+              {(validationError || closeShift.error) && (
                 <StateCard
-                  message={validationError}
+                  message={validationError || closeShift.error || ""}
                   palette={palette}
                   tone="error"
                 />
-              ) : null}
-              {preview.data.payments.length ? (
-                preview.data.payments.map((payment) => {
-                  const rawAmount = countedAmount(
-                    payment.mode_of_payment,
-                    payment.expected_amount,
-                  );
-                  const counted = parseAmountInput(rawAmount);
-                  const difference =
-                    rawAmount.trim() && counted !== null
-                      ? counted - payment.expected_amount
-                      : null;
-                  return (
-                    <View
-                      key={payment.mode_of_payment}
-                      style={[
-                        styles.paymentRow,
-                        {
-                          backgroundColor: palette.surfaceContainer,
-                          borderColor: palette.borderSubtle,
-                        },
-                      ]}
-                    >
-                      <View style={styles.paymentHeading}>
-                        <Text
-                          style={[
-                            styles.paymentMode,
-                            { color: palette.onSurface },
-                          ]}
-                        >
-                          {payment.mode_of_payment}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.paymentMeta,
-                            { color: palette.onSurfaceMuted },
-                          ]}
-                        >
-                          Expected{" "}
-                          {formatPosCurrency(
-                            payment.expected_amount,
-                            currency,
-                            currencyPrecision,
-                          )}
-                        </Text>
-                      </View>
-                      <TextInput
-                        accessibilityLabel={`Counted amount ${payment.mode_of_payment}`}
-                        inputMode="decimal"
-                        keyboardType="decimal-pad"
-                        onChangeText={(value) =>
-                          setCountedAmounts((current) => ({
-                            ...current,
-                            [payment.mode_of_payment]: formatAmountInput(value),
-                          }))
-                        }
-                        placeholder="Counted amount"
-                        placeholderTextColor={palette.onSurfaceMuted}
-                        style={[
-                          styles.countedInput,
-                          {
-                            backgroundColor: palette.surface,
-                            borderColor: palette.border,
-                            color: palette.onSurface,
-                          },
-                        ]}
-                        value={rawAmount}
-                      />
-                      <Text
-                        style={[
-                          styles.paymentMeta,
-                          { color: palette.onSurfaceMuted },
-                        ]}
-                      >
-                        Difference:{" "}
-                        {difference === null
-                          ? "-"
-                          : formatPosCurrency(
-                              difference,
-                              currency,
-                              currencyPrecision,
-                            )}
-                      </Text>
-                    </View>
-                  );
-                })
-              ) : (
-                <Text
-                  style={[
-                    styles.paymentMeta,
-                    { color: palette.onSurfaceMuted },
-                  ]}
-                >
-                  No payment modes need closing reconciliation.
-                </Text>
               )}
-            </View>
-            <View style={styles.actionRow}>
-              <Pressable
-                accessibilityLabel="Refresh shift totals"
-                accessibilityRole="button"
-                onPress={preview.reload}
-                style={[
-                  styles.refreshButton,
-                  styles.actionButton,
-                  { borderColor: palette.border },
-                ]}
-              >
-                <MaterialCommunityIcons
-                  color={palette.onSurface}
-                  name="refresh"
-                  size={18}
-                />
-                <Text
-                  style={[styles.backButtonLabel, { color: palette.onSurface }]}
-                >
-                  Refresh totals
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityLabel="Close POS shift"
-                accessibilityRole="button"
-                onPress={reviewCounts}
-                style={[
-                  styles.reviewButton,
-                  styles.actionButton,
-                  { backgroundColor: palette.error },
-                ]}
-              >
-                <Text
-                  style={[styles.reviewButtonLabel, { color: palette.onPrimary }]}
-                >
-                  Close POS Shift
-                </Text>
-              </Pressable>
-            </View>
-          </>
-        ) : (
-          <StateCard
-            message="Unable to load closing summary."
-            palette={palette}
-            tone="error"
-          />
-        )}
-      </KeyboardAwareFormScroll>
-      {preview.data ? (
-        <CloseShiftCountConfirmationDialog
-          countedAmounts={preview.data.payments.map((payment) => ({
-            countedAmount: parseAmountInput(
-              countedAmount(payment.mode_of_payment, payment.expected_amount),
-            ),
-            expectedAmount: payment.expected_amount,
-            modeOfPayment: payment.mode_of_payment,
-          }))}
-          currency={currency}
-          currencyPrecision={currencyPrecision}
-          error={closeShift.error}
-          grandTotal={preview.data.grand_total}
-          invoiceCount={preview.data.invoice_count}
-          isClosing={closeShift.isClosing}
-          onConfirm={() => void confirmClose()}
-          onDismiss={() => setConfirmationVisible(false)}
-          visible={confirmationVisible}
-        />
+            </ShiftForm>
+          </ShiftDialogSurface>
+        </Modal>
       ) : null}
     </>
   );
@@ -657,187 +632,6 @@ function ShiftSaleCard({
   );
 }
 
-function CloseShiftCountConfirmationDialog({
-  countedAmounts,
-  currency,
-  currencyPrecision,
-  error,
-  grandTotal,
-  invoiceCount,
-  isClosing,
-  onConfirm,
-  onDismiss,
-  visible,
-}: {
-  countedAmounts: {
-    countedAmount: number | null;
-    expectedAmount: number;
-    modeOfPayment: string;
-  }[];
-  currency: string;
-  currencyPrecision: number;
-  error: string | null;
-  grandTotal: number;
-  invoiceCount: number;
-  isClosing: boolean;
-  onConfirm: () => void;
-  onDismiss: () => void;
-  visible: boolean;
-}) {
-  const { palette } = useAppearance();
-
-  return (
-    <Modal
-      animationType="fade"
-      onRequestClose={onDismiss}
-      presentationStyle="overFullScreen"
-      statusBarTranslucent
-      transparent
-      visible={visible}
-    >
-      <View style={[styles.modalBackdrop, { backgroundColor: palette.scrim }]}>
-        <Pressable
-          accessibilityLabel="Dismiss shift count review"
-          onPress={onDismiss}
-          style={StyleSheet.absoluteFill}
-        />
-        <View
-          accessibilityViewIsModal
-          style={[
-            styles.confirmationDialog,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <Text
-            style={[styles.confirmationTitle, { color: palette.onSurface }]}
-          >
-            Close this POS shift?
-          </Text>
-          <Text style={[styles.description, { color: palette.onSurfaceMuted }]}>
-            Review the shift summary before closing. A new POS Opening Entry
-            will be required before making another sale.
-          </Text>
-          <View style={styles.confirmationSummary}>
-            <ConfirmationValue label="Invoices" value={String(invoiceCount)} />
-            <ConfirmationValue
-              label="Grand total"
-              value={formatPosCurrency(grandTotal, currency, currencyPrecision)}
-            />
-          </View>
-          <View
-            style={[styles.confirmedCounts, { borderColor: palette.border }]}
-          >
-            <Text
-              style={[
-                styles.confirmedCountsTitle,
-                { color: palette.onSurfaceMuted },
-              ]}
-            >
-              Counted amounts
-            </Text>
-            {countedAmounts.map((payment) => {
-              const difference =
-                payment.countedAmount === null
-                  ? null
-                  : payment.countedAmount - payment.expectedAmount;
-              return (
-                <View key={payment.modeOfPayment} style={styles.confirmedRow}>
-                  <Text
-                    style={[styles.paymentMeta, { color: palette.onSurface }]}
-                  >
-                    {payment.modeOfPayment}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.confirmedAmount,
-                      { color: palette.onSurface },
-                    ]}
-                  >
-                    {payment.countedAmount === null
-                      ? "-"
-                      : formatPosCurrency(
-                          payment.countedAmount,
-                          currency,
-                          currencyPrecision,
-                        )}{" "}
-                    {difference === null ? null : (
-                      <Text
-                        style={[
-                          styles.confirmedDifference,
-                          { color: palette.onSurfaceMuted },
-                        ]}
-                      >
-                        (
-                        {formatPosCurrency(
-                          difference,
-                          currency,
-                          currencyPrecision,
-                        )}{" "}
-                        difference)
-                      </Text>
-                    )}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-          {error ? (
-            <StateCard message={error} palette={palette} tone="error" />
-          ) : null}
-          <View style={styles.confirmationActions}>
-            <Pressable
-              accessibilityLabel="Cancel closing POS shift"
-              accessibilityRole="button"
-              onPress={onDismiss}
-              style={[styles.backButton, { borderColor: palette.border }]}
-            >
-              <Text style={[styles.backButtonLabel, { color: palette.onSurface }]}>Cancel</Text>
-            </Pressable>
-            <Pressable
-              accessibilityLabel="Close POS Shift"
-              accessibilityRole="button"
-              disabled={isClosing}
-              onPress={onConfirm}
-              style={[
-                styles.closeButton,
-                { backgroundColor: palette.error },
-                isClosing && styles.disabled,
-              ]}
-            >
-              {isClosing ? (
-                <ActivityIndicator color={palette.onPrimary} size="small" />
-              ) : (
-                <Text
-                  style={[
-                    styles.reviewButtonLabel,
-                    { color: palette.onPrimary },
-                  ]}
-                >
-                  Close POS Shift
-                </Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  );
-}
-
-function ConfirmationValue({ label, value }: { label: string; value: string }) {
-  const { palette } = useAppearance();
-  return (
-    <View style={styles.confirmationValue}>
-      <Text style={[styles.summaryLabel, { color: palette.onSurfaceMuted }]}>
-        {label}
-      </Text>
-      <Text style={[styles.summaryValue, { color: palette.onSurface }]}>
-        {value}
-      </Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   activityAmount: {
     fontFamily: typography.fontFamily.semibold,
@@ -875,75 +669,12 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.small,
   },
-  closeButton: {
-    alignItems: "center",
-    borderRadius: radii.md,
-    justifyContent: "center",
-    minHeight: 44,
-    minWidth: 132,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
   content: { flexGrow: 1, gap: spacing.lg, padding: spacing.md },
-  confirmationActions: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-  },
-  confirmationDialog: {
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    gap: spacing.md,
-    padding: spacing.lg,
-    width: "100%",
-  },
-  confirmationSummary: { flexDirection: "row", gap: spacing.lg },
-  confirmationTitle: {
-    fontFamily: typography.fontFamily.semibold,
-    fontSize: 20,
-  },
-  confirmationValue: { flex: 1, gap: 2 },
-  confirmedAmount: {
-    flexShrink: 1,
-    fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.small,
-    textAlign: "right",
-  },
-  confirmedCounts: {
-    borderTopWidth: 1,
-    gap: spacing.xs,
-    paddingTop: spacing.sm,
-  },
-  confirmedCountsTitle: {
-    fontFamily: typography.fontFamily.medium,
-    fontSize: typography.size.tiny,
-    textTransform: "uppercase",
-  },
-  confirmedDifference: {
-    fontFamily: typography.fontFamily.regular,
-    fontSize: typography.size.tiny,
-  },
-  confirmedRow: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    gap: spacing.md,
-    justifyContent: "space-between",
-  },
-  countedInput: {
-    borderRadius: radii.md,
-    borderWidth: 1,
-    fontFamily: typography.fontFamily.regular,
-    fontSize: typography.size.body,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-  },
   description: {
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.small,
     lineHeight: typography.lineHeight.body,
   },
-  disabled: { opacity: 0.5 },
   header: { alignItems: "flex-start", flexDirection: "row", gap: spacing.md },
   heading: { flex: 1, gap: 4 },
   loadingState: {
@@ -952,32 +683,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     justifyContent: "center",
   },
-  modalBackdrop: {
-    alignItems: "center",
-    flex: 1,
-    justifyContent: "center",
-    padding: spacing.lg,
-  },
-  paymentHeading: { gap: 2 },
   paymentMeta: {
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.small,
-  },
-  paymentMode: {
-    fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.body,
-  },
-  paymentRow: {
-    borderRadius: radii.md,
-    borderWidth: 1,
-    gap: spacing.sm,
-    padding: spacing.sm,
-  },
-  reconciliationCard: {
-    borderRadius: radii.md,
-    borderWidth: 1,
-    gap: spacing.sm,
-    padding: spacing.md,
   },
   actionButton: { flex: 1, minHeight: 44 },
   actionRow: { flexDirection: "row", gap: spacing.sm },
@@ -1009,7 +717,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   reviewButtonLabel: {
-    fontFamily: typography.fontFamily.semibold,
+    fontWeight: "700",
     fontSize: typography.size.small,
   },
   noSalesState: { borderRadius: radii.sm, padding: spacing.sm },

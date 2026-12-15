@@ -1,6 +1,10 @@
 import { cleanup, fireEvent, render } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 
+jest.mock("react-native-safe-area-context", () =>
+  require("react-native-safe-area-context/jest/mock").default,
+);
+
 jest.mock("react-native-paper", () => ({
   Text: require("react-native").Text,
 }));
@@ -103,9 +107,9 @@ describe("PosCloseShiftScreen", () => {
       <PosCloseShiftScreen onBackToPos={onBackToPos} posProfile="POS-001" />,
     );
 
-    expect(screen.getByText("Close POS Shift")).toBeTruthy();
+    expect(screen.getByText("Shift overview")).toBeTruthy();
     expect(
-      screen.getByText("Reconcile the till and close POS-001."),
+      screen.getByText("POS-001"),
     ).toBeTruthy();
 
     expect(screen.queryByRole("button", { name: "Back to POS" })).toBeNull();
@@ -354,12 +358,13 @@ describe("PosCloseShiftScreen", () => {
       />,
     );
 
-    expect(screen.getByText("Payment reconciliation")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Close POS shift" }));
+    expect(screen.getByText("Closing balances")).toBeTruthy();
     expect(screen.getByLabelText("Counted amount Cash").props.value).toBe(
       "100",
     );
     expect(screen.getByLabelText("Counted amount Card").props.value).toBe("0");
-    expect(screen.getAllByText("Difference: KES 0.00")).toHaveLength(2);
+    expect(screen.getAllByText(/Matched/)).toHaveLength(2);
 
     await fireEvent.changeText(
       screen.getByLabelText("Counted amount Cash"),
@@ -369,7 +374,11 @@ describe("PosCloseShiftScreen", () => {
     expect(screen.getByLabelText("Counted amount Cash").props.value).toBe(
       "80.5",
     );
-    expect(screen.getByText("Difference: -KES 19.50")).toBeTruthy();
+    expect(screen.getByText(/19.50 short/)).toBeTruthy();
+    expect(screen.getByText("This ends your shift.")).toBeTruthy();
+    expect(screen.getByText("Total counted")).toBeTruthy();
+    expect(screen.getByText(/^KES\s*80\.50$/)).toBeTruthy();
+    expect(screen.getByText(/^-KES\s*19\.50$/)).toBeTruthy();
 
     await fireEvent.changeText(
       screen.getByLabelText("Counted amount Cash"),
@@ -378,7 +387,7 @@ describe("PosCloseShiftScreen", () => {
     expect(screen.getByLabelText("Counted amount Cash").props.value).toBe(
       "1,200.50",
     );
-    expect(screen.getByText("Difference: KES 1,100.50")).toBeTruthy();
+    expect(screen.getByText(/1,100.50 over/)).toBeTruthy();
   });
 
   it("requires a valid non-negative count before showing the confirmation review", async () => {
@@ -414,12 +423,13 @@ describe("PosCloseShiftScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByRole("button", { name: "Close POS shift" }));
     await fireEvent.changeText(
       screen.getByLabelText("Counted amount Cash"),
       "",
     );
     await fireEvent.press(
-      screen.getByRole("button", { name: "Close POS shift" }),
+      screen.getByRole("button", { name: "Close POS Shift" }),
     );
     expect(screen.getByText("Enter a counted amount for Cash.")).toBeTruthy();
     expect(
@@ -433,7 +443,7 @@ describe("PosCloseShiftScreen", () => {
       "-5",
     );
     await fireEvent.press(
-      screen.getByRole("button", { name: "Close POS shift" }),
+      screen.getByRole("button", { name: "Close POS Shift" }),
     );
     expect(
       screen.getByText("Enter a valid counted amount for Cash."),
@@ -473,26 +483,16 @@ describe("PosCloseShiftScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByRole("button", { name: "Close POS shift" }));
     await fireEvent.changeText(
       screen.getByLabelText("Counted amount Cash"),
       "90",
     );
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Close POS shift" }),
-    );
-
-    expect(
-      screen.getByText(
-        "Review the shift summary before closing. A new POS Opening Entry will be required before making another sale.",
-      ),
-    ).toBeTruthy();
-    expect(screen.getAllByText("KES 580.00")).toHaveLength(2);
-    expect(screen.getByText(/\(−?KES|\(-KES/)).toBeTruthy();
-
+    expect(screen.getByText(/10.00 short/)).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Cancel closing POS shift" }),
     );
-    expect(screen.queryByText("Counted amounts")).toBeNull();
+    expect(screen.queryByText("Closing balances")).toBeNull();
   });
 
   it("submits reviewed balances and hands the closed session to the workspace", async () => {
@@ -551,12 +551,10 @@ describe("PosCloseShiftScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByRole("button", { name: "Close POS shift" }));
     await fireEvent.changeText(
       screen.getByLabelText("Counted amount Cash"),
       "80.50",
-    );
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Close POS shift" }),
     );
     await fireEvent.press(
       screen.getByRole("button", { name: "Close POS Shift" }),
@@ -632,10 +630,7 @@ describe("PosCloseShiftScreen", () => {
 
     closeShiftState.isClosing = false;
     mockUseNetworkStatus.mockReturnValue({ connectionStatus: "offline" });
-    await fireEvent.changeText(
-      screen.getByLabelText("Counted amount Cash"),
-      "98",
-    );
+    await screen.rerender(<PosCloseShiftScreen onBackToPos={onBackToPos} posProfile="POS-001" />);
 
     expect(
       screen.getByRole("button", { name: "Close POS Shift", disabled: false }),

@@ -30,6 +30,7 @@ jest.mock("@/features/shell/components/AppShell", () => ({
     onOrderTypeChange,
     onTabChange,
     orderType,
+    shiftCashier,
     showBottomNavigation = true,
   }: {
     children: React.ReactNode;
@@ -37,12 +38,14 @@ jest.mock("@/features/shell/components/AppShell", () => ({
     onTabChange: (tab: "Home" | "Invoices" | "Customers") => void;
     orderType: "Invoice" | "Order";
     showBottomNavigation?: boolean;
+    shiftCashier?: string;
   }) => {
     const { Pressable, Text, View } = require("react-native");
 
     return (
       <View>
         <Text>{`Current order type: ${orderType}`}</Text>
+        {shiftCashier && <Text>{shiftCashier}</Text>}
         <Pressable
           accessibilityRole="button"
           onPress={() =>
@@ -144,7 +147,7 @@ jest.mock("@/features/pos/hooks/usePosBootstrap", () => ({
           ? (next as { pos_session?: unknown }).pos_session
           : current.pos_session,
       }));
-      return data;
+      return {...data, pos_profile:{navigation_access:{sales:true, customers:true, receive:true, history:true, reconcile:true}, ...data.pos_profile}};
     })(),
     error: null,
     isLoading: false,
@@ -1161,7 +1164,7 @@ describe("PosWorkspaceScreen", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getAllByText("Start POS shift")).toHaveLength(2),
+      expect(screen.getByRole("button", { name: "Start POS shift" })).toBeTruthy(),
     );
   });
 
@@ -1170,6 +1173,14 @@ describe("PosWorkspaceScreen", () => {
     const screen = await render(<PosWorkspaceScreen />);
     expect(screen.getByText("Checking POS session…")).toBeTruthy();
     expect(screen.queryByText("POS home")).toBeNull();
+  });
+
+  it("shows the cashier once in the workspace header before opening a shift", async () => {
+    mockInitialSession = { ready: false, status: "OPENING_REQUIRED", cashier_full_name: "Alex Doe" };
+    const screen = await render(<PosWorkspaceScreen />);
+    expect(screen.getByText("Open your shift")).toBeTruthy();
+    expect(screen.getAllByText("Alex Doe")).toHaveLength(1);
+    expect(screen.queryByText("Cashier")).toBeNull();
   });
 
   it("keeps an active checkout mounted when session verification temporarily becomes unknown", async () => {
@@ -1207,7 +1218,7 @@ describe("PosWorkspaceScreen", () => {
       });
     });
     expect(screen.getByLabelText("Checkout note").props.value).toBe("Cashier draft");
-    expect(screen.getAllByText("Start POS shift")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Start POS shift" })).toBeTruthy();
     expect(screen.getByText("Checkout ready: no")).toBeTruthy();
 
     await act(async () => {
@@ -1315,8 +1326,10 @@ describe("PosWorkspaceScreen", () => {
         pos_session: { has_opening_entry: false, ready: false, status: "OPENING_REQUIRED" },
       });
     });
+    expect(screen.queryByText("Open invoices")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Start POS shift"));
     await waitFor(() => expect(screen.getByText("POS home")).toBeTruthy());
+    expect(screen.getByText("Open invoices")).toBeTruthy();
 
     await act(async () => {
       mockSetConfigData?.({
@@ -1326,6 +1339,7 @@ describe("PosWorkspaceScreen", () => {
       });
     });
     expect(screen.getByLabelText("Start POS shift")).toBeTruthy();
+    expect(screen.queryByText("Open invoices")).toBeNull();
   });
 
   it("opens the Customer tab only after the POS Profile enables customer management", async () => {
@@ -1340,7 +1354,7 @@ describe("PosWorkspaceScreen", () => {
     expect(screen.getByText("Customers enabled")).toBeTruthy();
   });
 
-  it("keeps a reached Customer tab in its disabled state when the profile denies management", async () => {
+  it("returns to Home when the profile denies a requested Customer tab", async () => {
     const screen = await render(<PosWorkspaceScreen />);
 
     await fireEvent.press(
@@ -1349,7 +1363,8 @@ describe("PosWorkspaceScreen", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Open customers" }),
     );
-    expect(screen.getByText("Customers disabled")).toBeTruthy();
+    expect(screen.queryByText("Customers disabled")).toBeNull();
+    expect(screen.getByRole("button", {name:"Enable customer management"})).toBeTruthy();
   });
 
   it("returns to the Customer directory with its current view state after opening a customer", async () => {

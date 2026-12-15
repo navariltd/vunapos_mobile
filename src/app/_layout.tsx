@@ -1,3 +1,4 @@
+import {NavigationAccessBoundary} from "@/features/shell/components/NavigationAccessBoundary";
 import {
   Inter_400Regular,
   Inter_500Medium,
@@ -92,7 +93,7 @@ function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
               onSignOut={signOut}
               value={posBootstrap}
             >
-              <Stack screenOptions={{ headerShown: false }}>
+              <NavigationAccessBoundary><Stack screenOptions={{ headerShown: false }}>
                 <Stack.Screen name="index" />
                 <Stack.Screen name="(auth)" />
                 <Stack.Protected guard={authState === "signedIn"}>
@@ -101,7 +102,7 @@ function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
                   <Stack.Screen name="stock-new" options={{ gestureEnabled: false }} />
                   <Stack.Screen name="stock-document" options={{gestureEnabled:false}} />
                 </Stack.Protected>
-              </Stack>
+              </Stack></NavigationAccessBoundary>
             </PosBootstrapSnapshotBoundary>
           ) : null}
           {launchVisible ? (

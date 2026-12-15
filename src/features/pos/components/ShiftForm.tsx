@@ -98,6 +98,7 @@ export function ShiftForm({
           <Text
             accessibilityRole="header"
             style={{
+              flexShrink: 1,
               fontSize: 24,
               fontWeight: "600",
               color: palette.onSurface,
@@ -123,13 +124,16 @@ export function ShiftForm({
         </View>
         <ShiftProfilePicker profile={profile} readOnly={Boolean(onDismiss)} onPending={setSwitching} />
         {children}
+        <View style={{ marginTop: phone ? "auto" : 0, gap: 8 }}>
+        {onDismiss && (
+          <Text style={{ textAlign: "center", fontSize: 12, color: palette.onSurfaceMuted }}>This ends your shift.</Text>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
           disabled={disabled || switching}
           onPress={onSubmit}
           style={{
-            marginTop: phone ? "auto" : 0,
             minHeight: 48,
             alignItems: "center",
             justifyContent: "center",
@@ -148,9 +152,37 @@ export function ShiftForm({
             {action}
           </Text>
         </Pressable>
+        </View>
       </View>
     </KeyboardAwareFormScroll>
   );
+}
+
+export function ShiftClosingTotals({ payments, counted, money }: {
+  payments: ReadonlyArray<{ mode_of_payment: string; expected_amount: number }>;
+  counted: (name: string, expected: number) => number | null;
+  money: (amount: number) => string;
+}) {
+  const { palette } = useAppearance();
+  let total = 0, expected = 0, complete = true;
+  for (const row of payments) {
+    const amount = counted(row.mode_of_payment, row.expected_amount);
+    if (amount === null || amount < 0) complete = false;
+    else total += amount;
+    expected += row.expected_amount;
+  }
+  return <View style={{ gap: 4, borderTopWidth: 1, borderColor: palette.border, paddingTop: 12 }}>
+    {[
+      ["Total counted", complete ? money(total) : "Awaiting count"],
+      ["Difference", complete ? money(total - expected) : "—"],
+    ].map(([label, value], i) => {
+      const style = { color: palette.onSurface, fontWeight: i === 0 ? "600" as const : "400" as const };
+      return <View key={label} style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+        <Text style={style}>{label}</Text>
+        <Text style={[style, { textAlign: "right", flexShrink: 1, fontVariant: ["tabular-nums"] }]}>{value}</Text>
+      </View>;
+    })}
+  </View>;
 }
 
 export function ShiftBalance({
@@ -183,7 +215,7 @@ export function ShiftBalance({
       }}
     >
       {phone ? (
-        <Text pointerEvents="none" style={{ alignSelf: "flex-start", marginHorizontal: 8, paddingHorizontal: 4, marginBottom: -8, zIndex: 1, fontSize: 12, fontWeight: "500", color: active ? accent : palette.onSurfaceMuted, backgroundColor: palette.surface }}>
+        <Text pointerEvents="none" style={{ alignSelf: "flex-start", marginHorizontal: 8, paddingHorizontal: 4, marginBottom: -8, zIndex: 1, fontSize: 12, fontWeight: "700", color: active ? accent : palette.onSurfaceMuted, backgroundColor: palette.surface }}>
           {name}
         </Text>
       ) : <View style={{ flex: 1 }}>

@@ -8,6 +8,7 @@ import {
   ShiftForm,
   ShiftBalance,
   ShiftBalanceList,
+  ShiftClosingTotals,
 } from "@/features/pos/components/ShiftForm";
 import { ShiftCashDrops } from "@/features/pos/components/ShiftCashDrops";
 import { ShiftDialogSurface } from "@/features/pos/components/ShiftDialogSurface";
@@ -218,6 +219,9 @@ export function RestaurantCloseShiftScreen() {
                   );
                 })}
               </ShiftBalanceList>
+              <ShiftClosingTotals payments={data.payments} counted={(name, expected) =>
+                counted[name] ? parseOpeningAmount(counted[name]) : expected
+              } money={money} />
               {error ? <HelperText type="error">{error}</HelperText> : null}
             </ShiftForm>
           </ShiftDialogSurface>

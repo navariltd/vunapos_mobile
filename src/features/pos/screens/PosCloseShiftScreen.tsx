@@ -15,6 +15,7 @@ import { useToast } from "@/components/feedback/ToastProvider";
 import {
   ShiftForm,
   ShiftBalanceList,
+  ShiftClosingTotals,
   ShiftBalance,
 } from "@/features/pos/components/ShiftForm";
 import { ShiftCashDrops } from "@/features/pos/components/ShiftCashDrops";
@@ -476,28 +477,9 @@ export function PosCloseShiftScreen({
                   );
                 })}
               </ShiftBalanceList>
-              <Text style={{ color: palette.onSurface }}>
-                Total counted:{" "}
-                {preview.data.payments.every(
-                  (p) =>
-                    parseAmountInput(
-                      countedAmount(p.mode_of_payment, p.expected_amount),
-                    ) !== null,
-                )
-                  ? formatPosCurrency(
-                      preview.data.payments.reduce(
-                        (sum, p) =>
-                          sum +
-                          (parseAmountInput(
-                            countedAmount(p.mode_of_payment, p.expected_amount),
-                          ) ?? 0),
-                        0,
-                      ),
-                      currency,
-                      currencyPrecision,
-                    )
-                  : "Awaiting count"}
-              </Text>
+              <ShiftClosingTotals payments={preview.data.payments}
+                counted={(name, expected) => parseAmountInput(countedAmount(name, expected))}
+                money={value => formatPosCurrency(value, currency, currencyPrecision)} />
               {!preview.data.payments.length && (
                 <Text>No payment modes need closing reconciliation.</Text>
               )}

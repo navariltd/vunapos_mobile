@@ -375,6 +375,10 @@ describe("PosCloseShiftScreen", () => {
       "80.5",
     );
     expect(screen.getByText(/19.50 short/)).toBeTruthy();
+    expect(screen.getByText("This ends your shift.")).toBeTruthy();
+    expect(screen.getByText("Total counted")).toBeTruthy();
+    expect(screen.getByText(/^KES\s*80\.50$/)).toBeTruthy();
+    expect(screen.getByText(/^-KES\s*19\.50$/)).toBeTruthy();
 
     await fireEvent.changeText(
       screen.getByLabelText("Counted amount Cash"),

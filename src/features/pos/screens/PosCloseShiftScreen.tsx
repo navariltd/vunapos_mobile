@@ -25,7 +25,7 @@ import { useClosePosShift } from "@/features/pos/hooks/useClosePosShift";
 import { usePosClosingPreview } from "@/features/pos/hooks/usePosClosingPreview";
 import { PosClosingPreviewInvoice, PosSession } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
-import { radii, spacing, typography } from "@/theme/tokens";
+import { radii, shiftActionColors, spacing, typography } from "@/theme/tokens";
 
 type PosCloseShiftScreenProps = {
   currency?: string;
@@ -48,7 +48,8 @@ export function PosCloseShiftScreen({
   onShiftClosed,
   posProfile,
 }: PosCloseShiftScreenProps) {
-  const { palette } = useAppearance();
+  const { palette, appearance } = useAppearance();
+  const actionColors = shiftActionColors[appearance === "dark" ? "dark" : "light"];
   const toast = useToast();
   const preview = usePosClosingPreview(posProfile);
   const closeShift = useClosePosShift();
@@ -404,13 +405,13 @@ export function PosCloseShiftScreen({
                   style={[
                     styles.reviewButton,
                     styles.actionButton,
-                    { backgroundColor: palette.error },
+                    { backgroundColor: actionColors.background },
                   ]}
                 >
                   <Text
                     style={[
                       styles.reviewButtonLabel,
-                      { color: palette.onPrimary },
+                      { color: actionColors.foreground },
                     ]}
                   >
                     Close POS Shift
@@ -716,7 +717,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   reviewButtonLabel: {
-    fontFamily: typography.fontFamily.semibold,
+    fontWeight: "700",
     fontSize: typography.size.small,
   },
   noSalesState: { borderRadius: radii.sm, padding: spacing.sm },

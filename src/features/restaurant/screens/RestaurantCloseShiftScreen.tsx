@@ -24,11 +24,12 @@ import { formatMoney } from "@/features/restaurant/format";
 import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource";
 import { parseOpeningAmount } from "@/features/restaurant/logic/shift";
 import { useAppearance } from "@/theme/AppearanceProvider";
-import { radii, spacing, typography } from "@/theme/tokens";
+import { radii, shiftActionColors, spacing, typography } from "@/theme/tokens";
 
 /** Count the drawer per payment mode and close the user's own POS shift. */
 export function RestaurantCloseShiftScreen() {
-  const { palette } = useAppearance();
+  const { palette, appearance } = useAppearance();
+  const actionColors = shiftActionColors[appearance === "dark" ? "dark" : "light"];
   const toast = useToast();
   const restaurant = useRestaurant();
   const fetcher = useCallback(
@@ -159,6 +160,10 @@ export function RestaurantCloseShiftScreen() {
             </Button>
           ) : null}
           <Button
+            mode="contained"
+            buttonColor={actionColors.background}
+            textColor={actionColors.foreground}
+            labelStyle={{ fontWeight: "700" }}
             disabled={closing || preview.isLoading || !!preview.error}
             onPress={() => setShowCounts(true)}
           >

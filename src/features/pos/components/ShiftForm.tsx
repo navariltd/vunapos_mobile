@@ -145,7 +145,7 @@ export function ShiftForm({
         >
           <Text
             style={{
-              fontWeight: "600",
+              fontWeight: "700",
               color: shiftActionColors[dark ? "dark" : "light"].foreground,
             }}
           >
@@ -196,7 +196,7 @@ export function ShiftBalance({
   const [focused, setFocused] = useState(false);
   const phone = useWindowDimensions().width < 600;
   const active = phone && focused && input.editable !== false;
-  const accent = shiftActionColors[appearance === "dark" ? "dark" : "light"].background;
+  const accent = shiftActionColors[appearance === "dark" ? "dark" : "light"].focus;
   const hint = detail && (
     <Text style={{ color: palette.onSurfaceMuted, fontSize: 12, ...(phone && { marginStart: 8, marginTop: 4 }) }}>{detail}</Text>
   );

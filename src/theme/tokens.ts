@@ -110,4 +110,7 @@ export const typography = {
   },
 } as const;
 
-export const shiftActionColors = {light: {background:"#C54514", foreground:"#FFFFFF"},dark:{background:"#F58C54",foreground:"#191B1D"}} as const;
+export const shiftActionColors = {
+  light: { background: "#F58C54", foreground: "#191B1D", focus: "#C54514" },
+  dark: { background: "#C54514", foreground: "#FFFFFF", focus: "#F58C54" },
+} as const;

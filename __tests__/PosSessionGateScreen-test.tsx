@@ -84,15 +84,15 @@ describe("PosSessionGateScreen", () => {
     const cashInput = screen.getByLabelText("Cash opening balance");
     expect(cashInput).toHaveProp("value", "0");
     await fireEvent(cashInput, "focus");
-    expect(screen.getByText("Cash")).toHaveStyle({ color: shiftActionColors.light.background });
-    expect(screen.getByText("Card")).not.toHaveStyle({ color: shiftActionColors.light.background });
+    expect(screen.getByText("Cash")).toHaveStyle({ color: shiftActionColors.light.focus });
+    expect(screen.getByText("Card")).not.toHaveStyle({ color: shiftActionColors.light.focus });
     expect(cashInput).toHaveProp("value", "");
     await fireEvent.changeText(
       cashInput,
       "1200.50",
     );
     await fireEvent(cashInput, "blur");
-    expect(screen.getByText("Cash")).not.toHaveStyle({ color: shiftActionColors.light.background });
+    expect(screen.getByText("Cash")).not.toHaveStyle({ color: shiftActionColors.light.focus });
     await fireEvent.press(screen.getByLabelText("Start POS shift"));
 
     await waitFor(() =>

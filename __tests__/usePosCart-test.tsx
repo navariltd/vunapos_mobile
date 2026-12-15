@@ -954,6 +954,76 @@ describe("usePosCart", () => {
     expect(hook.result.current.isUpdating).toBe(false);
   });
 
+  it("updates quantities immediately and coalesces rapid edits without accepting stale totals", async () => {
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.add(item); });
+    mockPreviewVunaMethod.mockClear();
+    let finishFirst!: (value: unknown) => void;
+    let finishLast!: (value: unknown) => void;
+    mockPreviewVunaMethod
+      .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishLast = resolve; }));
+    const edits: Promise<unknown>[] = [];
+    await act(async () => {
+      edits.push(hook.result.current.updateQuantity(item.item_code, 2));
+      edits.push(hook.result.current.updateQuantity(item.item_code, 3));
+      edits.push(hook.result.current.updateQuantity(item.item_code, 4));
+    });
+    expect(hook.result.current.items[0]).toMatchObject({ qty: 4, amount: 500 });
+    expect(hook.result.current.isUpdating).toBe(false);
+    expect(hook.result.current.needsPricing).toBe(true);
+    expect(hook.result.current.confirmedPreview).toBeNull();
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(1);
+    await act(async () => { finishFirst({ items: [{ ...item, qty: 2 }], taxes: [], totals: {} }); });
+    expect(hook.result.current.items[0].qty).toBe(4);
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(mockPreviewVunaMethod.mock.calls[1][3].items)[0].qty).toBe(4);
+    await act(async () => {
+      finishLast({ items: [{ ...item, qty: 4 }], taxes: [], totals: { grand_total: 500 } });
+      await Promise.all(edits);
+    });
+    expect(hook.result.current.needsPricing).toBe(false);
+    expect(hook.result.current.isBackgroundRefreshing).toBe(false);
+  });
+
+  it("rejects excessive local quantities before changing the cart or requesting pricing", async () => {
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.add(item); });
+    mockPreviewVunaMethod.mockClear();
+    let warning: string | undefined;
+    await act(async () => { warning = await hook.result.current.updateQuantity(item.item_code, 100); });
+    expect(warning).toContain("available");
+    expect(hook.result.current.items[0].qty).toBe(1);
+    expect(hook.result.current.error).toBeNull();
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
+  });
+
+  it("restores the previous quantity after a live stock rejection without blocking the valid sale", async () => {
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.add(item); });
+    mockPreviewVunaMethod.mockRejectedValueOnce(new Error("Insufficient stock"));
+    let warning: string | undefined;
+    await act(async () => { warning = await hook.result.current.updateQuantity(item.item_code, 3); });
+    expect(warning).toBe("Insufficient stock");
+    expect(hook.result.current.items[0].qty).toBe(1);
+    expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.needsPricing).toBe(false);
+  });
+
+  it("retains an unpriced quantity edit on network failure for explicit retry", async () => {
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.add(item); });
+    mockPreviewVunaMethod.mockRejectedValueOnce(new Error("Network unavailable"));
+    await act(async () => { await hook.result.current.updateQuantity(item.item_code, 3); });
+    expect(hook.result.current.items[0].qty).toBe(3);
+    expect(hook.result.current.needsPricing).toBe(true);
+    expect(hook.result.current.confirmedPreview).toBeNull();
+    expect(hook.result.current.error).toBe("Network unavailable");
+    await act(async () => { await hook.result.current.retry(); });
+    expect(hook.result.current.items[0].qty).toBe(3);
+    expect(hook.result.current.needsPricing).toBe(false);
+  });
+
   it("restores an offline customer's unpriced draft and confirms it on reconnect", async () => {
     const customer = { customer: "WALK-IN", customerName: "Walk-in" };
     const options = { customer, posProfile: "POS-001", profileCompany: "A", profileWarehouse: "W" };

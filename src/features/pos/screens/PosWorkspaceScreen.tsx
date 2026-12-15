@@ -703,7 +703,10 @@ export function PosWorkspaceScreen() {
                 onUpdateBatchAllocations={cart.updateBatchAllocations}
                 onUpdateItemNote={cart.updateItemNote}
                 onUpdatePricing={cart.updatePricing}
-                onUpdateQuantity={cart.updateQuantity}
+                onUpdateQuantity={async (itemCode, quantity) => {
+                  const warning = await cart.updateQuantity(itemCode, quantity);
+                  if (warning) toast.warning(warning);
+                }}
                 onUpdateSerialAllocations={cart.updateSerialAllocations}
                 onUpdateUom={cart.updateUom}
                 orderType={orderType}

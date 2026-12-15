@@ -403,7 +403,13 @@ function CartLine({
     quantityDraftDirtyRef.current = false;
     if (quantity === item.qty) return;
     onUpdateQuantity(quantity);
-  }, [item.qty, onUpdateQuantity]);
+    // A locally rejected edit never changes item.qty, so restore its input
+    // here rather than waiting for a server response or a prop change.
+    if (maximum !== null && quantity > maximum) {
+      draftQuantityRef.current = String(item.qty);
+      setDraftQuantity(String(item.qty));
+    }
+  }, [item.qty, maximum, onUpdateQuantity]);
 
   useEffect(() => {
     const subscription = Keyboard.addListener("keyboardDidHide", () => {

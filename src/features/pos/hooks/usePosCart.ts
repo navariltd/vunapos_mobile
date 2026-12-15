@@ -890,6 +890,8 @@ export function usePosCart({
 
   async function updateQuantity(itemCode: string, quantity: number) {
     if (!Number.isFinite(quantity)) return;
+    const row = itemsRef.current.find(item => item.item_code === itemCode);
+    if (!row || quantity === row.qty) return;
     const nextItems = itemsRef.current.flatMap((item) => {
       if (item.item_code !== itemCode) return [item];
       if (quantity <= 0) return [];
@@ -899,7 +901,33 @@ export function usePosCart({
           : { ...clearTrackingAllocations(item), qty: quantity },
       ];
     });
-    if (!saveOfflineEdit(nextItems)) await refresh(nextItems);
+    if (quantity > 0 && orderType !== "Order" && row.is_stock_item && !row.allow_negative_stock && !row.is_product_bundle) {
+      const required = nextItems.filter(item => item.item_code === itemCode && !item.is_free_item)
+        .reduce((total, item) => total + item.qty * (item.conversion_factor || 1), 0);
+      const shortage = stockShortage(row.item_name, required, row.available_qty, row.stock_uom);
+      if (shortage) return shortage;
+    }
+    if (saveOfflineEdit(nextItems)) return;
+    const beforeEdit = dataRef.current;
+    const optimisticData = { ...localCart(nextItems), needsPricing: Boolean(customerRef.current && nextItems.length) };
+    itemsRef.current = nextItems;
+    dataRef.current = optimisticData;
+    setData(optimisticData);
+    // Reuse the catalogue preview queue: keep edits responsive and only send
+    // the latest basket after any in-flight preview. Checkout still requires
+    // an authoritative response; local amounts are explicitly estimates.
+    try {
+      await refresh(nextItems, customerRef.current, priceListRef.current, optimisticData, {
+        background: true,
+        catalogueAdd: true,
+        beforeAdd: beforeEdit,
+      });
+    } catch (stockError) {
+      if (dataRef.current === beforeEdit && beforeEdit.needsPricing && beforeEdit.items.length) {
+        void refresh(beforeEdit.items, customerRef.current, priceListRef.current);
+      }
+      return stockError instanceof Error ? stockError.message : "Could not update quantity.";
+    }
   }
 
   /** Stores a concise packing, handling, or cashier note with its cart item. */

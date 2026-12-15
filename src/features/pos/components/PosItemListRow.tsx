@@ -8,7 +8,7 @@ import { AvailabilityBadge, CatalogueOffer } from "./CatalogueLabels";
 import { PosStockBalanceInfo } from "@/features/pos/components/PosStockBalanceInfo";
 import { formatAvailableStock } from "@/features/pos/stockBalance";
 import { PosCatalogueItem } from "@/features/pos/types";
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosItemListRowProps = {
@@ -18,6 +18,7 @@ type PosItemListRowProps = {
   currencyPrecision?: number;
   ignoreStock?: boolean;
   isAdding?: boolean;
+  showAddProgress?: boolean;
   isOffline?: boolean;
   item: PosCatalogueItem;
   onAdd: (item: PosCatalogueItem) => void;
@@ -39,11 +40,12 @@ export const PosItemListRow = memo(function PosItemListRow({
   menuPresentation,
   ignoreStock = false,
   isAdding = false,
+  showAddProgress = false,
   isOffline = false,
   item,
   onAdd,
 }: PosItemListRowProps) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const outOfStock =
     Boolean(item.is_stock_item) &&
     !item.has_variants &&
@@ -73,7 +75,7 @@ export const PosItemListRow = memo(function PosItemListRow({
         {
           backgroundColor: palette.surface,
           borderColor: palette.borderSubtle,
-          opacity: stockBlocked || isAdding ? 0.72 : 1,
+          opacity: stockBlocked ? 0.72 : 1,
         },
       ]}
     >
@@ -117,7 +119,7 @@ export const PosItemListRow = memo(function PosItemListRow({
         </Text>
         <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>
         {menuPresentation ? <><AvailabilityBadge item={item}/>{menuPresentation.detail}</> : (<View style={styles.quantityRow}>
-          <Text
+          <Text numberOfLines={1}
             style={[
               styles.quantity,
               { color: outOfStock ? palette.error : palette.onSurfaceMuted },
@@ -126,7 +128,7 @@ export const PosItemListRow = memo(function PosItemListRow({
             {outOfStock
               ? "Out of stock"
               : item.is_stock_item
-                ? formatAvailableStock(item)
+                ? formatAvailableStock(item, true)
                 : "Non-stock item"}
           </Text>
           {item.actual_qty !== undefined && item.actual_qty !== null ? (
@@ -139,17 +141,17 @@ export const PosItemListRow = memo(function PosItemListRow({
           styles.addButton,
           {
             backgroundColor:
-              stockBlocked || isAdding
+              stockBlocked
                 ? palette.disabled
-                : palette.primary,
+                : palette.navSelected,
           },
         ]}
       >
-        {isAdding ? (
-          <ActivityIndicator color={palette.onPrimary} size="small" />
+        {isAdding || showAddProgress ? (
+          <ActivityIndicator testID={`Adding indicator ${item.item_code}`} color={palette.onSurface} size="small" />
         ) : (
           <MaterialCommunityIcons
-            color={palette.onPrimary}
+            color={stockBlocked ? palette.onSurfaceMuted : palette.primary}
             name="plus"
             size={19}
           />
@@ -188,11 +190,14 @@ const styles = StyleSheet.create({
     fontSize: typography.size.body,
   },
   price: {
+    fontVariant: ["tabular-nums"],
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.body,
   },
-  priceArea: { alignItems: "flex-end", gap: 2, minWidth: 84 },
+  priceArea: { alignItems: "flex-end", gap: 2, minWidth: 84, maxWidth: "42%" },
   quantity: {
+    flexShrink: 1,
+    fontVariant: ["tabular-nums"],
     fontFamily: typography.fontFamily.medium,
     fontSize: typography.size.tiny,
   },

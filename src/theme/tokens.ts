@@ -78,6 +78,16 @@ export const darkPalette: AppPalette = {
   warningSurface: "#4b2a0d",
 };
 
+// Retail selling opts in without recolouring other workspaces.
+export const sellingPalettes = {
+  light: { ...lightPalette, background: "#F6F7F8", surfaceContainer: "#F6F7F8",
+    border: "#E5E7EA", onSurface: "#191B1D", onSurfaceMuted: "#656A70",
+    primary: lightPalette.navActive, success: "#15803D", error: "#B91C1C" },
+  dark: { ...darkPalette, background: "#181A1C", surface: "#202225", surfaceContainer: "#292C30",
+    border: "#44484D", onSurface: "#F6F7F8", onSurfaceMuted: "#B8BDC2",
+    primary: darkPalette.navActive, success: "#83D69D", error: "#FFA5A5" },
+} satisfies Record<"light" | "dark", AppPalette>;
+
 export const spacing = {
   xs: 8,
   sm: 12,

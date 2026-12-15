@@ -712,7 +712,10 @@ export function PosWorkspaceScreen() {
                   if (warning) toast.warning(warning);
                 }}
                 onUpdateSerialAllocations={cart.updateSerialAllocations}
-                onUpdateUom={cart.updateUom}
+                onUpdateUom={async (lineId, uom) => {
+                  const warning = await cart.updateUom(lineId, uom);
+                  if (warning) toast.warning(warning);
+                }}
                 orderType={orderType}
                 posProfile={posProfile}
                 priceList={selectedPriceList}

@@ -122,8 +122,8 @@ type CartResponse = Omit<PosCartData, "items"> & {
 
 type CartRefreshOptions = {
   background?: boolean;
-  catalogueAdd?: boolean;
-  beforeAdd?: PosCartData;
+  queuedEdit?: boolean;
+  beforeEdit?: PosCartData;
 };
 
 function isStockRefusal(message: string) {
@@ -256,10 +256,10 @@ export function usePosCart({
   const [cartCacheLastUpdated, setCartCacheLastUpdated] = useState<number | null>(null);
   const requestNumber = useRef(0);
   const confirmed = useRef<ConfirmedCartPreview | null>(null);
-  const addPreview = useRef<Promise<CartResponse> | null>(null);
+  const editPreview = useRef<Promise<CartResponse> | null>(null);
   useEffect(() => () => {
     requestNumber.current++;
-    addPreview.current = null;
+    editPreview.current = null;
   }, [companyUrl, sessionId, posProfile, profileCompany, profileWarehouse]);
   const attemptedItemsRef = useRef<PosCartItem[]>([]);
   const attemptedCustomerRef = useRef<PosSaleCustomer | null>(customer);
@@ -364,10 +364,10 @@ export function usePosCart({
       if (background) setIsBackgroundRefreshing(true);
       else setIsUpdating(true);
       try {
-        if (options.catalogueAdd && addPreview.current) {
+        if (options.queuedEdit && editPreview.current) {
           // All waiting taps share the same barrier. Only the latest snapshot
           // may start another preview after the current one settles.
-          await addPreview.current.catch(() => undefined);
+          await editPreview.current.catch(() => undefined);
           if (request !== requestNumber.current) return dataRef.current;
         }
         const itemsPayload = JSON.stringify(toCartPayload(nextItems));
@@ -384,12 +384,12 @@ export function usePosCart({
             price_list: cartPriceList,
           },
         );
-        if (options.catalogueAdd) addPreview.current = task;
+        editPreview.current = task;
         let response: CartResponse & PosCheckoutPreview;
         try {
           response = await task;
         } finally {
-          if (addPreview.current === task) addPreview.current = null;
+          if (editPreview.current === task) editPreview.current = null;
         }
         const nextData = cartFromResponse(response, nextItems);
         if (request === requestNumber.current) {
@@ -420,12 +420,12 @@ export function usePosCart({
             requestError instanceof Error
               ? requestError.message
               : "Could not update the cart.";
-          // Catalogue adds retain the cashier's draft, never a rejected server
-          // response. Other edits keep their existing rollback behavior.
-          const rejectedAdd = options.beforeAdd && (isStockRefusal(message) ||
+          // Ordinary edits retain an explicitly unpriced draft on failures.
+          // Stock refusals restore the preceding snapshot only if still latest.
+          const rejectedEdit = options.beforeEdit && (isStockRefusal(message) ||
             (requestError instanceof FrappeClientError &&
               ["INSUFFICIENT_BATCH_STOCK", "INSUFFICIENT_STOCK_TO_RESERVE"].includes(requestError.domainCode ?? "")));
-          const lastValidData = (rejectedAdd && options.beforeAdd) || rollbackData || dataRef.current;
+          const lastValidData = (rejectedEdit && options.beforeEdit) || rollbackData || dataRef.current;
           itemsRef.current = lastValidData.items;
           dataRef.current = lastValidData;
           attemptedItemsRef.current = lastValidData.items;
@@ -435,7 +435,7 @@ export function usePosCart({
           // A background repair must not turn a healthy active cart into a
           // blocking error. The next user mutation or explicit retry can
           // still surface the server failure normally.
-          if (rejectedAdd) {
+          if (rejectedEdit) {
             setError(null);
             throw new Error(message);
           }
@@ -594,6 +594,53 @@ export function usePosCart({
     return true;
   }
 
+  /**
+   * Publish ordinary draft edits immediately. All edits share one preview
+   * barrier; only the newest basket can publish authoritative totals.
+   * The promise remains available for warnings, not for locking the cart UI.
+   */
+  async function editCart(
+    nextItems: PosCartItem[],
+    cartCustomer = customerRef.current,
+    onLocalApplied?: () => void,
+    throwStockRefusal = false,
+  ): Promise<PosCartData | null> {
+    confirmed.current = null;
+    if (saveOfflineEdit(nextItems, cartCustomer)) {
+      onLocalApplied?.();
+      return dataRef.current;
+    }
+    const beforeEdit = dataRef.current;
+    const optimistic = {
+      ...localCart(nextItems),
+      needsPricing: Boolean(cartCustomer && nextItems.length),
+    };
+    itemsRef.current = optimistic.items;
+    dataRef.current = optimistic;
+    setData(optimistic);
+    setIsUpdating(false);
+    onLocalApplied?.();
+    try {
+      return await refresh(nextItems, cartCustomer, priceListRef.current, optimistic, {
+        background: true,
+        queuedEdit: true,
+        // Only quantity-changing actions can roll themselves back on stock
+        // refusal. A later note/discount/tracking edit must not be discarded
+        // because an earlier quantity in its basket was rejected.
+        beforeEdit: throwStockRefusal ? beforeEdit : undefined,
+      });
+    } catch (error) {
+      // A rejected latest edit restores its preceding draft. If that draft
+      // was itself pending, validate it before allowing checkout.
+      if (dataRef.current === beforeEdit && beforeEdit.needsPricing && beforeEdit.items.length) {
+        void refresh(beforeEdit.items, cartCustomer, priceListRef.current, undefined, { background: true });
+      }
+      if (throwStockRefusal) throw error;
+      setError(error instanceof Error ? error.message : "Could not validate the cart.");
+      return null;
+    }
+  }
+
   async function add(
     item: PosCatalogueItem,
     cartCustomer = customerRef.current,
@@ -626,35 +673,7 @@ export function usePosCart({
             : cartItem,
         )
       : newItemPosition === "Bottom" ? [...current, toCartItem(itemForCart)] : [toCartItem(itemForCart), ...current];
-    // Render the local catalogue result immediately. The following preview is
-    // still authoritative, but a slow network must not make adding an item
-    // feel like the tap was ignored.
-    if (saveOfflineEdit(nextItems, cartCustomer)) {
-      onLocalAdded?.();
-      return initialUom.notice || true;
-    }
-    const beforeAdd = dataRef.current;
-    const optimisticData = { ...localCart(nextItems), needsPricing: Boolean(cartCustomer) };
-    itemsRef.current = nextItems;
-    dataRef.current = optimisticData;
-    setData(optimisticData);
-    // Acknowledge the local edit independently of the authoritative pricing
-    // promise, which callers still observe for errors and stock refusals.
-    onLocalAdded?.();
-    const nextData = await refresh(
-      nextItems,
-      cartCustomer,
-      priceListRef.current,
-      optimisticData,
-      { catalogueAdd: true, beforeAdd },
-    ).catch((stockError: unknown) => {
-      // During a burst the preceding edit may itself still need a preview.
-      // Reprice that retained basket, not the quantity the server rejected.
-      if (dataRef.current === beforeAdd && beforeAdd.needsPricing && beforeAdd.items.length) {
-        void refresh(beforeAdd.items, cartCustomer, priceListRef.current);
-      }
-      throw stockError;
-    });
+    const nextData = await editCart(nextItems, cartCustomer, onLocalAdded, true);
     if (nextData !== null) return initialUom.notice || true;
     const message = lastRefreshErrorRef.current;
     if (message) throw new Error(`Cart retained. Pricing not confirmed: ${message}`);
@@ -677,7 +696,7 @@ export function usePosCart({
   function clear() {
     confirmed.current = null;
     requestNumber.current += 1;
-    addPreview.current = null;
+    editPreview.current = null;
     const emptyCart = { items: [], taxes: [], totals: {} };
     itemsRef.current = emptyCart.items;
     attemptedItemsRef.current = emptyCart.items;
@@ -903,16 +922,17 @@ export function usePosCart({
       const shortage = stockShortage(source.item_name, required, source.available_qty, source.stock_uom);
       if (shortage) return shortage;
     }
-    if (saveOfflineEdit(nextItems)) return;
-    // Duplication remains an explicit validated action. An error keeps the
-    // original cart, never two rows with copied serial/batch selections.
-    const result = await refresh(nextItems);
-    if (!result) return lastRefreshErrorRef.current || "Unable to duplicate this line.";
+    try {
+      const result = await editCart(nextItems, customerRef.current, undefined, true);
+      if (!result) return lastRefreshErrorRef.current || "Unable to duplicate this line.";
+    } catch (error) {
+      return error instanceof Error ? error.message : "Unable to duplicate this line.";
+    }
   }
 
   async function remove(itemCode: string) {
     const nextItems = itemsRef.current.filter((item) => getCartLineId(item) !== itemCode);
-    return saveOfflineEdit(nextItems) || (await refresh(nextItems)) !== null;
+    return (await editCart(nextItems)) !== null;
   }
 
   async function updateQuantity(itemCode: string, quantity: number) {
@@ -934,25 +954,9 @@ export function usePosCart({
       const shortage = stockShortage(row.item_name, required, row.available_qty, row.stock_uom);
       if (shortage) return shortage;
     }
-    if (saveOfflineEdit(nextItems)) return;
-    const beforeEdit = dataRef.current;
-    const optimisticData = { ...localCart(nextItems), needsPricing: Boolean(customerRef.current && nextItems.length) };
-    itemsRef.current = nextItems;
-    dataRef.current = optimisticData;
-    setData(optimisticData);
-    // Reuse the catalogue preview queue: keep edits responsive and only send
-    // the latest basket after any in-flight preview. Checkout still requires
-    // an authoritative response; local amounts are explicitly estimates.
     try {
-      await refresh(nextItems, customerRef.current, priceListRef.current, optimisticData, {
-        background: true,
-        catalogueAdd: true,
-        beforeAdd: beforeEdit,
-      });
+      await editCart(nextItems, customerRef.current, undefined, true);
     } catch (stockError) {
-      if (dataRef.current === beforeEdit && beforeEdit.needsPricing && beforeEdit.items.length) {
-        void refresh(beforeEdit.items, customerRef.current, priceListRef.current);
-      }
       return stockError instanceof Error ? stockError.message : "Could not update quantity.";
     }
   }
@@ -964,7 +968,7 @@ export function usePosCart({
       setError("Item notes cannot exceed 500 characters.");
       return null;
     }
-    return refresh(
+    return editCart(
       itemsRef.current.map((item) =>
         getCartLineId(item) === itemCode
           ? { ...item, item_note: cleanNote || null }
@@ -973,12 +977,12 @@ export function usePosCart({
     );
   }
 
-  /** Sends a manual batch split to Frappe, which verifies it against live stock. */
+  /** Shows a pending batch split locally; Frappe must validate it before checkout. */
   async function updateBatchAllocations(
     itemCode: string,
     allocations: PosBatchAllocation[],
   ) {
-    return refresh(
+    return editCart(
       itemsRef.current.map((item) =>
         getCartLineId(item) === itemCode
           ? { ...item, batch_allocations: allocations }
@@ -987,12 +991,12 @@ export function usePosCart({
     );
   }
 
-  /** Sends an exact serial selection to Frappe for live warehouse validation. */
+  /** Shows pending serial selections locally, retaining live warehouse validation. */
   async function updateSerialAllocations(
     itemCode: string,
     allocations: PosSerialAllocation[],
   ) {
-    return refresh(
+    return editCart(
       itemsRef.current.map((item) =>
         getCartLineId(item) === itemCode
           ? { ...item, serial_allocations: allocations }
@@ -1016,7 +1020,7 @@ export function usePosCart({
       setError("Enter a valid non-negative pricing value.");
       return null;
     }
-    return refresh(
+    return editCart(
       itemsRef.current.map((item) => {
         if (getCartLineId(item) !== itemCode) return item;
         const priceListRate = item.price_list_rate ?? item.rate;
@@ -1058,22 +1062,35 @@ export function usePosCart({
     );
   }
 
-  /** Changes to an Item-configured UOM only; Frappe recalculates its rate, tax, and stock quantities. */
+  /** Estimates known Item UOMs locally; Frappe confirms rates, tax and stock quantities. */
   async function updateUom(itemCode: string, uom: string) {
     if (!uom) return;
-    if (connectionStatus === "offline" && customerRef.current) {
-      const row = itemsRef.current.find(item => getCartLineId(item) === itemCode);
-      const unit = row?.uoms?.find(unit => unit.uom === uom);
-      if (!row || !unit || !(unit.conversion_factor > 0)) {
-        setError("Reconnect to check this selling unit.");
-        return;
-      }
+    const row = itemsRef.current.find(item => getCartLineId(item) === itemCode);
+    if (!row || row.uom === uom) return;
+    const unit = row.uoms?.find(unit => unit.uom === uom);
+    if (unit && unit.conversion_factor > 0) {
       const rate = unit.rate ?? (row.catalogue_rate ?? row.rate) * unit.conversion_factor / (row.conversion_factor || 1);
-      saveOfflineEdit(itemsRef.current.map(item => item !== row ? item : {
+      const nextItems = itemsRef.current.map(item => item !== row ? item : {
         ...clearTrackingAllocations(item), uom, conversion_factor: unit.conversion_factor,
         rate, catalogue_rate: rate, price_list_rate: rate, catalogue_price_list_rate: rate,
         discount_amount: 0, discount_percentage: 0, pricing_override: undefined, pricing_rules: undefined,
-      }));
+      });
+      if (orderType !== "Order" && row.is_stock_item && !row.allow_negative_stock && !row.is_product_bundle) {
+        const required = nextItems.filter(item => item.item_code === row.item_code && !item.is_free_item)
+          .reduce((total, item) => total + item.qty * (item.conversion_factor || 1), 0);
+        const shortage = stockShortage(row.item_name, required, row.available_qty, row.stock_uom);
+        if (shortage) return shortage;
+      }
+      try {
+        await editCart(nextItems, customerRef.current, undefined, true);
+      } catch (error) {
+        return error instanceof Error ? error.message : "Unable to change selling unit.";
+      }
+      return;
+    }
+    // Without a known conversion factor, do not invent a local stock quantity.
+    if (connectionStatus === "offline") {
+      setError("Reconnect to check this selling unit.");
       return;
     }
     await refresh(

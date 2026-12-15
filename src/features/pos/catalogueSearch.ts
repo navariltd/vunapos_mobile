@@ -3,9 +3,12 @@ type Searchable = { item_code: string; item_name: string; barcode?: string | nul
 export function barcodeMatch(item: Searchable, query: string) {
 	const needle = query.trim().toLowerCase();
 	if (!needle) return null;
-	const codes = [item.barcode, ...(item.barcodes ?? [])];
-	if (codes.some((code) => code?.toLowerCase() === needle)) return "exact";
-	if (/^\d{4,}$/.test(needle) && codes.some((code) => code?.includes(needle))) return "partial";
+	return matchBarcode(item, needle, /^\d{4,}$/.test(needle));
+}
+
+function matchBarcode(item: Searchable, needle: string, partial: boolean) {
+	if (item.barcode?.toLowerCase() === needle || item.barcodes?.some(code => code.toLowerCase() === needle)) return "exact";
+	if (partial && (item.barcode?.includes(needle) || item.barcodes?.some(code => code.includes(needle)))) return "partial";
 	return null;
 }
 
@@ -19,9 +22,7 @@ function nearWord(a: string, b: string): boolean {
 		(a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
 }
 
-function nameSuggestion(name: string, needle: string): boolean {
-	const tokens = needle.split(/\s+/);
-	if (!tokens.every((word) => /^[\p{L}\p{N}]+$/u.test(word)) || !/\p{L}/u.test(needle)) return false;
+function nameSuggestion(name: string, tokens: string[]): boolean {
 	const words: string[] = name.match(/[\p{L}\p{N}]+/gu) ?? [];
 	if (tokens.length > words.length) return false;
 	// Reserve literal words first, so a typo cannot take a word needed by
@@ -41,15 +42,33 @@ function nameSuggestion(name: string, needle: string): boolean {
 }
 
 export function catalogueMatch(item: Searchable, query: string) {
+	return prepareCatalogueQuery(query).match(item);
+}
+
+export function prepareCatalogueQuery(query: string) {
 	const needle = query.trim().toLowerCase();
-	if (!needle) return null;
-	const barcode = barcodeMatch(item, needle);
-	if (barcode) return barcode;
-	const code = item.item_code.toLowerCase();
-	const name = item.item_name.toLowerCase();
-	if (code.startsWith(needle)) return "codePrefix";
-	if (name.includes(needle) || code.includes(needle)) return "literal";
-	return nameSuggestion(name, needle) ? "suggestion" : null;
+	const tokens = needle ? needle.split(/\s+/) : [];
+	const partial = /^\d{4,}$/.test(needle);
+	// A single short word can only match literally (already checked below).
+	const suggest = (tokens.length > 1 || needle.length >= 4) && /\p{L}/u.test(needle)
+		&& tokens.every(word => /^[\p{L}\p{N}]+$/u.test(word));
+	function match(item: Searchable) {
+		if (!needle) return null;
+		const barcode = matchBarcode(item, needle, partial);
+		if (barcode) return barcode;
+		const code = item.item_code.toLowerCase();
+		if (code.startsWith(needle)) return "codePrefix";
+		const name = item.item_name.toLowerCase();
+		if (name.includes(needle) || code.includes(needle)) return "literal";
+		return suggest && nameSuggestion(name, tokens) ? "suggestion" : null;
+	}
+	function accepts(item: Searchable) {
+		if (!needle || match(item)) return true;
+		if (tokens.length < 2) return false;
+		const text = `${item.item_name} ${item.item_code} ${item.barcode || ""}`.toLowerCase();
+		return tokens.every(word => text.includes(word));
+	}
+	return { match, accepts };
 }
 
 export function requiresManualSelection(item: Searchable, query: string) {
@@ -61,8 +80,9 @@ export function searchCatalogue<T extends Searchable>(items: T[], query: string,
 	const needle = query.trim().toLowerCase();
 	if (!needle) return items;
 	const groups: Record<string, T[]> = { exact: [], partial: [], codePrefix: [], literal: [], suggestion: [] };
+	const matcher = prepareCatalogueQuery(needle);
 	for (const item of items) {
-		const match = catalogueMatch(item, needle);
+		const match = matcher.match(item);
 		if (match) groups[match].push(item);
 		else if (includeServerMatches) groups.literal.push(item); // serial or batch
 	}

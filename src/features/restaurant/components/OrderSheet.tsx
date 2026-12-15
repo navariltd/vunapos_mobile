@@ -55,6 +55,8 @@ type OrderSheetProps = {
   title: string;
   busy: boolean;
   checking: boolean;
+  stockChanged?: boolean;
+  pendingQuantities?: ReadonlyMap<string, number>;
   readOnly: boolean;
   onClose: () => void;
   onQty: (lineId: string, qty: number) => void;
@@ -83,6 +85,8 @@ export function OrderSheet({
   title,
   busy,
   checking,
+  stockChanged,
+  pendingQuantities,
   readOnly,
   onClose,
   onQty,
@@ -170,12 +174,17 @@ export function OrderSheet({
                 />
               </View>
             ))
-          ) : (
+          ) : !pendingQuantities?.size ? (
             <View style={styles.empty}>
               <MaterialCommunityIcons color={palette.onSurfaceMuted} name="silverware-fork-knife" size={32} />
               <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>Tap menu items to add them to this order.</Text>
             </View>
-          )}
+          ) : null}
+          {pendingQuantities && Array.from(pendingQuantities, ([code, qty]) => (
+            <Text key={code} style={[styles.meta, { color: palette.onSurfaceMuted }]}>
+              {qty} × {byCode.get(code)?.item_name || code} · Checking…
+            </Text>
+          ))}
           {draft.unsent.length ? (
             <TextInput
               disabled={locked}
@@ -190,6 +199,9 @@ export function OrderSheet({
         </PosCartBody>
         {draft.unsent.length ? (
           <PosCartFooter>
+            {stockChanged && <Text accessibilityRole="alert" style={{color:palette.error}}>
+              Stock changed. Reduce the quantity in this round before placing the order.
+            </Text>}
             <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ gap: 4, paddingTop: spacing.sm }}>
             {invoice ? (
               <>

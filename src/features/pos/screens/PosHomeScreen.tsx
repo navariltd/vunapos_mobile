@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ListRenderItem,
   Pressable,
@@ -22,11 +22,15 @@ import { PosVariantPickerSheet } from "@/features/pos/components/PosVariantPicke
 import { useToast } from "@/components/feedback/ToastProvider";
 import { usePosBarcodeScan } from "@/features/pos/hooks/usePosBarcodeScan";
 import { usePosBootstrap } from "@/features/pos/hooks/usePosBootstrap";
-import { requiresManualSelection } from "../catalogueSearch";
-import { matchesCatalogueQuery, usePosItemSearch } from "@/features/pos/hooks/usePosItemSearch";
+import { prepareCatalogueQuery, requiresManualSelection } from "../catalogueSearch";
+import { usePosItemSearch } from "@/features/pos/hooks/usePosItemSearch";
 import { usePosProductBundle } from "@/features/pos/hooks/usePosProductBundle";
 import { usePosTemplateVariants } from "@/features/pos/hooks/usePosTemplateVariants";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
+import { useRetailStockRows } from "../hooks/useRetailStockRows";
+import { frappeRealtimeClient } from "@/sync/frappeRealtimeClient";
+import { restaurantWrite } from "@/features/restaurant/api/restaurantClient";
+import type { RetailReply } from "../hooks/useRetailStockRows";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
 import {
   PosCatalogueItem,
@@ -89,13 +93,14 @@ export function PosHomeScreen({
   const { palette } = useAppearance();
   const { width: windowWidth } = useWindowDimensions();
   const toast = useToast();
-  const { companyUrl } = useAppSession();
+  const { companyUrl, sessionId } = useAppSession();
   const { connectionStatus } = useNetworkStatus();
   const isOffline = connectionStatus === "offline";
   const isSalesOrder = orderType === "Order";
   const [searchQuery, setSearchQuery] = useState("");
   const [barcodeScannerVisible, setBarcodeScannerVisible] = useState(false);
   const [pendingItemCode, setPendingItemCode] = useState<string | null>(null);
+  const latestAdd = useRef(0);
   const [addError, setAddError] = useState<string | null>(null);
   const [variantTemplate, setVariantTemplate] =
     useState<PosCatalogueItem | null>(null);
@@ -119,20 +124,25 @@ export function PosHomeScreen({
     priceList: useBootstrapCatalogue ? undefined : pricingContext?.priceList,
     query: onReceiptPin && receiptPin(searchQuery) ? "" : searchQuery,
   });
-  const bootstrapItems = bootstrap.data?.items ?? [];
-  const cachedItems = itemSearch.cachedItems ?? [];
   const groups = bootstrap.data?.pos_profile.item_groups;
-  const localItems =
-    cachedItems.length > 0
-      ? cachedItems
-      : (pricingContext?.customer || pricingContext?.priceList) && !useBootstrapCatalogue ? [] : bootstrapItems;
-  const localMatches = localItems.filter((item) =>
-    (groups == null || (!!item.item_group && groups.includes(item.item_group))) && matchesCatalogueQuery(item, searchQuery),
-  );
-  const items =
-    (isOffline && !itemSearch.items.length) || (!searchQuery.trim() && !itemSearch.hasLoaded)
-      ? localMatches
-      : itemSearch.items;
+  const scopedPricing = !useBootstrapCatalogue && Boolean(pricingContext?.customer || pricingContext?.priceList);
+  const matchedItems = useMemo(() => {
+    const needsFallback = (isOffline && !itemSearch.items.length) || (!searchQuery.trim() && !itemSearch.hasLoaded);
+    if (!needsFallback) return itemSearch.items;
+    const rows = itemSearch.cachedItems?.length ? itemSearch.cachedItems : scopedPricing ? [] : bootstrap.data?.items ?? [];
+    const matcher = prepareCatalogueQuery(searchQuery);
+    return rows.filter(item => (groups == null || (!!item.item_group && groups.includes(item.item_group))) && matcher.accepts(item));
+  }, [isOffline, itemSearch.items, itemSearch.hasLoaded, itemSearch.cachedItems, searchQuery, scopedPricing, bootstrap.data?.items, groups]);
+  const profile = bootstrap.data?.pos_profile.name;
+  const bindStock = useCallback<Parameters<typeof useRetailStockRows>[2]>(fn =>
+    companyUrl && sessionId ? frappeRealtimeClient.bindSocket(companyUrl,sessionId,fn) : () => {}, [companyUrl,sessionId]);
+  const readStock = useCallback(async (codes:string[], register:boolean):Promise<RetailReply> => {
+    const c = {companyUrl:companyUrl!,sessionId:sessionId!};
+    const params = {pos_profile:profile,item_codes:codes};
+    return register ? restaurantWrite(c,"vunapos.api.item.subscribe_stock_balances",params) :
+      {mapping_revision:null,balances:await restaurantWrite(c,"vunapos.api.item.get_stock_balances",params)};
+  },[companyUrl,sessionId,profile]);
+  const items = useRetailStockRows(matchedItems, profile && !isOffline ? JSON.stringify([companyUrl,sessionId,profile]) : "", bindStock,readStock);
   const currency = bootstrap.data?.pos_profile.currency || "KES";
   const currencyPrecision = bootstrap.data?.pos_profile.currency_precision ?? 2;
   const hideImages = Boolean(bootstrap.data?.pos_profile.hide_images);
@@ -222,7 +232,6 @@ export function PosHomeScreen({
 
   const addItem = useCallback(
     async (item: PosCatalogueItem): Promise<boolean> => {
-      if (pendingItemCode) return false;
       if (item.has_variants) {
         setVariantActionError(null);
         setVariantTemplate(item);
@@ -236,9 +245,10 @@ export function PosHomeScreen({
       if (outOfStock) return false;
 
       setAddError(null);
-      setPendingItemCode(item.item_code);
+      const attempt = ++latestAdd.current;
       try {
         const added = await onAddToCart(item, currency);
+        if (attempt !== latestAdd.current) return added !== false;
         if (added === false) {
           const message = `Could not add ${item.item_name}. Please try again.`;
           setAddError(message);
@@ -252,6 +262,7 @@ export function PosHomeScreen({
         }
         return true;
       } catch (error) {
+        if (attempt !== latestAdd.current) return false;
           setAddError(
             error instanceof Error && error.message
               ? error.message
@@ -264,11 +275,9 @@ export function PosHomeScreen({
             { title: "Could not add item" },
           );
         return false;
-      } finally {
-        setPendingItemCode(null);
       }
     },
-    [currency, isOutOfStock, onAddToCart, pendingItemCode, toast],
+    [currency, isOutOfStock, onAddToCart, toast],
   );
 
   useEffect(() => {
@@ -302,8 +311,11 @@ export function PosHomeScreen({
   ]);
 
   async function selectVariant(variant: PosTemplateVariant) {
+    if (pendingItemCode) return;
+    setPendingItemCode(variant.item_code);
     setVariantActionError(null);
     const added = await addItem(variant);
+    setPendingItemCode(null);
     if (added) setVariantTemplate(null);
     else
       setVariantActionError(

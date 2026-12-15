@@ -74,6 +74,7 @@ type PosCartScreenProps = {
   priceListOptions?: PosPriceList[];
   requireManagerPinForItemRemoval?: boolean;
   requiresCustomer: boolean;
+  needsPricing?: boolean;
   showHeader?: boolean;
   sourceInvoice?: { doctype: string; name: string } | null;
   defaultPriceList?: string | null;
@@ -760,6 +761,7 @@ export function PosCartScreen({
   resolvedPriceList,
   requireManagerPinForItemRemoval = false,
   requiresCustomer,
+  needsPricing = false,
   showHeader = true,
   saleCustomer,
   sourceInvoice,
@@ -1107,8 +1109,8 @@ export function PosCartScreen({
           {error ? (
             <View style={styles.errorState}>
               <Text style={styles.errorText}>
-                That cart change could not be applied. Your last valid cart is
-                still shown. Reduce the quantity or try again.
+                {needsPricing ? "Your cart is retained. Check the items or retry pricing before checkout." :
+                  "That cart change could not be applied. Your last valid cart is still shown. Reduce the quantity or try again."}
               </Text>
               <Text style={styles.errorText}>{error}</Text>
               <Pressable
@@ -1180,7 +1182,7 @@ export function PosCartScreen({
               </Text>
             </View>
             <View style={styles.grandTotal}>
-              <Text style={styles.grandTotalLabel}>Grand total</Text>
+              <Text style={styles.grandTotalLabel}>{needsPricing ? "Estimated total" : "Grand total"}</Text>
               <Text style={styles.grandTotalAmount}>
                 {displayCurrency(totals.rounded_total ?? totals.grand_total ?? subtotal)}
               </Text>
@@ -1235,18 +1237,18 @@ export function PosCartScreen({
                 sourceInvoice ? "Continue checkout" : "Proceed to checkout"
               }
               accessibilityHint={missingCustomer ? "Select a customer to continue" : undefined}
-              disabled={isCartBusy || Boolean(error)}
+              disabled={isCartBusy || Boolean(error) || needsPricing}
               onPress={proceedToCheckout}
               style={[
                 styles.checkoutButton,
-                (isCartBusy || error || missingCustomer) &&
+                (isCartBusy || error || missingCustomer || needsPricing) &&
                   styles.checkoutButtonDisabled,
               ]}
             >
               <Text
                 style={[
                   styles.checkoutButtonLabel,
-                  (isCartBusy || error || missingCustomer) && {
+                  (isCartBusy || error || missingCustomer || needsPricing) && {
                     color: appearance === "dark" ? palette.surface : palette.onSurface,
                   },
                 ]}

@@ -15,6 +15,10 @@ jest.mock('@/services/frappeClient', () => ({
 }));
 
 const mockInvalidateReturnCache = jest.fn();
+const mockRefreshStock = jest.fn().mockResolvedValue(undefined);
+jest.mock('@/services/posInventoryRefresh', () => ({
+  refreshSoldItemStock: (...args: unknown[]) => mockRefreshStock(...args),
+}));
 jest.mock('@/services/posCacheInvalidation', () => ({
   invalidateReturnCache: (...args: unknown[]) => mockInvalidateReturnCache(...args),
 }));
@@ -44,7 +48,7 @@ describe('useCreateInvoiceReturn', () => {
   });
 
   it('creates a credit note with selected rows and a retry-safe idempotency key', async () => {
-    const response = { duplicate: false, invoice: { name: 'POS-INV-RETURN-0001' } };
+    const response = { duplicate: false, invoice: { name: 'POS-INV-RETURN-0001', items: [{ item_code: 'Milk' }] } };
     mockPostVunaMethod.mockResolvedValue(response);
     const hook = await renderHook(() => useCreateInvoiceReturn());
     let result: Awaited<ReturnType<typeof hook.result.current.create>> | undefined;
@@ -59,6 +63,9 @@ describe('useCreateInvoiceReturn', () => {
     });
 
     expect(result).toEqual(response);
+    expect(mockRefreshStock).toHaveBeenCalledWith({
+      companyUrl: 'https://vuna.example.com', sessionId: 'sid-1', posProfile: 'POS-001', items: response.invoice.items,
+    });
     expect(mockPostVunaMethod).toHaveBeenCalledWith('https://vuna.example.com', 'sid-1', 'vunapos.api.sales.create_invoice_return', {
       idempotency_key: expect.stringMatching(/^mobile-return-/),
       invoice_name: 'POS-INV-0001',

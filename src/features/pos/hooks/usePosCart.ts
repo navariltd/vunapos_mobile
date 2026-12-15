@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAppSession } from "@/features/auth/AppSessionProvider";
+import { stockShortage } from "@/features/pos/stockAvailability";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
 import {
   PosBatchAllocation,
@@ -8,6 +9,7 @@ import {
   PosCartItem,
   PosCatalogueItem,
   PosCheckoutResult,
+  PosCheckoutPreview,
   PosPricingOverride,
   PosCartSource,
   PosHeldInvoice,
@@ -23,6 +25,7 @@ import {
 } from "@/services/frappeClient";
 import { invalidateHeldInvoiceCache } from "@/services/posCacheInvalidation";
 import { posCache, PosCacheScope } from "@/services/posCache";
+import { type ConfirmedCartPreview, previewKey, toCartPayload } from "../cartPreview";
 
 const ACTIVE_CART_RESOURCE = "active-cart";
 const ACTIVE_CART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -82,6 +85,7 @@ function toCartItem(item: PosCatalogueItem): PosCartItem {
   return {
     allow_negative_stock: Boolean(item.allow_negative_stock),
     available_qty: item.actual_qty ?? null,
+    stock_uom: item.stock_uom,
     catalogue_price_list_rate: priceListRate,
     catalogue_rate: rate,
     conversion_factor: Number(item.conversion_factor || 1),
@@ -97,6 +101,7 @@ function toCartItem(item: PosCatalogueItem): PosCartItem {
 }
 
 type UsePosCartArgs = {
+  verificationKey?: string;
   newItemPosition?: string;
   customer: PosSaleCustomer | null;
   orderType?: PosOrderType;
@@ -116,7 +121,13 @@ type CartResponse = Omit<PosCartData, "items"> & {
 
 type CartRefreshOptions = {
   background?: boolean;
+  catalogueAdd?: boolean;
+  beforeAdd?: PosCartData;
 };
+
+function isStockRefusal(message: string) {
+  return /insufficient (?:batch |reserved )?stock|out of stock|negative stock|only [\d.,]+ units? (?:are |is )?available/i.test(message);
+}
 
 type RestoredInvoiceResponse = CartResponse & {
   customer_is_walkin?: boolean;
@@ -129,24 +140,6 @@ type RestoredInvoiceResponse = CartResponse & {
   checkout_field_values?: Record<string, string | number | boolean | null>;
 };
 
-function toCartPayload(items: PosCartItem[]) {
-  return items.map((item) => ({
-    batch_allocations: item.batch_allocations?.map((allocation) => ({
-      batch_no: allocation.batch_no,
-      qty: allocation.qty,
-    })),
-    item_code: item.item_code,
-    item_note: item.item_note || undefined,
-    pricing_override: item.pricing_override,
-    qty: item.qty,
-    conversion_factor:
-      Number(item.conversion_factor || 1) !== 1
-        ? item.conversion_factor
-        : undefined,
-    serial_allocations: item.serial_allocations,
-    uom: item.uom || undefined,
-  }));
-}
 
 function localCart(items: PosCartItem[]): PosCartData {
   const netTotal = items.reduce(
@@ -154,7 +147,7 @@ function localCart(items: PosCartItem[]): PosCartData {
     0,
   );
   return {
-    items,
+    items: items.map(item => ({ ...item, amount: item.qty * item.rate })),
     taxes: [],
     totals: { grand_total: netTotal, net_total: netTotal },
   };
@@ -223,6 +216,7 @@ function cartFromResponse(
 
 /** Session-only cart state calculated by Frappe after each cart change. */
 export function usePosCart({
+  verificationKey,
   newItemPosition,
   customer,
   configurationRefreshKey = 0,
@@ -255,6 +249,12 @@ export function usePosCart({
   const [cartCacheIsStale, setCartCacheIsStale] = useState(false);
   const [cartCacheLastUpdated, setCartCacheLastUpdated] = useState<number | null>(null);
   const requestNumber = useRef(0);
+  const confirmed = useRef<ConfirmedCartPreview | null>(null);
+  const addPreview = useRef<Promise<CartResponse> | null>(null);
+  useEffect(() => () => {
+    requestNumber.current++;
+    addPreview.current = null;
+  }, [companyUrl, sessionId, posProfile, profileCompany, profileWarehouse]);
   const attemptedItemsRef = useRef<PosCartItem[]>([]);
   const attemptedCustomerRef = useRef<PosSaleCustomer | null>(customer);
   const dataRef = useRef(data);
@@ -319,6 +319,8 @@ export function usePosCart({
       options: CartRefreshOptions = {},
     ): Promise<PosCartData | null> => {
       const background = options.background === true;
+      const request = ++requestNumber.current;
+      confirmed.current = null;
       if (!nextItems.length) {
         const emptyCart = localCart([]);
         itemsRef.current = emptyCart.items;
@@ -348,7 +350,6 @@ export function usePosCart({
         return null;
       }
 
-      const request = ++requestNumber.current;
       if (!holdDraftRef.current) setHoldError(null);
       attemptedItemsRef.current = nextItems;
       attemptedCustomerRef.current = cartCustomer;
@@ -357,20 +358,42 @@ export function usePosCart({
       if (background) setIsBackgroundRefreshing(true);
       else setIsUpdating(true);
       try {
-        const response = await postVunaMethod<CartResponse>(
+        if (options.catalogueAdd && addPreview.current) {
+          // All waiting taps share the same barrier. Only the latest snapshot
+          // may start another preview after the current one settles.
+          await addPreview.current.catch(() => undefined);
+          if (request !== requestNumber.current) return dataRef.current;
+        }
+        const itemsPayload = JSON.stringify(toCartPayload(nextItems));
+        const previewStartedAt = Date.now();
+        const task = postVunaMethod<CartResponse & PosCheckoutPreview>(
           companyUrl,
           sessionId,
           "vunapos.api.sales.preview_invoice",
           {
             customer: cartCustomer?.customer || undefined,
-            items: JSON.stringify(toCartPayload(nextItems)),
+            items: itemsPayload,
             ...(invoiceDoctype ? { invoice_doctype: invoiceDoctype } : {}),
             pos_profile: posProfile,
             price_list: cartPriceList,
           },
         );
+        if (options.catalogueAdd) addPreview.current = task;
+        let response: CartResponse & PosCheckoutPreview;
+        try {
+          response = await task;
+        } finally {
+          if (addPreview.current === task) addPreview.current = null;
+        }
         const nextData = cartFromResponse(response, nextItems);
         if (request === requestNumber.current) {
+          if (!invoiceDoctype && verificationKey && Number.isFinite(response.totals.grand_total)) {
+            confirmed.current = {
+              key: previewKey(companyUrl, sessionId, posProfile, verificationKey, cartCustomer.customer, cartPriceList, itemsPayload),
+              confirmedAt: previewStartedAt,
+              response,
+            };
+          }
           itemsRef.current = nextData.items;
           dataRef.current = nextData;
           setData(nextData);
@@ -391,10 +414,14 @@ export function usePosCart({
             requestError instanceof Error
               ? requestError.message
               : "Could not update the cart.";
-          // A failed preview must never become the cart state or the retry
-          // target. Keep the last server-approved cart and retry that state.
-          const lastValidData = rollbackData ?? dataRef.current;
+          // Catalogue adds retain the cashier's draft, never a rejected server
+          // response. Other edits keep their existing rollback behavior.
+          const rejectedAdd = options.beforeAdd && (isStockRefusal(message) ||
+            (requestError instanceof FrappeClientError &&
+              ["INSUFFICIENT_BATCH_STOCK", "INSUFFICIENT_STOCK_TO_RESERVE"].includes(requestError.domainCode ?? "")));
+          const lastValidData = (rejectedAdd && options.beforeAdd) || rollbackData || dataRef.current;
           itemsRef.current = lastValidData.items;
+          dataRef.current = lastValidData;
           attemptedItemsRef.current = lastValidData.items;
           attemptedCustomerRef.current = customerRef.current;
           setData(lastValidData);
@@ -402,13 +429,17 @@ export function usePosCart({
           // A background repair must not turn a healthy active cart into a
           // blocking error. The next user mutation or explicit retry can
           // still surface the server failure normally.
-          if (!background) setError(message);
+          if (rejectedAdd) {
+            setError(null);
+            throw new Error(message);
+          }
+          if (!background || lastValidData.needsPricing) setError(message);
         }
         return null;
       } finally {
         if (request === requestNumber.current) {
-          if (background) setIsBackgroundRefreshing(false);
-          else setIsUpdating(false);
+          setIsBackgroundRefreshing(false);
+          setIsUpdating(false);
         }
       }
     },
@@ -416,6 +447,7 @@ export function usePosCart({
       companyUrl,
       invalidateSession,
       invoiceDoctype,
+      verificationKey,
       posProfile,
       sessionId,
     ],
@@ -541,6 +573,21 @@ export function usePosCart({
       );
   }, [configurationRefreshKey, customerKey, priceListKey, refresh]);
 
+  function saveOfflineEdit(nextItems: PosCartItem[], cartCustomer = customerRef.current) {
+    if (connectionStatus !== "offline" || !cartCustomer || !nextItems.length) return false;
+    requestNumber.current++;
+    const draft = { ...localCart(nextItems), needsPricing: true };
+    dataRef.current = draft;
+    itemsRef.current = draft.items;
+    attemptedItemsRef.current = nextItems;
+    attemptedCustomerRef.current = cartCustomer;
+    setData(draft);
+    setError(null);
+    setIsUpdating(false);
+    setIsBackgroundRefreshing(false);
+    return true;
+  }
+
   async function add(
     item: PosCatalogueItem,
     cartCustomer = customerRef.current,
@@ -549,6 +596,13 @@ export function usePosCart({
       orderType === "Order" ? { item } : selectAvailableInitialUom(item);
     const itemForCart = initialUom.item;
     const current = itemsRef.current;
+    if (orderType !== "Order" && item.is_stock_item && !item.allow_negative_stock && !item.is_product_bundle) {
+      const matching = current.filter(row => row.item_code === item.item_code && !row.is_free_item);
+      const required = matching.reduce((qty, row) => qty + row.qty * (row.conversion_factor || 1),
+        Number(itemForCart.conversion_factor || 1));
+      const shortage = stockShortage(item.item_name, required, item.actual_qty ?? matching[0]?.available_qty, item.stock_uom);
+      if (shortage) throw new Error(shortage);
+    }
     const existing = current.find(
       (cartItem) =>
         cartItem.item_code === itemForCart.item_code &&
@@ -571,8 +625,9 @@ export function usePosCart({
     // Render the local catalogue result immediately. The following preview is
     // still authoritative, but a slow network must not make adding an item
     // feel like the tap was ignored.
-    const previousData = dataRef.current;
-    const optimisticData = localCart(nextItems);
+    if (saveOfflineEdit(nextItems, cartCustomer)) return initialUom.notice || true;
+    const beforeAdd = dataRef.current;
+    const optimisticData = { ...localCart(nextItems), needsPricing: Boolean(cartCustomer) };
     itemsRef.current = nextItems;
     dataRef.current = optimisticData;
     setData(optimisticData);
@@ -580,11 +635,19 @@ export function usePosCart({
       nextItems,
       cartCustomer,
       priceListRef.current,
-      previousData,
-    );
+      optimisticData,
+      { catalogueAdd: true, beforeAdd },
+    ).catch((stockError: unknown) => {
+      // During a burst the preceding edit may itself still need a preview.
+      // Reprice that retained basket, not the quantity the server rejected.
+      if (dataRef.current === beforeAdd && beforeAdd.needsPricing && beforeAdd.items.length) {
+        void refresh(beforeAdd.items, cartCustomer, priceListRef.current);
+      }
+      throw stockError;
+    });
     if (nextData !== null) return initialUom.notice || true;
     const message = lastRefreshErrorRef.current;
-    if (message) throw new Error(message);
+    if (message) throw new Error(`Cart retained. Pricing not confirmed: ${message}`);
     return false;
   }
 
@@ -602,7 +665,9 @@ export function usePosCart({
   }
 
   function clear() {
+    confirmed.current = null;
     requestNumber.current += 1;
+    addPreview.current = null;
     const emptyCart = { items: [], taxes: [], totals: {} };
     itemsRef.current = emptyCart.items;
     attemptedItemsRef.current = emptyCart.items;
@@ -633,6 +698,7 @@ export function usePosCart({
       );
     }
     setError(null);
+    requestNumber.current++;
     setIsUpdating(true);
     try {
       const restored = await postVunaMethod<RestoredInvoiceResponse>(
@@ -811,11 +877,8 @@ export function usePosCart({
   }
 
   async function remove(itemCode: string) {
-    return (
-      (await refresh(
-      itemsRef.current.filter((item) => item.item_code !== itemCode),
-      )) !== null
-    );
+    const nextItems = itemsRef.current.filter((item) => item.item_code !== itemCode);
+    return saveOfflineEdit(nextItems) || (await refresh(nextItems)) !== null;
   }
 
   async function updateQuantity(itemCode: string, quantity: number) {
@@ -829,7 +892,7 @@ export function usePosCart({
           : { ...clearTrackingAllocations(item), qty: quantity },
       ];
     });
-    await refresh(nextItems);
+    if (!saveOfflineEdit(nextItems)) await refresh(nextItems);
   }
 
   /** Stores a concise packing, handling, or cashier note with its cart item. */
@@ -936,6 +999,21 @@ export function usePosCart({
   /** Changes to an Item-configured UOM only; Frappe recalculates its rate, tax, and stock quantities. */
   async function updateUom(itemCode: string, uom: string) {
     if (!uom) return;
+    if (connectionStatus === "offline" && customerRef.current) {
+      const row = itemsRef.current.find(item => item.item_code === itemCode);
+      const unit = row?.uoms?.find(unit => unit.uom === uom);
+      if (!row || !unit || !(unit.conversion_factor > 0)) {
+        setError("Reconnect to check this selling unit.");
+        return;
+      }
+      const rate = unit.rate ?? (row.catalogue_rate ?? row.rate) * unit.conversion_factor / (row.conversion_factor || 1);
+      saveOfflineEdit(itemsRef.current.map(item => item !== row ? item : {
+        ...clearTrackingAllocations(item), uom, conversion_factor: unit.conversion_factor,
+        rate, catalogue_rate: rate, price_list_rate: rate, catalogue_price_list_rate: rate,
+        discount_amount: 0, discount_percentage: 0, pricing_override: undefined, pricing_rules: undefined,
+      }));
+      return;
+    }
     await refresh(
       itemsRef.current.map((item) =>
         item.item_code === itemCode
@@ -1050,6 +1128,9 @@ export function usePosCart({
     isHolding,
     isBackgroundRefreshing,
     isUpdating,
+    needsPricing: Boolean(data.needsPricing),
+    confirmedPreview: !data.needsPricing && !error && !isUpdating && !isBackgroundRefreshing && !isOffline && !sourceInvoice
+      ? confirmed.current : null,
     items: data.items,
     refresh,
     restoredCustomer,

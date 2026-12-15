@@ -62,6 +62,23 @@ describe('usePosItemSearch', () => {
     await waitFor(()=>expect(hook.result.current.items).toEqual([permitted]));
   });
 
+  it('reuses ranked rows across unrelated renders but immediately reapplies changed group permissions', async () => {
+    const milk = {item_code: 'MLK', item_name: 'Milk', item_group: 'Dairy'};
+    const initialItems = [milk];
+    const groups = ['Dairy'];
+    mockGetVunaMethod.mockResolvedValue([milk]);
+    const hook = await renderHook(({itemGroups}: {itemGroups: string[]}) =>
+      usePosItemSearch({initialItems, itemGroups, posProfile: 'POS-001', query: 'milk'}),
+      {initialProps: {itemGroups: groups}});
+    await waitFor(() => expect(hook.result.current.isLoading).toBe(false));
+    const ranked = hook.result.current.items;
+    expect(ranked).toEqual([milk]);
+    await hook.rerender({itemGroups: groups});
+    expect(hook.result.current.items).toBe(ranked);
+    await hook.rerender({itemGroups: []});
+    expect(hook.result.current.items).toEqual([]);
+  });
+
   it('does not search until the cashier enters a query', async () => {
     const hook = await renderHook(() => usePosItemSearch({ posProfile: 'POS-001', query: '   ' }));
 

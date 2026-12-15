@@ -108,6 +108,25 @@ describe("restaurant Sell screen", () => {
     await flushListLayout();
   });
 
+  it("keeps the same dish tappable while the first stock check is pending", async () => {
+    const checked = {valid:true, qsr_items:[], invoice:{items:[], taxes:[], totals:{grand_total:1010}}};
+    let finish!: () => void;
+    mockApi.validateCart.mockResolvedValue(checked).mockImplementationOnce(
+      () => new Promise(resolve => { finish = () => resolve(checked); }));
+    await render(<PaperProvider><RestaurantSellScreen /></PaperProvider>);
+    await fireEvent.press(await screen.findByLabelText("Add Beef Burger"));
+    await fireEvent.press(screen.getByLabelText("Add Beef Burger"));
+    expect(screen.getByText("Checking +2")).toBeTruthy();
+    expect(screen.getByLabelText("Cart, 0 items")).toBeTruthy();
+    expect(draftStore.getState().draft?.unsent).toEqual([]);
+    await fireEvent.press(screen.getByLabelText("Cart, 0 items"));
+    expect(screen.getByText("2 × Beef Burger · Checking…")).toBeTruthy();
+    await act(async () => finish());
+    await waitFor(() => expect(draftStore.getState().draft?.unsent[0]?.qty).toBe(2));
+    expect(screen.queryByText("2 × Beef Burger · Checking…")).toBeNull();
+    expect(mockApi.createSessionRound).not.toHaveBeenCalled();
+  });
+
   it("places a takeaway round through the shared catalogue and cart", async () => {
     mockRestaurant.profile.allow_price_list_switching = true;
     mockRestaurant.profile.allow_discount_change = true;

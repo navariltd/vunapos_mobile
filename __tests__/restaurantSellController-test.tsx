@@ -80,6 +80,31 @@ describe("restaurant sell controller", () => {
     expect(mockApi.getMenu).not.toHaveBeenCalled();
   });
 
+  it("takes the last two portions locally and rejects the third before changing the draft", async () => {
+    mockApi.getMenu.mockResolvedValue({pos_profile:"Nairobi", service_type:"Dine In", table:"T4",
+      items:[biryani], stock_snapshot:{version:1,expires:Date.now()+60000,balances:{rice:2},
+        items:{BIRYANI:{units:{Plate:1},base:{rice:1},options:{},limits:{}}}}});
+    const { result } = await setup();
+    await act(async () => { await result.current.chooseTable({name:"T4",table_label:"4"}); });
+    await waitFor(() => expect(result.current.menu.menu?.stock_snapshot).toBeTruthy());
+    await act(async () => {
+      await Promise.all([result.current.addItem(biryani), result.current.addItem(biryani), result.current.addItem(biryani)]);
+    });
+    expect(mockApi.validateCart).not.toHaveBeenCalled();
+    expect(result.current.draft?.unsent[0].qty).toBe(2);
+    expect(result.current.error).toMatch(/not enough stock/i);
+  });
+
+  it("does not queue a second dish when the first pending tap uses the last stock", async () => {
+    const { result } = await setup();
+    await act(async () => { await result.current.chooseTable({ name: "T4", table_label: "4" }); });
+    const last = { ...biryani, is_stock_item: true, actual_qty: 1, stock_uom: "Plate" };
+    await act(async () => { await Promise.all([result.current.addItem(last), result.current.addItem(last)]); });
+    expect(mockApi.validateCart).toHaveBeenCalledTimes(1);
+    expect(result.current.draft?.unsent[0].qty).toBe(1);
+    expect(result.current.error).toContain("Only 1 Plate");
+  });
+
   it("loads the menu once a table is chosen and commits only validated items", async () => {
     const { result } = await setup();
     await waitFor(() => expect(result.current.draft).not.toBeNull());
@@ -100,6 +125,28 @@ describe("restaurant sell controller", () => {
       await result.current.addItem(biryani as never);
     });
     expect(result.current.draft?.unsent[0].qty).toBe(1);
+  });
+
+  it("counts repeat taps immediately without placing or persisting unchecked dishes", async () => {
+    const {result} = await setup();
+    await waitFor(() => expect(result.current.draft).not.toBeNull());
+    await act(async () => { await result.current.chooseTable({name:"T4",table_label:"4"}); });
+    let confirm!: () => void;
+    mockApi.validateCart
+      .mockImplementationOnce(() => new Promise(resolve => { confirm = () => resolve({valid:true,invoice}); }))
+      .mockRejectedValueOnce(new RestaurantApiError("Out of rice", {code:"INSUFFICIENT_STOCK"}));
+    let taps!: Promise<void>[];
+    await act(async () => { taps = [result.current.addItem(biryani), result.current.addItem(biryani)]; });
+    expect(result.current.pendingQuantities.get("BIRYANI")).toBe(2);
+    expect(result.current.pendingCount).toBe(2);
+    expect(draftStore.getState().draft?.unsent).toEqual([]);
+    expect(await result.current.placeOrder()).toBeNull();
+    expect(mockApi.openSession).not.toHaveBeenCalled();
+    expect(mockApi.createSessionRound).not.toHaveBeenCalled();
+    await act(async () => { confirm(); await Promise.all(taps); });
+    expect(result.current.pendingCount).toBe(0);
+    expect(result.current.quantities.get("BIRYANI")).toBe(1);
+    expect(result.current.error).toBe("Out of rice");
   });
 
   it("validates a unit change on the same line and keeps the last accepted unit on rejection", async () => {

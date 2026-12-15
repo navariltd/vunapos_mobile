@@ -26,6 +26,10 @@ export function takeQueuedCheckout(companyUrl: string, sessionId: string, name: 
   return checkout;
 }
 
+export function peekQueuedCheckout(companyUrl: string, sessionId: string, name: string) {
+  return queuedCheckouts.get(key(companyUrl, sessionId, name));
+}
+
 export function clearQueuedCheckouts() {
   queuedCheckouts.clear();
 }

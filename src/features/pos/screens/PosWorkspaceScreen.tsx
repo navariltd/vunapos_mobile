@@ -195,7 +195,9 @@ export function PosWorkspaceScreen() {
       addressName,
     });
   }
+  const checkoutVerification = JSON.stringify([sessionStateKey(posSession), configurationRefreshKey]);
   const cart = usePosCart({
+    verificationKey: checkoutVerification,
     newItemPosition:posProfileConfig?.new_item_position,
     customer: saleCustomer,
     orderType,
@@ -520,6 +522,7 @@ export function PosWorkspaceScreen() {
         <ReceiptPinPrompt choose={choosePin} back={()=>setCheckoutVisible(false)}/>
       ) : checkoutVisible ? (
         <PosCheckoutScreen
+          confirmedPreview={cart.confirmedPreview}
           receiptTaxId={pinGate ? chosenPin : undefined}
           currency={cartCurrency}
           items={cart.items}
@@ -596,10 +599,7 @@ export function PosWorkspaceScreen() {
           subtotal={cart.subtotal}
           bootstrapData={workspaceConfig.data}
           transactionReady={Boolean(sessionReady && !workspaceConfig.isScopeInvalidated)}
-          sessionVerificationKey={JSON.stringify([
-            sessionStateKey(posSession),
-            configurationRefreshKey,
-          ])}
+          sessionVerificationKey={checkoutVerification}
         />
       ) : activeTab === "Home" ? (
         <>
@@ -642,7 +642,7 @@ export function PosWorkspaceScreen() {
                 items={cart.items}
                 onBack={() => cartDrawerRef.current?.close()}
                 onCheckout={() => {
-                  if (!cart.requiresCustomer && !cart.isUpdating && !cart.error)
+                  if (!cart.requiresCustomer && !cart.needsPricing && !cart.isUpdating && !cart.error)
                     setCheckoutVisible(true);
                 }}
                 onClear={async (managerPinToken) => {
@@ -706,6 +706,7 @@ export function PosWorkspaceScreen() {
                   posProfileConfig?.allow_price_list_switching,
                 )}
                 requiresCustomer={cart.requiresCustomer}
+                needsPricing={cart.needsPricing}
                 showHeader={false}
                 saleCustomer={saleCustomer}
                 sourceInvoice={cart.sourceInvoice}

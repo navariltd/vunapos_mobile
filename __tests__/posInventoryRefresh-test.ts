@@ -1,16 +1,18 @@
 jest.mock("@/services/frappeClient", () => ({
-  getVunaMethod: jest.fn(),
+  postVunaMethod: jest.fn(),
 }));
 
 const mockPatch = jest.fn();
+const mockRecover = jest.fn();
 jest.mock("@/services/posCacheInvalidation", () => ({
   patchCachedCatalogueItems: (...args: unknown[]) => mockPatch(...args),
+  markWorkspaceForStockRecovery: (...args: unknown[]) => mockRecover(...args),
 }));
 
-import { getVunaMethod } from "@/services/frappeClient";
+import { postVunaMethod } from "@/services/frappeClient";
 import { refreshSoldItemStock } from "@/services/posInventoryRefresh";
 
-const mockGet = jest.mocked(getVunaMethod);
+const mockGet = jest.mocked(postVunaMethod);
 const cartItem = (item_code: string, qty: number) =>
   ({
     allow_negative_stock: false,
@@ -30,9 +32,7 @@ describe("refreshSoldItemStock", () => {
 
   it("deduplicates item codes and patches only the affected catalogue rows", async () => {
     mockGet.mockResolvedValue({
-      actual_qty: 7,
-      price_list_rate: 12,
-      rate: 12,
+      "ITEM-A": 7, "ITEM-B": 0,
     });
 
     await refreshSoldItemStock({
@@ -40,6 +40,7 @@ describe("refreshSoldItemStock", () => {
       items: [
         cartItem("ITEM-A", 1),
         cartItem("ITEM-A", 2),
+        { item_code: "ITEM-B" },
       ],
       posProfile: "POS-1",
       sessionId: "sid-1",
@@ -49,13 +50,14 @@ describe("refreshSoldItemStock", () => {
     expect(mockGet).toHaveBeenCalledWith(
       "https://vuna.example.com",
       "sid-1",
-      "vunapos.api.item.get_item_details",
+      "vunapos.api.item.get_stock_balances",
       {
-        item_code: "ITEM-A",
+        item_codes: '["ITEM-A","ITEM-B"]',
         pos_profile: "POS-1",
       },
     );
     expect(mockPatch).toHaveBeenCalledWith({
+      posProfile: "POS-1",
       companyUrl: "https://vuna.example.com",
       sessionId: "sid-1",
       patches: [
@@ -63,8 +65,21 @@ describe("refreshSoldItemStock", () => {
           actual_qty: 7,
           item_code: "ITEM-A",
         },
+        { item_code: "ITEM-B", actual_qty: 0 },
       ],
     });
+  });
+
+  it("never treats an omitted balance as zero or publishes a partial repair", async () => {
+    mockGet.mockResolvedValue({ Milk: 0 });
+    await refreshSoldItemStock({
+      companyUrl: "https://vuna.example.com", sessionId: "sid-1", posProfile: "POS-1",
+      items: [{ item_code: "Latte", bundle_items: [{ item_code: "Milk" }] }],
+    });
+    expect(mockGet).toHaveBeenCalledWith("https://vuna.example.com", "sid-1",
+      "vunapos.api.item.get_stock_balances", { pos_profile: "POS-1", item_codes: '["Latte","Milk"]' });
+    expect(mockPatch).not.toHaveBeenCalled();
+    expect(mockRecover).toHaveBeenCalledWith("https://vuna.example.com", "sid-1");
   });
 
   it("keeps a committed sale successful when one item refresh fails", async () => {
@@ -80,5 +95,6 @@ describe("refreshSoldItemStock", () => {
     ).resolves.toBeUndefined();
 
     expect(mockPatch).not.toHaveBeenCalled();
+    expect(mockRecover).toHaveBeenCalledWith("https://vuna.example.com", "sid-1");
   });
 });

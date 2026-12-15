@@ -12,6 +12,8 @@ import {
   registerRealtimeControlRefresh,
 } from "@/sync/realtimeInvalidation";
 import {
+  POS_PAYMENT_MODES_RESOURCE,
+  POS_RESTAURANT_RESOURCE,
   POS_PROFILE_CHANGED_RESOURCE,
   POS_REFERENCE_DATA_RESOURCE,
   POS_WORKSPACE_RESOURCE,
@@ -52,6 +54,7 @@ export function usePosRealtimeCoordinator() {
     ? JSON.stringify([companyUrl, sessionId]) : null;
   const reloadCatalogue = useRef(catalogue.reload);
   const activeProfile = useRef(catalogue.data?.pos_profile?.name);
+  const activeMode = useRef(catalogue.data?.pos_profile?.pos_mode);
 
   useEffect(() => {
     reloadCatalogue.current = catalogue.reload;
@@ -59,7 +62,8 @@ export function usePosRealtimeCoordinator() {
 
   useEffect(() => {
     activeProfile.current = catalogue.data?.pos_profile?.name;
-  }, [catalogue.data?.pos_profile?.name]);
+    activeMode.current = catalogue.data?.pos_profile?.pos_mode;
+  }, [catalogue.data?.pos_profile?.name, catalogue.data?.pos_profile?.pos_mode]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -84,7 +88,11 @@ export function usePosRealtimeCoordinator() {
       (payload) => {
         if (!current) return Promise.resolve();
         const full = isFullRefreshSignal(payload);
-        return Promise.resolve(reloadCatalogue.current({ full })).then(() => undefined);
+        const signal = payload as {resource?: string; paymentsChanged?: boolean} | null;
+        const skipRestaurant = !full && signal?.resource === POS_RESTAURANT_RESOURCE && activeMode.current === "Retail";
+        if (skipRestaurant && !signal?.paymentsChanged) return Promise.resolve();
+        const paymentsOnly = !full && (signal?.resource === POS_PAYMENT_MODES_RESOURCE || skipRestaurant);
+        return Promise.resolve(reloadCatalogue.current(paymentsOnly ? {paymentsOnly: true} : { full })).then(() => undefined);
       },
     );
     const unregisterProfile = registerRealtimeControlRefresh(

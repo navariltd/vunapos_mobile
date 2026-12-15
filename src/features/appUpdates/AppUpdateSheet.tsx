@@ -94,17 +94,16 @@ function Action({ label, onPress, palette, disabled }: { label: string; onPress?
 }
 
 export function AppUpdateSheet() {
-  const { availableRelease, bytesDownloaded, checkForUpdates, dismissReadyUpdate, downloadUpdate, error, installUpdate, installAttempted, isCheckoutActive, isReadyUpdateDismissed, reopenUpdateSheet, status } = useAppUpdate();
+  const { availableRelease, bytesDownloaded, checkForUpdates, dismissReadyUpdate, downloadUpdate, error, installUpdate, installAttempted, isCheckoutActive, isReadyUpdateDismissed, status } = useAppUpdate();
   const { connectionStatus, isOnline } = useNetworkStatus();
   const offline = connectionStatus === "offline";
   const { palette } = useAppearance();
   const insets = useSafeAreaInsets();
-  const reducedMotion = useReducedMotion();
   if (!availableRelease) return null;
   const mandatory = availableRelease.mandatory;
   const waitingForConnection = offline && stageFor(status, mandatory, offline, error, installAttempted).title === "Waiting for connection";
   const visible = !isCheckoutActive && status !== "idle" && (mandatory || !isReadyUpdateDismissed);
-  const banner = !mandatory && isReadyUpdateDismissed && !isCheckoutActive && status !== "idle";
+  if (!visible) return null;
   const action = status === "available" ? { label: "Download update", onPress: () => void downloadUpdate() }
     : status === "ready" ? { label: "Install update", onPress: () => void installUpdate() }
       : status === "error" && isOnline ? { label: "Retry update", onPress: () => void (mandatory ? checkForUpdates({ force: true }) : downloadUpdate()) }
@@ -114,14 +113,6 @@ export function AppUpdateSheet() {
     : status === "verifying" ? "Verifying…" : status === "installing" ? "Opening Android installer…"
       : status === "error" && !isOnline ? "Retry when connected" : "Preparing update…";
   return <>
-    {banner ? <Animated.View entering={reducedMotion ? undefined : FadeInDown.duration(220)} style={[styles.banner, { backgroundColor: palette.surfaceContainer, borderColor: palette.borderSubtle, top: insets.top + 8 }]}>
-      <Pressable accessibilityLabel="Open app update" accessibilityRole="button" onPress={reopenUpdateSheet} style={styles.bannerButton}>
-        <MaterialCommunityIcons color={palette.primary} name={status === "ready" ? "check-circle-outline" : "download-outline"} size={20} />
-        <View style={{ flex: 1 }}><Text style={[styles.bannerTitle, { color: palette.onSurface }]}>{status === "ready" ? "Update ready to install" : status === "downloading" ? "Update downloading" : status === "error" ? "Update needs attention" : "Update available"}</Text>
-          <Text style={[styles.small, { color: palette.onSurfaceMuted }]}>Version {availableRelease.versionName}{status === "downloading" ? ` · ${Math.round(bytesDownloaded / availableRelease.fileSize * 100)}%` : ""}</Text></View>
-        <MaterialCommunityIcons color={palette.onSurfaceMuted} name="chevron-right" size={20} />
-      </Pressable>
-    </Animated.View> : null}
     <Modal animationType={mandatory ? "fade" : "slide"} onRequestClose={mandatory ? () => undefined : dismissReadyUpdate} statusBarTranslucent={mandatory} transparent={!mandatory} visible={visible}>
       {mandatory ? <View style={[styles.full, { backgroundColor: palette.surface, paddingTop: insets.top, paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
         <View style={[styles.requiredHeader, { borderBottomColor: palette.borderSubtle }]}>
@@ -175,9 +166,6 @@ const styles = StyleSheet.create({
   actionText: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
   badge: { borderRadius: 99, paddingHorizontal: 10, paddingVertical: 4, position: "absolute", right: spacing.lg, top: spacing.xxl },
   badgeText: { fontFamily: "Inter_600SemiBold", fontSize: 11 },
-  banner: { borderRadius: 14, borderWidth: 1, elevation: 8, left: spacing.md, position: "absolute", right: spacing.md, zIndex: 100 },
-  bannerButton: { alignItems: "center", flexDirection: "row", gap: spacing.sm, minHeight: 64, paddingHorizontal: spacing.md },
-  bannerTitle: { fontFamily: "Inter_600SemiBold", fontSize: 14 },
   center: { textAlign: "center" },
   close: { alignItems: "center", height: 40, justifyContent: "center", width: 40 },
   connector: { height: 2, left: -33, position: "absolute", top: 15, width: 66 },

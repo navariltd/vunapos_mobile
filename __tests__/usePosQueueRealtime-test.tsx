@@ -16,6 +16,7 @@ jest.mock("@/sync/realtimeInvalidation", () => ({
 const mockTake = jest.fn();
 jest.mock("@/sync/queuedCheckoutRegistry", () => ({
   clearQueuedCheckouts: jest.fn(),
+  peekQueuedCheckout: jest.fn(),
   takeQueuedCheckout: (...args: unknown[]) => mockTake(...args),
 }));
 
@@ -92,6 +93,15 @@ describe("usePosQueueRealtime", () => {
     });
   });
 
+  it("does not consume the cart context while the worker is still processing", async () => {
+    await renderHook(() => usePosQueueRealtime());
+    const handler = mockRegister.mock.calls[0][1];
+    await act(async () => { await handler({invoice_name: "QUEUE-1", pos_profile: "POS-1", status: "Processing"}); });
+    expect(mockInvalidateHeld).toHaveBeenCalled();
+    expect(mockTake).not.toHaveBeenCalled();
+    expect(mockRefreshStock).not.toHaveBeenCalled();
+  });
+
   it("does not refresh stock for failed queue work, but refreshes queue lists", async () => {
     mockTake.mockReturnValue({
       items: [{ item_code: "ITEM-A", qty: 2 }],
@@ -160,6 +170,7 @@ describe("usePosQueueRealtime", () => {
       companyUrl: "https://vuna.example.com",
       posProfile: "POS-1",
       sessionId: "sid-1",
+      unknownStockScope: true,
     });
     expect(mockRefreshStock).not.toHaveBeenCalled();
   });

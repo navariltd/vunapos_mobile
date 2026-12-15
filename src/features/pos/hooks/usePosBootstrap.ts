@@ -30,7 +30,7 @@ export type PosBootstrapState = {
   isScopeInvalidated?: boolean;
   isStale?: boolean;
   lastUpdated?: number | null;
-  reload: (options?: { full?: boolean }) => void | Promise<void>;
+  reload: (options?: { full?: boolean; paymentsOnly?: boolean }) => void | Promise<void>;
 };
 
 /** Alias kept for shell consumers; configuration and catalogue share one snapshot. */
@@ -280,13 +280,33 @@ export function usePosBootstrap(options?: {
         }
       : null;
   const load = useCallback(
-    async (signal: AbortSignal, cached?: PosBootstrapData | null) => {
+    async (signal: AbortSignal, cached?: PosBootstrapData | null, paymentsOnly = false) => {
       if (!companyUrl || !sessionId) {
         throw new Error(
           "Your session is no longer available. Sign in again to continue.",
         );
       }
       try {
+        if (paymentsOnly && !pendingFullRefreshesRef.current) {
+          // This job may have queued behind another refresh. Merge into its
+          // latest committed snapshot, not the one visible when we queued.
+          cached = (await posCache.read<PosBootstrapData>({
+            scope: {companyUrl, userId: sessionId, posProfile: "workspace"},
+            resource: POS_WORKSPACE_RESOURCE,
+          }))?.data;
+          if (cached?.pos_profile?.name) {
+            const config = requireBootstrapPayload(await getVunaMethod<PosBootstrapData>(
+              companyUrl, sessionId, "vunapos.api.pos.get_pos_bootstrap_config",
+              {pos_profile: cached.pos_profile.name}, signal,
+            ));
+            if (config.pos_profile.name === cached.pos_profile.name &&
+                Array.isArray(config.pos_profile.modes_of_payment)) {
+              return {...cached, payment_modes: config.payment_modes,
+                pos_profile: {...cached.pos_profile, modes_of_payment: config.pos_profile.modes_of_payment}};
+            }
+            cached = null; // Incompatible scope or shape needs an authoritative full read.
+          }
+        }
         const since = pendingFullRefreshesRef.current > 0
           ? undefined
           : cached?.lastDeltaSync ?? cached?.server_time;
@@ -361,15 +381,19 @@ export function usePosBootstrap(options?: {
   });
   const refreshResource = resource.refresh;
   const reload = useCallback(
-    async (options?: { full?: boolean }) => {
+    async (options?: { full?: boolean; paymentsOnly?: boolean }) => {
       if (options?.full) pendingFullRefreshesRef.current += 1;
       try {
-        await refreshResource({ afterCurrent: options?.full === true });
+        if (options?.paymentsOnly && !options.full) {
+          await refreshResource({afterCurrent: true, loader: (signal, cached) => load(signal, cached, true)});
+        } else {
+          await refreshResource({ afterCurrent: options?.full === true });
+        }
       } finally {
         if (options?.full) pendingFullRefreshesRef.current -= 1;
       }
     },
-    [refreshResource],
+    [refreshResource, load],
   );
   // Older cached bootstrap responses predate the normalized top-level field.
   // Normalize after reading the cache as well as inside `load`, so a valid

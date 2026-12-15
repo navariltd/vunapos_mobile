@@ -39,7 +39,11 @@ type State<T> = {
 export function usePolledResource<T>(
   key: string | null,
   fetcher: () => Promise<T>,
-  { intervalMs = RESTAURANT_POLL_INTERVAL_MS, keepPreviousData = false }: { intervalMs?: number; keepPreviousData?: boolean } = {},
+  { intervalMs = RESTAURANT_POLL_INTERVAL_MS, keepPreviousData = false, refreshWarm }: {
+    intervalMs?: number; keepPreviousData?: boolean;
+    /** Return true only if a lighter refresh handled this exact resource key. */
+    refreshWarm?: (key: string) => boolean;
+  } = {},
 ): PolledResource<T> {
   const focused = useIsFocused();
   const [state, setState] = useState<State<T>>({ key, dataKey: null, data: null, error: null, loading: Boolean(key) });
@@ -87,11 +91,12 @@ export function usePolledResource<T>(
 
   useEffect(() => {
     if (!key || !focused) return;
-    void run();
+    const refreshVisible = () => { if (!refreshWarm?.(key)) void run(); };
+    refreshVisible();
     if (!intervalMs) return;
     let timer: ReturnType<typeof setInterval> | null = null;
     const start = () => {
-      if (!timer) timer = setInterval(() => void run(), intervalMs);
+      if (!timer) timer = setInterval(refreshVisible, intervalMs);
     };
     const stop = () => {
       if (timer) clearInterval(timer);
@@ -101,7 +106,7 @@ export function usePolledResource<T>(
     const subscription = AppState.addEventListener("change", (next) => {
       if (next === "active") {
         // The device may have slept through several changes.
-        void run();
+        refreshVisible();
         start();
       } else stop();
     });
@@ -109,7 +114,7 @@ export function usePolledResource<T>(
       stop();
       subscription.remove();
     };
-  }, [focused, intervalMs, key, run]);
+  }, [focused, intervalMs, key, run, refreshWarm]);
 
   const fresh = state.dataKey === key;
   const data = fresh || (keepPreviousData && key) ? state.data : null;

@@ -144,7 +144,7 @@ describe("restaurant Sell screen", () => {
     await fireEvent.press(await screen.findByLabelText("Add Beef Burger"));
     await fireEvent.press(await screen.findByLabelText("Cart, 1 items"));
     expect(screen.getByText("Cart")).toBeTruthy();
-    expect(screen.queryByText("Proceed to checkout")).toBeNull();
+    expect(screen.queryByText("Checkout")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Change selling unit for Beef Burger"));
     await fireEvent.press(await screen.findByLabelText("Use unit Pair"));
     await waitFor(() => expect(draftStore.getState().draft?.unsent[0].uom).toBe("Pair"));

@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { radii, typography } from "@/theme/tokens";
 
 type PosCartButtonProps = {
@@ -10,7 +10,7 @@ type PosCartButtonProps = {
 };
 
 export function PosCartButton({ itemCount, onPress }: PosCartButtonProps) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
 
   return (
     <View style={styles.container}>

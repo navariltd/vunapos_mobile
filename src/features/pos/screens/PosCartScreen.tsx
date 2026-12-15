@@ -15,6 +15,7 @@ import { formatPosCurrency } from "@/features/pos/currency";
 import { BatchAllocationEditor, SerialAllocationEditor } from "@/features/pos/components/StockAllocationEditors";
 import { usePosCustomerLoyalty } from "@/features/pos/hooks/usePosCustomerLoyalty";
 import { useToast } from "@/components/feedback/ToastProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import {
   PosBatchAllocation,
@@ -134,7 +135,7 @@ function PricingEditor({
   item: PosCartItem;
   onUpdate: (override?: PosPricingOverride) => void;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const styles = createStyles(palette);
   const [rate, setRate] = useState(String(item.rate));
   const [discountPercentage, setDiscountPercentage] = useState(
@@ -330,7 +331,7 @@ function CartLine({
   onUpdateSerialAllocations: (allocations: PosSerialAllocation[]) => void;
   posProfile?: string;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const styles = createStyles(palette);
   const [draftQuantity, setDraftQuantity] = useState(String(item.qty));
   const draftQuantityRef = useRef(String(item.qty));
@@ -769,7 +770,8 @@ export function PosCartScreen({
   taxes,
   totals,
 }: PosCartScreenProps) {
-  const { appearance, palette } = useAppearance();
+  const { appearance } = useAppearance();
+  const palette = useSellingPalette();
   const toast = useToast();
   const styles = createStyles(palette);
   useEffect(() => {
@@ -1192,6 +1194,8 @@ export function PosCartScreen({
             <View style={styles.secondaryActions} testID="cart-secondary-actions">
               {canHold ? (
                 <Pressable
+                  accessibilityRole="button"
+                  android_ripple={{ color: palette.surfaceContainerHigh }}
                   accessibilityLabel="Hold cart"
                   disabled={isCartBusy}
                   onPress={() => void holdCart()}
@@ -1201,7 +1205,7 @@ export function PosCartScreen({
                   ]}
                 >
                   <MaterialCommunityIcons
-                    color="#ffffff"
+                    color={palette.onSurface}
                     name="pause"
                     size={18}
                   />
@@ -1209,6 +1213,8 @@ export function PosCartScreen({
                 </Pressable>
               ) : null}
               <Pressable
+                accessibilityRole="button"
+                android_ripple={{ color: palette.errorSurface }}
                 accessibilityLabel="Clear cart"
                 disabled={isCartBusy}
                 onPress={() => {
@@ -1219,7 +1225,7 @@ export function PosCartScreen({
                 style={[styles.clearButton, isCartBusy && styles.controlDisabled]}
               >
                 <MaterialCommunityIcons
-                  color="#ffffff"
+                  color={palette.error}
                   name="delete-outline"
                   size={18}
                   testID="clear-cart-icon"
@@ -1234,8 +1240,10 @@ export function PosCartScreen({
             ) : null}
             <Pressable
               accessibilityLabel={
-                sourceInvoice ? "Continue checkout" : "Proceed to checkout"
+                sourceInvoice ? "Continue checkout" : "Checkout"
               }
+              accessibilityRole="button"
+              android_ripple={{ color: palette.navSelected }}
               accessibilityHint={missingCustomer ? "Select a customer to continue" : undefined}
               disabled={isCartBusy || Boolean(error) || needsPricing}
               onPress={proceedToCheckout}
@@ -1253,7 +1261,7 @@ export function PosCartScreen({
                   },
                 ]}
               >
-                {sourceInvoice ? "Continue checkout" : "Proceed to checkout"}
+                {sourceInvoice ? "Continue checkout" : "Checkout"}
               </Text>
             </Pressable>
           </View>
@@ -1391,7 +1399,7 @@ function createStyles(palette: AppPalette) {
   },
   checkoutButton: {
     alignItems: "center",
-    backgroundColor: palette.onSurface,
+    backgroundColor: palette.primary,
     borderRadius: radii.md,
     justifyContent: "center",
     minHeight: 48,
@@ -1401,7 +1409,7 @@ function createStyles(palette: AppPalette) {
     backgroundColor: palette.disabled,
   },
   checkoutButtonLabel: {
-    color: palette.surface,
+    color: palette.onPrimary,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.body,
   },
@@ -1412,7 +1420,9 @@ function createStyles(palette: AppPalette) {
   },
   clearButton: {
     alignItems: "center",
-    backgroundColor: "#b4232b",
+    borderColor: palette.border,
+    borderWidth: 1,
+    backgroundColor: palette.surface,
     borderRadius: radii.md,
     flex: 1,
     flexDirection: "row",
@@ -1422,7 +1432,7 @@ function createStyles(palette: AppPalette) {
     paddingHorizontal: spacing.md,
   },
   clearButtonLabel: {
-    color: "#ffffff",
+    color: palette.error,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.small,
   },
@@ -1785,7 +1795,7 @@ function createStyles(palette: AppPalette) {
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.tiny,
   },
-  lineTotal: { alignItems: "flex-end", gap: 2 },
+  lineTotal: { alignItems: "flex-end", marginLeft: "auto", gap: 2 },
   lineTotalAmount: {
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
@@ -1802,9 +1812,9 @@ function createStyles(palette: AppPalette) {
     borderRadius: radii.sm,
     borderWidth: 1,
     backgroundColor: palette.surface,
-    height: 40,
+    height: 44,
     justifyContent: "center",
-    width: 40,
+    width: 44,
   },
   quantityButtonDisabled: { opacity: 0.4 },
   quantityControl: {
@@ -1832,7 +1842,8 @@ function createStyles(palette: AppPalette) {
     color: palette.onSurface,
     fontFamily: typography.fontFamily.medium,
     fontSize: typography.size.small,
-    height: 40,
+    height: 44,
+    fontVariant: ["tabular-nums"],
     includeFontPadding: false,
     lineHeight: typography.lineHeight.compact,
     minWidth: 52,
@@ -1900,6 +1911,8 @@ function createStyles(palette: AppPalette) {
   },
   summaryRow: { flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
   summaryRowAmount: {
+    fontVariant: ["tabular-nums"],
+    textAlign: "right",
     color: palette.onSurface,
     fontFamily: typography.fontFamily.medium,
     fontSize: typography.size.small,
@@ -1946,6 +1959,8 @@ function createStyles(palette: AppPalette) {
     paddingTop: spacing.sm,
   },
   grandTotalAmount: {
+    fontVariant: ["tabular-nums"],
+    textAlign: "right",
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
     fontSize: 20,
@@ -1957,7 +1972,9 @@ function createStyles(palette: AppPalette) {
   },
   holdButton: {
     alignItems: "center",
-    backgroundColor: "#9a4a0a",
+    borderColor: palette.border,
+    borderWidth: 1,
+    backgroundColor: palette.surface,
     borderRadius: radii.md,
     flex: 1,
     flexDirection: "row",
@@ -1968,7 +1985,7 @@ function createStyles(palette: AppPalette) {
     paddingHorizontal: spacing.sm,
   },
   holdButtonLabel: {
-    color: "#ffffff",
+    color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.small,
   },

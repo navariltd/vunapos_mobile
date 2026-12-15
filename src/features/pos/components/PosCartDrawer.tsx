@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "react-native-paper";
 import { scheduleOnRN } from "react-native-worklets";
 
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosCartDrawerProps = PropsWithChildren<{
@@ -18,7 +18,7 @@ export type PosCartDrawerHandle = { close: () => void };
 
 /** Keeps the catalogue mounted behind the quick-access cart, like the SPA. */
 export const PosCartDrawer = forwardRef<PosCartDrawerHandle, PosCartDrawerProps>(function PosCartDrawer({ children, onClose }, ref) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const drawerWidth = Math.min(width * 0.88, 512);

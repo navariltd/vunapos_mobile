@@ -88,7 +88,7 @@ jest.mock("@/components/feedback/ToastProvider", () => ({
 import { PosCartScreen } from "@/features/pos/screens/PosCartScreen";
 import { usePosCustomerLoyalty } from "@/features/pos/hooks/usePosCustomerLoyalty";
 import { usePosItemBatches } from "@/features/pos/hooks/usePosItemBatches";
-import { lightPalette } from "@/theme/tokens";
+import { lightPalette, sellingPalettes } from "@/theme/tokens";
 
 const onBack = jest.fn();
 const onCheckout = jest.fn();
@@ -335,14 +335,14 @@ describe("PosCartScreen", () => {
     await fireEvent.press(screen.getByLabelText("Remove Stock item from cart"));
     expect(onRemove).toHaveBeenCalledWith("ITEM-001");
 
-    await fireEvent.press(screen.getByLabelText("Proceed to checkout"));
+    await fireEvent.press(screen.getByLabelText("Checkout"));
     expect(onCheckout).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText("Proceed to checkout")).toHaveStyle({
-      backgroundColor: lightPalette.onSurface,
+    expect(screen.getByLabelText("Checkout")).toHaveStyle({
+      backgroundColor: sellingPalettes.light.primary,
       paddingHorizontal: 16,
     });
     expect(
-      within(screen.getByTestId("cart-footer")).getByLabelText("Proceed to checkout"),
+      within(screen.getByTestId("cart-footer")).getByLabelText("Checkout"),
     ).toBeTruthy();
 
     expect(screen.queryByLabelText("Use default sale customer")).toBeNull();
@@ -569,20 +569,20 @@ describe("PosCartScreen", () => {
       <PosCartScreen {...props} requiresCustomer saleCustomer={null} shippingAddressName="" />,
     );
 
-    const checkoutButton = screen.getByLabelText("Proceed to checkout");
+    const checkoutButton = screen.getByLabelText("Checkout");
     expect(checkoutButton).toHaveStyle({ backgroundColor: lightPalette.disabled });
     await fireEvent.press(checkoutButton);
     expect(onCheckout).not.toHaveBeenCalled();
     expect(screen.getByTestId("customer-combobox-input-row")).toHaveStyle({ borderColor: lightPalette.error });
-    expect(screen.getByTestId("cart-shipping-address-input-row")).toHaveStyle({ borderColor: lightPalette.border });
+    expect(screen.getByTestId("cart-shipping-address-input-row")).toHaveStyle({ borderColor: sellingPalettes.light.border });
     expect(screen.getByText("Select a customer above.")).toBeTruthy();
 
     const customer = { customer: "CUST-001", customerName: "Example customer" };
     await screen.rerender(<PosCartScreen {...props} requiresCustomer={false} saleCustomer={customer} shippingAddressName="" />);
     expect(screen.getByTestId("customer-combobox-input-row")).toHaveStyle({ borderColor: lightPalette.border });
     expect(screen.queryByText("Select a shipping address above.")).toBeNull();
-    expect(screen.getByLabelText("Proceed to checkout")).toHaveStyle({ backgroundColor: lightPalette.onSurface });
-    await fireEvent.press(screen.getByLabelText("Proceed to checkout"));
+    expect(screen.getByLabelText("Checkout")).toHaveStyle({ backgroundColor: sellingPalettes.light.primary });
+    await fireEvent.press(screen.getByLabelText("Checkout"));
     expect(onCheckout).toHaveBeenCalledTimes(1);
 
     await fireEvent(screen.getByLabelText("Search shipping addresses"), "focus");
@@ -590,9 +590,9 @@ describe("PosCartScreen", () => {
     expect(onSelectShippingAddress).toHaveBeenCalledWith("ADDR-001");
     await screen.rerender(<PosCartScreen {...props} requiresCustomer={false} saleCustomer={customer} shippingAddressName="ADDR-001" />);
     expect(screen.queryByText("Select a shipping address above.")).toBeNull();
-    expect(screen.getByTestId("cart-shipping-address-input-row")).toHaveStyle({ borderColor: lightPalette.border });
-    expect(screen.getByLabelText("Proceed to checkout")).toHaveStyle({ backgroundColor: lightPalette.onSurface });
-    await fireEvent.press(screen.getByLabelText("Proceed to checkout"));
+    expect(screen.getByTestId("cart-shipping-address-input-row")).toHaveStyle({ borderColor: sellingPalettes.light.border });
+    expect(screen.getByLabelText("Checkout")).toHaveStyle({ backgroundColor: sellingPalettes.light.primary });
+    await fireEvent.press(screen.getByLabelText("Checkout"));
     expect(onCheckout).toHaveBeenCalledTimes(2);
   });
 
@@ -675,12 +675,12 @@ describe("PosCartScreen", () => {
     await fireEvent.press(
       screen.getByLabelText("Increase quantity for Stock item"),
     );
-    await fireEvent.press(screen.getByLabelText("Proceed to checkout"));
+    await fireEvent.press(screen.getByLabelText("Checkout"));
     const clearButton = screen.getByLabelText("Clear cart");
     expect(screen.getByText("Clear Cart")).toBeTruthy();
     expect(screen.getByTestId("clear-cart-icon")).toBeTruthy();
     expect(StyleSheet.flatten(clearButton.props.style)).toMatchObject({
-      backgroundColor: "#b4232b",
+      backgroundColor: sellingPalettes.light.surface,
       minHeight: 48,
     });
     expect(
@@ -782,7 +782,7 @@ describe("PosCartScreen", () => {
     expect(secondaryActions.getByLabelText("Hold cart")).toBeTruthy();
     expect(secondaryActions.getByLabelText("Clear cart")).toBeTruthy();
     expect(
-      within(screen.getByTestId("cart-footer")).getByLabelText("Proceed to checkout"),
+      within(screen.getByTestId("cart-footer")).getByLabelText("Checkout"),
     ).toBeTruthy();
   });
 
@@ -901,12 +901,12 @@ describe("PosCartScreen", () => {
     expect(screen.getByTestId("cart-customer-label")).toHaveStyle({ fontSize: 12 });
     expect(screen.getByTestId("cart-shipping-address-label")).toHaveStyle({ fontSize: 12 });
     expect(screen.getAllByText("*")).toHaveLength(1);
-    const checkoutButton = screen.getByLabelText("Proceed to checkout");
+    const checkoutButton = screen.getByLabelText("Checkout");
     expect(checkoutButton.props.accessibilityState.disabled).toBe(false);
     expect(checkoutButton).toHaveStyle({
       backgroundColor: lightPalette.disabled,
     });
-    expect(screen.getByText("Proceed to checkout")).toHaveStyle({ color: lightPalette.onSurface });
+    expect(screen.getByText("Checkout")).toHaveStyle({ color: sellingPalettes.light.onSurface });
     await fireEvent.press(checkoutButton);
     expect(onCheckout).not.toHaveBeenCalled();
     expect(screen.getByTestId("customer-combobox-input-row")).toHaveStyle({ borderColor: lightPalette.error });

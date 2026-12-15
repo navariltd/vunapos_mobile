@@ -18,6 +18,7 @@ export function ShiftForm({
   title,
   profile,
   cashier,
+  showHeader = true,
   action,
   actionLabel,
   disabled,
@@ -28,6 +29,7 @@ export function ShiftForm({
   title: string;
   profile?: string;
   cashier?: string | null;
+  showHeader?: boolean;
   action: string;
   actionLabel: string;
   disabled: boolean;
@@ -37,31 +39,34 @@ export function ShiftForm({
 }) {
   const { palette, appearance } = useAppearance();
   const { width } = useWindowDimensions();
+  const phone = width < 600;
   const [switching, setSwitching] = useState(false);
   const dark = appearance === "dark";
   return (
     <KeyboardAwareFormScroll
+      mode={phone ? "insets" : "layout"}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
         flexGrow: 1,
-        justifyContent: "center",
+        justifyContent: phone ? "flex-start" : "center",
         alignItems: "center",
-        padding: width < 600 ? 12 : 32,
+        padding: phone ? 0 : 32,
       }}
     >
       <View
         style={{
           width: "100%",
           maxWidth: 672,
-          padding: width < 600 ? 16 : 28,
+          flexGrow: phone ? 1 : 0,
+          padding: phone ? 16 : 28,
           gap: 16,
           backgroundColor: palette.surface,
           borderColor: palette.border,
-          borderWidth: 1,
-          borderRadius: 12,
+          borderWidth: phone ? 0 : 1,
+          borderRadius: phone ? 0 : 12,
         }}
       >
-        <View
+        {showHeader && <View
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -82,7 +87,7 @@ export function ShiftForm({
               Cashier
             </Text>
           </View>
-        </View>
+        </View>}
         <View
           style={{
             flexDirection: "row",
@@ -124,6 +129,7 @@ export function ShiftForm({
           disabled={disabled || switching}
           onPress={onSubmit}
           style={{
+            marginTop: phone ? "auto" : 0,
             minHeight: 48,
             alignItems: "center",
             justifyContent: "center",
@@ -149,14 +155,22 @@ export function ShiftForm({
 
 export function ShiftBalance({
   name,
+  paymentType,
   detail,
   currency,
   ...input
-}: TextInputProps & { name: string; detail?: string; currency?: string }) {
-  const { palette } = useAppearance();
+}: TextInputProps & { name: string; paymentType?: string | null; detail?: string; currency?: string }) {
+  const { palette, appearance } = useAppearance();
+  const [focused, setFocused] = useState(false);
+  const phone = useWindowDimensions().width < 600;
+  const active = phone && focused && input.editable !== false;
+  const accent = shiftActionColors[appearance === "dark" ? "dark" : "light"].background;
+  const hint = detail && (
+    <Text style={{ color: palette.onSurfaceMuted, fontSize: 12, ...(phone && { marginStart: 8, marginTop: 4 }) }}>{detail}</Text>
+  );
   return (
     <View
-      style={{
+      style={phone ? undefined : {
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
@@ -168,25 +182,27 @@ export function ShiftBalance({
         padding: 8,
       }}
     >
-      <View style={{ flex: 1 }}>
+      {phone ? (
+        <Text pointerEvents="none" style={{ alignSelf: "flex-start", marginHorizontal: 8, paddingHorizontal: 4, marginBottom: -8, zIndex: 1, fontSize: 12, fontWeight: "500", color: active ? accent : palette.onSurfaceMuted, backgroundColor: palette.surface }}>
+          {name}
+        </Text>
+      ) : <View style={{ flex: 1 }}>
         <Text style={{ color: palette.onSurface, fontWeight: "600" }}>
           {name}
         </Text>
-        {detail && (
-          <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>
-            {detail}
-          </Text>
-        )}
-      </View>
+        {paymentType && paymentType !== name && <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>{paymentType}</Text>}
+        {hint}
+      </View>}
       <View
         style={{
-          width: "46%",
+          width: phone ? "100%" : "46%",
           flexDirection: "row",
           alignItems: "center",
-          paddingHorizontal: 8,
+          paddingHorizontal: active ? 7 : 8,
+          paddingVertical: phone && !active ? 1 : 0,
           borderRadius: 8,
-          borderWidth: 1,
-          borderColor: palette.border,
+          borderWidth: active ? 2 : 1,
+          borderColor: active ? accent : palette.border,
           backgroundColor: palette.surface,
         }}
       >
@@ -195,6 +211,8 @@ export function ShiftBalance({
         </Text>
         <TextInput
           {...input}
+          onFocus={event => { setFocused(true); input.onFocus?.(event); }}
+          onBlur={event => { setFocused(false); input.onBlur?.(event); }}
           keyboardType="decimal-pad"
           placeholderTextColor={palette.onSurfaceMuted}
           style={{
@@ -205,18 +223,23 @@ export function ShiftBalance({
           }}
         />
       </View>
+      {phone && hint}
     </View>
   );
 }
 
 export function ShiftBalanceList({ children }: { children: ReactNode }) {
-  const { height } = useWindowDimensions();
+  const { height, width } = useWindowDimensions();
+  // The keyboard controller tracks inputs whose nearest scroll parent is
+  // the keyboard-aware form. A nested list prevents it from revealing a row.
+  if (width < 600) return <View style={{ gap: 8 }}>{children}</View>;
+  const listHeight = Math.max(144, Math.min(312, height * 0.38));
   return (
     <ScrollView
       nestedScrollEnabled
       keyboardShouldPersistTaps="handled"
       style={{
-        height: Math.max(144, Math.min(312, height * 0.38)),
+        height: listHeight,
         flexGrow: 0,
       }}
       contentContainerStyle={{ gap: 8 }}

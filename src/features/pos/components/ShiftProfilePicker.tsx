@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { getVunaMethod } from "@/services/frappeClient";
 import { useRootPosBootstrapSnapshot } from "@/sync/PosBootstrapSnapshot";
@@ -7,10 +7,15 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 
 function ProfileField({profile, onPress, expanded, busy}: {profile?: string; onPress?: () => void; expanded?: boolean; busy?: boolean}) {
   const {palette} = useAppearance();
-  const content = <Text style={{flex:1,color:palette.onSurface}}>{busy ? "Switching profile…" : profile || "—"}</Text>;
+  const phone = useWindowDimensions().width < 600;
+  const [focused, setFocused] = useState(false);
+  const floating = phone && Boolean(profile || expanded || busy || focused);
+  const content = <Text style={{flex:1,color:palette.onSurface}}>{busy ? "Switching profile…" : profile || (phone && !floating ? "POS Profile" : "—")}</Text>;
   const style = {minHeight:44, borderWidth:1,borderRadius:8,borderColor:palette.border,backgroundColor:onPress ? palette.surfaceContainer : palette.surface,paddingHorizontal:12,flexDirection:"row" as const,alignItems:"center" as const,gap:8};
-  return <View style={{gap:8}}><Text style={{color:palette.onSurface,fontWeight:"500"}}>POS Profile</Text>
-    {onPress ? <Pressable accessibilityRole="button" accessibilityLabel={`POS Profile: ${profile}`} accessibilityState={{expanded,disabled:busy}} disabled={busy} onPress={onPress} style={style}>{content}<Text accessible={false} style={{color:palette.onSurfaceMuted}}>{expanded ? "▴" : "▾"}</Text></Pressable> : <View style={style}>{content}</View>}
+  return <View style={{gap:8}}>
+    {!phone && <Text style={{color:palette.onSurface,fontWeight:"500"}}>POS Profile</Text>}
+    {onPress ? <Pressable accessibilityRole="button" accessibilityLabel={profile ? `POS Profile: ${profile}` : "Select POS Profile"} accessibilityState={{expanded,disabled:busy}} disabled={busy} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onPress={onPress} style={style}>{content}<Text accessible={false} style={{color:palette.onSurfaceMuted}}>{expanded ? "▴" : "▾"}</Text></Pressable> : <View accessible accessibilityLabel={`POS Profile: ${profile || "Not selected"}`} style={style}>{content}</View>}
+    {floating && <Text accessible={false} importantForAccessibility="no" pointerEvents="none" style={{position:"absolute",left:8,top:0,transform:[{translateY:"-50%"}],paddingHorizontal:4,fontSize:12,backgroundColor:palette.surface,color:palette.onSurfaceMuted}}>POS Profile</Text>}
   </View>;
 }
 

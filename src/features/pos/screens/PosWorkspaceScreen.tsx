@@ -369,12 +369,15 @@ export function PosWorkspaceScreen() {
       paymentModes={paymentModes}
       posProfile={posProfile}
       preservedDraft={Boolean(checkoutVisible || cart.itemCount)}
+      showHeader={preserveWorkspaceBehindSessionGate}
       session={posSession}
     />
   );
 
   return (
     <AppShell
+      shiftCashier={sessionUnavailable && !preserveWorkspaceBehindSessionGate && posSession?.status === "OPENING_REQUIRED"
+        ? posSession.cashier_full_name || "Cashier" : undefined}
       stockProfile={sessionReady && !salespersonLocked ? posProfile : undefined}
       activeTab={activeTab}
       allowOrderTypeChange={posProfileConfig?.allow_order_type_change !== false}
@@ -385,7 +388,7 @@ export function PosWorkspaceScreen() {
       onTabChange={changeTab}
       orderType={orderType}
       paymentsEnabled={allowsCustomerPayments}
-      showBottomNavigation={!returnInvoiceName}
+      showBottomNavigation={sessionReady && !returnInvoiceName}
     >
       {sessionUnavailable && !preserveWorkspaceBehindSessionGate ? (
         sessionGate

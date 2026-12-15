@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { BrandMark } from "@/components/brand/BrandMark";
 
 import { WorkspaceSettingsSheet } from "@/features/shell/components/WorkspaceSettingsSheet";
@@ -9,6 +9,7 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 import { radii, spacing } from "@/theme/tokens";
 
 type PosTopBarProps = {
+  shiftCashier?: string;
   settingsVisible:boolean;
   setSettingsVisible:(visible:boolean)=>void;
   orderType: PosOrderType;
@@ -18,6 +19,7 @@ type PosTopBarProps = {
 };
 
 export function PosTopBar({
+  shiftCashier,
   settingsVisible,setSettingsVisible,
   orderType,
   onLocalDataCleared,
@@ -47,6 +49,11 @@ export function PosTopBar({
       <View accessible accessibilityRole="image" accessibilityLabel="VunaPOS">
         <BrandMark size="small" />
       </View>
+      {shiftCashier && (
+        <Text numberOfLines={1} style={{ flex: 1, textAlign: "right", marginHorizontal: spacing.sm, color: palette.onSurface, fontWeight: "600" }}>
+          {shiftCashier}
+        </Text>
+      )}
       <Pressable
         accessibilityLabel="Open workspace settings"
         onPress={() => setSettingsVisible(true)}

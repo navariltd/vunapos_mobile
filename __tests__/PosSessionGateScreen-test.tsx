@@ -42,14 +42,18 @@ jest.mock("@/features/pos/hooks/useOpenPosShift", () => ({
 }));
 
 import { PosSessionGateScreen } from "@/features/pos/screens/PosSessionGateScreen";
+import { Dimensions } from "react-native";
+import { shiftActionColors } from "@/theme/tokens";
 
 describe("PosSessionGateScreen", () => {
   afterEach(async () => {
+    jest.restoreAllMocks();
     jest.clearAllMocks();
     await cleanup();
   });
 
   it("requires opening balances for the server-selected POS profile", async () => {
+    jest.spyOn(Dimensions, "get").mockReturnValue({ width: 360, height: 720, scale: 2, fontScale: 1 });
     mockOpen.mockResolvedValue({
       name: "POS-OPEN-001",
       pos_profile: "POS-001",
@@ -62,7 +66,7 @@ describe("PosSessionGateScreen", () => {
         onShiftOpened={onShiftOpened}
         paymentModes={[
           { mode_of_payment: "Cash" },
-          { mode_of_payment: "Card" },
+          { mode_of_payment: "Card", type: "Bank" },
         ]}
         posProfile="POS-001"
         session={{
@@ -75,14 +79,20 @@ describe("PosSessionGateScreen", () => {
     );
 
     expect(screen.getByText("Open your shift")).toBeTruthy();
+    expect(screen.getByLabelText("Card opening balance")).toBeTruthy();
+    expect(screen.queryByText("Bank")).toBeNull();
     const cashInput = screen.getByLabelText("Cash opening balance");
     expect(cashInput).toHaveProp("value", "0");
     await fireEvent(cashInput, "focus");
+    expect(screen.getByText("Cash")).toHaveStyle({ color: shiftActionColors.light.background });
+    expect(screen.getByText("Card")).not.toHaveStyle({ color: shiftActionColors.light.background });
     expect(cashInput).toHaveProp("value", "");
     await fireEvent.changeText(
       cashInput,
       "1200.50",
     );
+    await fireEvent(cashInput, "blur");
+    expect(screen.getByText("Cash")).not.toHaveStyle({ color: shiftActionColors.light.background });
     await fireEvent.press(screen.getByLabelText("Start POS shift"));
 
     await waitFor(() =>

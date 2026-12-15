@@ -22,6 +22,7 @@ type PosSessionGateScreenProps = {
   paymentModes?: PosPaymentMode[];
   posProfile?: string;
   preservedDraft?: boolean;
+  showHeader?: boolean;
   session: PosSession | null;
 };
 
@@ -43,6 +44,7 @@ export function PosSessionGateScreen({
   paymentModes = [],
   posProfile,
   preservedDraft = false,
+  showHeader = true,
   session,
 }: PosSessionGateScreenProps) {
   const { palette } = useAppearance();
@@ -135,6 +137,7 @@ export function PosSessionGateScreen({
   return (
     <ShiftForm
       title="Open your shift"
+      showHeader={showHeader}
       cashier={session.cashier_full_name}
       profile={posProfile}
       action={opening.isOpening ? "Starting…" : "Start shift"}
@@ -157,11 +160,7 @@ export function PosSessionGateScreen({
             key={mode.mode_of_payment}
             name={mode.mode_of_payment}
             currency={currency}
-            detail={
-              mode.type !== mode.mode_of_payment
-                ? mode.type || undefined
-                : undefined
-            }
+            paymentType={mode.type}
             accessibilityLabel={`${mode.mode_of_payment} opening balance`}
             editable={!opening.isOpening}
             keyboardType="decimal-pad"

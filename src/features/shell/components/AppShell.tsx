@@ -9,6 +9,7 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 
 type AppShellProps = PropsWithChildren<{
   stockProfile?: string;
+  shiftCashier?: string;
   activeTab: PosNavigationTab;
   onOrderTypeChange: (orderType: PosOrderType) => void;
   onTabChange: (tab: PosNavigationTab) => void;
@@ -21,6 +22,7 @@ type AppShellProps = PropsWithChildren<{
 
 export function AppShell({
   stockProfile,
+  shiftCashier,
   activeTab,
   children,
   onOrderTypeChange,
@@ -37,6 +39,7 @@ export function AppShell({
   return (
     <Screen style={{ backgroundColor: palette.background }}>
       <PosTopBar
+        shiftCashier={shiftCashier}
         settingsVisible={settingsVisible} setSettingsVisible={setSettingsVisible}
         onLocalDataCleared={() => setLocalDataGeneration((value) => value + 1)}
         allowOrderTypeChange={allowOrderTypeChange}

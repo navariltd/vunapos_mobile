@@ -1,5 +1,7 @@
 import { NavigationMenuButton } from "@/features/shell/components/NavigationMenu";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useState } from "react";
+import { Menu } from "react-native-paper";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { BrandMark } from "@/components/brand/BrandMark";
 
@@ -30,6 +32,7 @@ export function PosTopBar({
 }: PosTopBarProps) {
   const { clearLocalPosData, signOut } = useAppSession();
   const { palette } = useAppearance();
+  const [orderMenuVisible, setOrderMenuVisible] = useState(false);
 
   function selectOrderType(nextOrderType: PosOrderType) {
     onOrderTypeChange(nextOrderType);
@@ -52,13 +55,31 @@ export function PosTopBar({
       <View accessible accessibilityRole="image" accessibilityLabel="VunaPOS">
         <BrandMark size="small" />
       </View>
-      {shiftCashier && (
-        <Text numberOfLines={1} style={{ flex: 1, textAlign: "right", marginHorizontal: spacing.sm, color: palette.onSurface, fontWeight: "600" }}>
-          {shiftCashier}
-        </Text>
-      )}
-      {!showMenu && shiftCashier && <Pressable
-        accessibilityLabel="Open workspace settings"
+      <View style={{ flex: 1 }} />
+      {showMenu ? <Menu
+        visible={orderMenuVisible}
+        onDismiss={() => setOrderMenuVisible(false)}
+        anchor={<Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Order type: ${orderType}`}
+          accessibilityState={{ disabled: allowOrderTypeChange === false, expanded: orderMenuVisible }}
+          disabled={allowOrderTypeChange === false}
+          onPress={() => setOrderMenuVisible(true)}
+          style={[styles.orderType, { borderColor: palette.border, backgroundColor: palette.surfaceContainer }]}
+        >
+          <Text style={{ color: palette.onSurface, fontSize: 14, fontWeight: "500" }}>{orderType}</Text>
+          <MaterialCommunityIcons name="chevron-down" size={20} color={palette.onSurfaceMuted} />
+        </Pressable>}
+      >
+        {(["Invoice", "Order"] as const).map(option => <Menu.Item
+          key={option}
+          title={option}
+          onPress={() => { setOrderMenuVisible(false); selectOrderType(option); }}
+        />)}
+      </Menu> : shiftCashier ? <Text numberOfLines={1} style={{ flex: 1, color: palette.onSurface, textAlign: "right" }}>{shiftCashier}</Text> : null}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Open user profile"
         onPress={() => setSettingsVisible(true)}
         style={[
           styles.profileButton,
@@ -73,7 +94,7 @@ export function PosTopBar({
           name="account-circle-outline"
           size={24}
         />
-      </Pressable>}
+      </Pressable>
       <WorkspaceSettingsSheet
         onClose={() => setSettingsVisible(false)}
         onClearLocalData={clearSavedPosData}
@@ -94,15 +115,24 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     height: 48,
     justifyContent: "space-between",
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.xs,
+    gap: spacing.xs,
+  },
+  orderType: {
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
+    borderWidth: 1,
+    borderRadius: radii.md,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
   },
   profileButton: {
     alignItems: "center",
     borderRadius: radii.pill,
-    borderWidth: 1,
     flexDirection: "row",
-    height: 34,
+    height: 44,
     justifyContent: "center",
-    width: 34,
+    width: 44,
   },
 });

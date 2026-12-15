@@ -2,6 +2,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 jest.mock('react-native-keyboard-controller', () => ({
   KeyboardAwareScrollView: require('react-native').ScrollView,
+  KeyboardStickyView: require('react-native').View,
   KeyboardProvider: ({ children }: { children: React.ReactNode }) => children,
 }));
 

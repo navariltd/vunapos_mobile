@@ -9,6 +9,8 @@ import {
 import { StyleSheet } from "react-native";
 import type { ComponentProps } from "react";
 
+jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
+
 jest.mock("react-native-paper", () => ({
   Text: require("react-native").Text,
 }));
@@ -167,6 +169,13 @@ describe("PosCheckoutScreen", () => {
     );
 
     expect(screen.queryByLabelText("Customer Tax ID")).toBeNull();
+    expect(screen.getByLabelText("Cash amount")).toBeTruthy();
+    expect(screen.getByLabelText("Allocate all to Cash")).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByLabelText("Cash amount").parent?.parent?.props.style).flexDirection).toBe("row");
+    expect(StyleSheet.flatten(screen.getByLabelText("Cash amount").parent?.props.style).flex).toBe(7);
+    expect(StyleSheet.flatten(screen.getByLabelText("Allocate all to Cash").props.style).flex).toBe(3);
+    expect(screen.queryByText("Fully allocated")).toBeNull();
+    expect(screen.queryByText(/Default/)).toBeNull();
     await fireEvent.press(screen.getByLabelText("Complete sale"));
 
     await waitFor(() =>
@@ -188,6 +197,21 @@ describe("PosCheckoutScreen", () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/Confirm submission of sales invoice/)).toBeNull();
     expect(screen.queryByLabelText("View submitted sales invoice")).toBeNull();
+  });
+
+  it("confirms clearing checkout and keeps the transaction until confirmation", async () => {
+    const clear = jest.fn().mockResolvedValue(undefined);
+    const screen = await render(<PosCheckoutScreen currency="KES" items={[]}
+      onBack={jest.fn()} onClear={clear} onComplete={onComplete}
+      orderType="Invoice" subtotal={100} saleCustomer={null} />);
+    await fireEvent.press(screen.getByLabelText("Clear checkout"));
+    expect(clear).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText("Cancel clear cart"));
+    expect(clear).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText("Clear checkout"));
+    await fireEvent.press(screen.getByLabelText("Confirm clear cart"));
+    await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it("shows server-required fields in a toast without an inline duplicate", async () => {
@@ -341,7 +365,7 @@ describe("PosCheckoutScreen", () => {
     expect(submit).toHaveBeenCalledTimes(1);
     await act(async () => { finishSubmit?.(null); });
     expect(onComplete).not.toHaveBeenCalled();
-    expect(screen.getByText("Checkout summary")).toBeTruthy();
+    expect(screen.getByText("Invoice summary")).toBeTruthy();
   });
 
   it("labels a pending order submission without a confirmation dialog", async () => {
@@ -377,7 +401,7 @@ describe("PosCheckoutScreen", () => {
 
     expect(screen.getAllByText("Submitting sales order…").length).toBeGreaterThan(0);
     expect(StyleSheet.flatten(screen.getByLabelText("Sale submission progress").props.style)).toMatchObject({
-      backgroundColor: "#f3f3f3",
+      backgroundColor: "#F6F7F8",
       minWidth: 240,
     });
     expect(screen.queryByText(/Confirm submission of sales order/)).toBeNull();
@@ -415,7 +439,7 @@ describe("PosCheckoutScreen", () => {
 
     const holdButton = screen.getByLabelText("Hold checkout");
     const completeButton = screen.getByLabelText("Complete sale");
-    expect(holdButton.parent).toBe(completeButton.parent);
+    expect(holdButton.parent?.parent).toBe(completeButton.parent);
     expect(
       within(screen.getByTestId("checkout-actions")).getByLabelText(
         "Hold checkout",
@@ -620,7 +644,7 @@ describe("PosCheckoutScreen", () => {
     expect(invoiceCashAmount.parent?.parent?.children[1]).toBe(
       screen.getByLabelText("Allocate all to Cash"),
     );
-    expect(screen.getByText("Amount payable")).toBeTruthy();
+    expect(screen.getByText("Total payable")).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText("Complete sale"));
     await waitFor(() =>
@@ -675,6 +699,7 @@ describe("PosCheckoutScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByLabelText("Additional invoice details"));
     expect(screen.getByLabelText("Customer Tax ID").props.placeholder).toBe(
       "P012345678X",
     );
@@ -724,6 +749,7 @@ describe("PosCheckoutScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByLabelText("Additional invoice details"));
     const taxIdInput = screen.getByLabelText("Customer Tax ID");
     expect(taxIdInput.props.placeholder).toBe("P012345678X");
     expect(taxIdInput.props.value).toBe("");
@@ -765,6 +791,7 @@ describe("PosCheckoutScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByLabelText("Additional invoice details"));
     expect(screen.getByLabelText("Customer Tax ID")).toBeTruthy();
     await fireEvent.changeText(
       screen.getByLabelText("Customer Tax ID"),
@@ -823,6 +850,7 @@ describe("PosCheckoutScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByLabelText("Additional invoice details"));
     expect(screen.getByText("Add delivery charges")).toBeTruthy();
     expect(screen.getByLabelText("Apply delivery charge")).toBeTruthy();
     expect(screen.queryByText("Optional")).toBeNull();
@@ -878,6 +906,7 @@ describe("PosCheckoutScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByLabelText("Additional invoice details"));
     expect(screen.getByText("Add delivery charges")).toBeTruthy();
     expect(screen.getByLabelText("Delivery charge amount").props).toMatchObject({
       editable: false,
@@ -1050,10 +1079,10 @@ describe("PosCheckoutScreen", () => {
 
     expect(screen.getAllByText("Submitting sales invoice…").length).toBeGreaterThan(0);
     expect(StyleSheet.flatten(screen.getByLabelText("Sale submission progress").props.style)).toMatchObject({
-      backgroundColor: "#f3f3f3",
+      backgroundColor: "#F6F7F8",
       minWidth: 240,
     });
-    expect(screen.getByText("Checkout summary")).toBeTruthy();
+    expect(screen.getByText("Invoice summary")).toBeTruthy();
     expect(screen.getByLabelText("Complete sale").props.accessibilityState.disabled).toBe(true);
     expect(screen.queryByLabelText("Cancel sale submission")).toBeNull();
   });
@@ -1118,6 +1147,7 @@ describe("PosCheckoutScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByLabelText("Additional invoice details"));
     const note = screen.getByLabelText("Customer note");
     await fireEvent.changeText(note, "Keep this value");
     expect(screen.queryByText("Confirming current prices and stock…")).toBeNull();
@@ -1259,8 +1289,12 @@ describe("PosCheckoutScreen", () => {
       "valueChange",
       true,
     );
-    expect(screen.queryByText("Payment methods")).toBeNull();
-    expect(screen.queryByLabelText("Cash amount")).toBeNull();
+    expect(screen.getByText("Payment methods")).toBeTruthy();
+    expect(screen.getByLabelText("Cash amount").props.editable).toBe(false);
+    expect(screen.getByLabelText("Allocate all to Cash").props.accessibilityState.disabled).toBe(true);
+    await fireEvent.changeText(screen.getByLabelText("Cash amount"), "100");
+    await fireEvent.press(screen.getByLabelText("Allocate all to Cash"));
+    expect(screen.getByLabelText("Cash amount").props.value).toBe("");
 
     await fireEvent.press(screen.getByLabelText("Complete sale"));
 
@@ -1423,7 +1457,9 @@ describe("PosCheckoutScreen", () => {
       />,
     );
 
-    expect(screen.getByText("Checkout summary")).toBeTruthy();
+    expect(screen.getByText("Invoice summary")).toBeTruthy();
+    expect(screen.queryByText("1 × Stock item")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Invoice summary"));
     expect(
       within(screen.getByTestId("checkout-summary")).queryByText("ABC Corps"),
     ).toBeNull();
@@ -1466,6 +1502,7 @@ describe("PosCheckoutScreen", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("Cash amount").props.value).toBe("116.00"),
     );
+    await fireEvent.press(screen.getByLabelText("Invoice summary"));
     await fireEvent.changeText(screen.getByLabelText("Cash amount"), "120");
     expect(screen.getByText("Cash change")).toBeTruthy();
 
@@ -1877,7 +1914,7 @@ describe("PosCheckoutScreen", () => {
             type: "Phone",
           },
         ],
-        pos_profile: { name: "POS-001" },
+        pos_profile: { name: "POS-001", allow_credit_sales: true },
       },
       error: null,
       isLoading: false,
@@ -1932,6 +1969,10 @@ describe("PosCheckoutScreen", () => {
         }),
       ),
     );
+    expect(screen.getByLabelText("Back to cart").props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByLabelText("Enable credit sale").props.disabled).toBe(true);
+    await fireEvent(screen.getByLabelText("Enable credit sale"), "valueChange", true);
+    expect(screen.getByLabelText("Enable credit sale").props.value).toBe(false);
     expect(
       screen.getByText(
         "Verify the selected gateway payment to continue. Checkout unlocks after confirmation.",
@@ -2565,6 +2606,7 @@ describe("PosCheckoutScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByLabelText("Invoice summary"));
     expect(screen.getByText("1 × Stock item")).toBeTruthy();
     expect(screen.getByText("Estimated total")).toBeTruthy();
     expect(

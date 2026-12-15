@@ -20,6 +20,7 @@ type AppShellProps = PropsWithChildren<{
 	allowOrderTypeChange?: boolean;
 	paymentsEnabled?: boolean;
 	showBottomNavigation?: boolean;
+	showHeader?: boolean;
 }>;
 
 export function AppShell({
@@ -35,6 +36,7 @@ export function AppShell({
 	allowOrderTypeChange,
 	paymentsEnabled,
 	showBottomNavigation = true,
+	showHeader = true,
 }: AppShellProps) {
 	const { palette } = useAppearance();
 	const [localDataGeneration, setLocalDataGeneration] = useState(0);
@@ -43,7 +45,7 @@ export function AppShell({
 	return (
 		<NavigationProvider>
 			<Screen style={{ backgroundColor: palette.background }}>
-				<PosTopBar
+				{showHeader && <PosTopBar
 					showMenu={showBottomNavigation}
 					shiftCashier={shiftCashier}
 					settingsVisible={settingsVisible}
@@ -54,7 +56,7 @@ export function AppShell({
 					allowOrderTypeChange={allowOrderTypeChange}
 					onOrderTypeChange={onOrderTypeChange}
 					orderType={orderType}
-				/>
+				/>}
 				<View
 					style={{ flex: 1, flexDirection: rail ? "row-reverse" : "column" }}
 				>

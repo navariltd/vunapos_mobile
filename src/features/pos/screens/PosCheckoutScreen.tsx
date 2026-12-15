@@ -3,6 +3,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  BackHandler,
   Keyboard,
   Modal,
   Pressable,
@@ -10,8 +11,10 @@ import {
   Switch,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Text } from "react-native-paper";
+import { KeyboardStickyView } from "react-native-keyboard-controller";
 
 import { usePosBootstrap } from "@/features/pos/hooks/usePosBootstrap";
 import {
@@ -19,6 +22,9 @@ import {
   PosCheckoutFieldValues,
 } from "@/features/pos/components/PosCheckoutFieldsCard";
 import { PosFixedPageHeader } from "@/features/pos/components/PosFixedPageHeader";
+import { CheckoutSection } from "@/features/pos/components/CheckoutSection";
+import { ClearCartConfirmationDialog } from "@/features/pos/components/ClearCartConfirmationDialog";
+import { ManagerPinApprovalDialog } from "@/features/pos/components/ManagerPinApprovalDialog";
 import { usePosCustomerLoyalty } from "@/features/pos/hooks/usePosCustomerLoyalty";
 import { useGatewayPayment } from "@/features/pos/hooks/useGatewayPayment";
 import { useGatewayPaymentRealtime } from "@/features/pos/hooks/useGatewayPaymentRealtime";
@@ -54,8 +60,8 @@ import {
   PosSaleCustomer,
   PosSalespersonSession,
 } from "@/features/pos/types";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
 type PosCheckoutScreenProps = {
@@ -68,6 +74,7 @@ type PosCheckoutScreenProps = {
     amount?: number,
   ) => Promise<PosCartData | null>;
   onBack: () => void;
+  onClear?: (managerPinToken?: string) => Promise<void>;
   onComplete: (result: PosCheckoutResult) => void;
   onHold?: () => Promise<{ name: string } | null>;
   onMaterializeGatewayDraft?: () => Promise<PosCartSource | null>;
@@ -170,6 +177,7 @@ export function PosCheckoutScreen({
   items,
   onApplyDeliveryCharge,
   onBack,
+  onClear,
   onComplete,
   onHold,
   onMaterializeGatewayDraft,
@@ -189,9 +197,18 @@ export function PosCheckoutScreen({
   // A verified APK can wait; never offer or launch installation while the
   // cashier is reviewing or submitting a checkout.
   useAppUpdateInstallSafety(true);
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const toast = useToast();
-  const styles = createStyles(palette);
+  const { width, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const [footerHeight, setFooterHeight] = useState(0);
+  const wide = width >= 1024 && fontScale < 1.5;
+  const stackedPayments = width / fontScale < 280;
+  const styles = createStyles(palette, wide, stackedPayments);
+  const [clearConfirmation, setClearConfirmation] = useState(false);
+  const [clearApproval, setClearApproval] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const clearingRef = useRef(false);
   const bootstrapResource = usePosBootstrap({
     enabled: !bootstrapData,
     manageFreshness: false,
@@ -568,11 +585,13 @@ export function PosCheckoutScreen({
   const hasSalesOrderAdvanceOverpayment =
     allowsSalesOrderAdvancePayments && allocation.allocatedMinor > totalMinor;
   const canUseCredit = Boolean(isInvoice && profile?.allow_credit_sales);
+  const hasProtectedGatewayPayment = Object.values(gatewayLinks).some(link =>
+    isPendingGatewayPayment(link) || (isSuccessfulGatewayPayment(link) && !link?.consumed));
   const canSubmitPayment = Boolean(
     isInvoice
       ? (totalMinor === 0 || paymentModes.length) &&
           (isCreditSale
-            ? !allocation.hasInvalidAmount && !hasNonCashOverpayment
+            ? !allocation.hasInvalidAmount && allocation.allocatedMinor === 0 && !hasProtectedGatewayPayment
             : canCompletePaymentAllocation(
                 allocation,
                 totalMinor,
@@ -610,7 +629,7 @@ export function PosCheckoutScreen({
                   ? "Advance payment"
                   : "No advance"
                 : allocation.remainingMinor === 0
-                  ? "Fully paid"
+                  ? "Fully allocated"
                   : isCreditSale && allocation.allocatedMinor > 0
                     ? "Deposit + credit"
                     : isCreditSale
@@ -759,6 +778,7 @@ export function PosCheckoutScreen({
   }, [activeGatewayLink, isActiveGatewayVerified]);
 
   function selectPaymentMode(mode: string) {
+    if (isCreditSale) return;
     setPaymentAmounts(
       allocateAllToMode(paymentModes, mode, totalMinor, precision),
     );
@@ -766,6 +786,7 @@ export function PosCheckoutScreen({
   }
 
   function setPaymentAmount(mode: string, amount: string) {
+    if (isCreditSale) return;
     setPaymentAmounts((current) => {
       const next = { ...current, [mode]: amount };
       return profile?.auto_allocate_payment_balance
@@ -781,6 +802,7 @@ export function PosCheckoutScreen({
   }
 
   function openGatewayPayment(mode: PosPaymentMode) {
+    if (isCreditSale) return;
     gatewayPayment.clearError();
     const name = mode.mode_of_payment;
     const existing = gatewayLinks[name];
@@ -939,6 +961,8 @@ export function PosCheckoutScreen({
   }
 
   function setSaleType(nextCreditSale: boolean) {
+    if (checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking ||
+        (nextCreditSale && hasProtectedGatewayPayment)) return;
     setIsCreditSale(nextCreditSale);
     setPaymentAmounts(
       nextCreditSale
@@ -1037,7 +1061,7 @@ export function PosCheckoutScreen({
   }
 
   function requestSubmit() {
-    if (submissionInProgressRef.current || checkout.isSubmitting) return;
+    if (submissionInProgressRef.current || checkout.isSubmitting || clearingRef.current) return;
     setValidationError(null);
     checkout.clearError();
     if (!transactionAvailable) {
@@ -1065,6 +1089,10 @@ export function PosCheckoutScreen({
     }
     if (isCreditSale && !dueDate) {
       setValidationError("Select a due date for this credit sale.");
+      return;
+    }
+    if (isCreditSale && (allocation.allocatedMinor !== 0 || hasProtectedGatewayPayment)) {
+      setValidationError("Credit sales cannot collect payments at checkout. Resolve the existing payment before continuing.");
       return;
     }
     if (isCreditSale && dueDate < postingDate) {
@@ -1189,7 +1217,7 @@ export function PosCheckoutScreen({
         loyaltyPoints: appliedLoyaltyPoints || undefined,
         orderType,
         payments:
-          isInvoice || allowsSalesOrderAdvancePayments ? paymentInputs : [],
+          !isCreditSale && (isInvoice || allowsSalesOrderAdvancePayments) ? paymentInputs : [],
         posProfile: profile.name,
         priceList,
         salesperson: salesperson?.name,
@@ -1216,625 +1244,34 @@ export function PosCheckoutScreen({
     ? `Saving ${submissionLabel} changes…`
     : `Submitting ${submissionLabel}…`;
   const customerName = saleCustomer?.customerName || "Walk-in customer";
-  // The app shell already owns the device safe-area inset and bottom
-  // navigation. Sales Orders have one action, so do not add a second bottom
-  // safe-area inset below it; keep the action deliberately close to the nav.
-  const CheckoutFooter = isInvoice ? SafeAreaView : View;
-
-  if (bootstrap.isLoading || (isInvoice && preview.isLoading && !preview.data)) {
-    return (
-      <View style={styles.state}>
-        <Text style={styles.stateText}>
-          Confirming current prices and stock…
-        </Text>
-      </View>
-    );
+  const exitBlocked = checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking || hasProtectedGatewayPayment;
+  const returnToCart = useCallback(() => {
+    if (exitBlocked) {
+      toast.warning("Finish or resolve the current payment before leaving checkout.");
+      return;
+    }
+    onBack();
+  }, [exitBlocked, onBack, toast]);
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      returnToCart();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [returnToCart]);
+  async function clearCheckout(token?: string) {
+    if (!onClear || exitBlocked || clearingRef.current) return;
+    clearingRef.current = true;
+    setClearing(true);
+    try { await onClear(token); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "Clear was not confirmed. Your cart is still here."); }
+    finally { clearingRef.current = false; setClearing(false); }
   }
-
-  if (bootstrap.error || (isInvoice && preview.error && !preview.data)) {
-    return (
-      <View style={styles.state}>
-        <Text style={styles.errorText}>{bootstrap.error || preview.error}</Text>
-        <Pressable
-          accessibilityLabel="Back to cart"
-          onPress={onBack}
-          style={styles.backToCartButton}
-        >
-          <Text style={styles.backToCartLabel}>Back to cart</Text>
-        </Pressable>
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.screen}>
-      <PosFixedPageHeader>
-        <View style={styles.header}>
-          <Pressable
-            accessibilityLabel="Back to cart"
-            disabled={checkout.isSubmitting}
-            onPress={onBack}
-            style={styles.backButton}
-          >
-            <MaterialCommunityIcons
-              color={palette.onSurface}
-              name="arrow-left"
-              size={22}
-            />
-          </Pressable>
-          <View style={styles.heading}>
-            <Text style={styles.title}>{checkoutTitle}</Text>
-            <Text style={styles.subtitle}>
-              {customerName} · {items.length} item
-              {items.length === 1 ? "" : "s"}
-            </Text>
-          </View>
-        </View>
-      </PosFixedPageHeader>
-      <KeyboardAwareFormScroll
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        style={styles.scrollView}
-      >
-        {isInvoice && preview.isLoading && preview.data ? (
-          <Text style={styles.previewRefreshing}>
-            Updating prices in the background…
-          </Text>
-        ) : null}
-        {sourceInvoice ? (
-          <Text style={styles.restoredDraftHint}>
-            {isEditingWorkflowDraft
-              ? `Editing ${submissionLabel} ${sourceInvoice.name}. Saving changes keeps its current workflow state. Use Actions on the saved document to move it forward.`
-              : `Continuing draft ${submissionLabel} ${sourceInvoice.name}. Your cart will be saved to this document before checkout.`}
-          </Text>
-        ) : null}
-
-        {activeWorkflow ? (
-          <View style={styles.workflowCard}>
-            <MaterialCommunityIcons
-              color={palette.primary}
-              name="source-branch"
-              size={20}
-            />
-            <View style={styles.workflowText}>
-              <Text style={styles.workflowTitle}>
-                Workflow: {activeWorkflow.name}
-              </Text>
-              {!sourceInvoice && initialWorkflowAction ? (
-                <Text style={styles.workflowHint}>
-                  Next action: {initialWorkflowAction}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-        ) : null}
-
-        {!isInvoice ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Enter delivery date</Text>
-            <Pressable
-              accessibilityLabel="Choose Sales Order delivery date"
-              onPress={() => setIsDeliveryDatePickerVisible(true)}
-              style={styles.deliveryDateSelector}
-            >
-              <View style={styles.deliveryDateText}>
-                <Text style={styles.deliveryDateTitle}>
-                  {formatDate(deliveryDate)}
-                </Text>
-              </View>
-              <MaterialCommunityIcons
-                color={palette.onSurfaceMuted}
-                name="calendar-month-outline"
-                size={22}
-              />
-            </Pressable>
-            {isDeliveryDatePickerVisible ? (
-              <DateTimePicker
-                minimumDate={dateFromInput(today())}
-                mode="date"
-                negativeButton={{ label: "Cancel" }}
-                onDismiss={() => setIsDeliveryDatePickerVisible(false)}
-                onValueChange={(_event, selectedDate) => {
-                  setDeliveryDate(dateInputValue(selectedDate));
-                  setIsDeliveryDatePickerVisible(false);
-                }}
-                positiveButton={{ label: "Select" }}
-                testID="sales-order-delivery-date-picker"
-                value={dateFromInput(deliveryDate)}
-              />
-            ) : null}
-          </View>
-        ) : null}
-
-        {isInvoice && (
-          <>
-            {canUseCredit ? (
-              <View style={styles.card}>
-                <View style={styles.creditSaleRow}>
-                  <View style={styles.creditSaleText}>
-                    <Text style={styles.cardTitle}>Credit sale</Text>
-                    <Text style={styles.cardHint}>
-                      Record an outstanding balance with a payment due date.
-                    </Text>
-                  </View>
-                  <Switch
-                    accessibilityLabel="Enable credit sale"
-                    accessibilityRole="switch"
-                    accessibilityState={{ checked: isCreditSale }}
-                    onValueChange={setSaleType}
-                    thumbColor={palette.onSurface}
-                    trackColor={{
-                      false: palette.border,
-                      true: palette.success,
-                    }}
-                    value={isCreditSale}
-                  />
-                </View>
-                {isCreditSale ? (
-                  <>
-                    <Text style={styles.fieldLabel}>Payment due date</Text>
-                    <Pressable
-                      accessibilityLabel="Choose credit sale due date"
-                      onPress={() => setIsDueDatePickerVisible(true)}
-                      style={styles.datePickerButton}
-                    >
-                      <MaterialCommunityIcons
-                        color={palette.onSurfaceMuted}
-                        name="calendar-month-outline"
-                        size={20}
-                      />
-                      <Text style={styles.datePickerButtonLabel}>
-                        {formatDate(dueDate)}
-                      </Text>
-                    </Pressable>
-                    {isDueDatePickerVisible ? (
-                      <DateTimePicker
-                        minimumDate={dateFromInput(postingDate)}
-                        mode="date"
-                        negativeButton={{ label: "Cancel" }}
-                        onDismiss={() => setIsDueDatePickerVisible(false)}
-                        onValueChange={(_event, selectedDate) => {
-                          setDueDate(dateInputValue(selectedDate));
-                          setIsDueDatePickerVisible(false);
-                        }}
-                        positiveButton={{ label: "Select" }}
-                        value={dateFromInput(dueDate)}
-                      />
-                    ) : null}
-                  </>
-                ) : null}
-              </View>
-            ) : null}
-          </>
-        )}
-
-        {isInvoice && customerLoyalty.data?.enrolled ? (
-          <View style={styles.card}>
-            <View style={styles.loyaltyHeading}>
-              <MaterialCommunityIcons
-                color={palette.primary}
-                name="star-circle-outline"
-                size={22}
-              />
-              <View style={styles.heading}>
-                <Text style={styles.cardTitle}>Loyalty redemption</Text>
-                <Text style={styles.cardHint}>
-                  {availableLoyaltyPoints.toLocaleString()} points available ·{" "}
-                  {formatCurrency(
-                    customerLoyalty.data.redemption_value ?? 0,
-                    customerLoyalty.data.currency || currency,
-                    precision,
-                  )}
-                </Text>
-              </View>
-            </View>
-            <Text style={styles.fieldLabel}>Points to redeem</Text>
-            <View style={styles.loyaltyInputRow}>
-              <TextInput
-                accessibilityLabel="Loyalty points to redeem"
-                editable
-                inputMode="numeric"
-                keyboardType="number-pad"
-                onChangeText={setLoyaltyInput}
-                placeholder="Enter points"
-                placeholderTextColor={palette.onSurfaceMuted}
-                style={[styles.input, styles.loyaltyInput]}
-                value={loyaltyInput}
-              />
-              <Pressable
-                accessibilityLabel="Redeem maximum loyalty points"
-                disabled={
-                  !maximumLoyaltyPoints || isApplyingLoyalty
-                }
-                onPress={() => void applyLoyaltyPoints(maximumLoyaltyPoints)}
-                style={[
-                  styles.secondaryButton,
-                  (!maximumLoyaltyPoints || isApplyingLoyalty) &&
-                    styles.secondaryButtonDisabled,
-                ]}
-              >
-                <Text style={styles.secondaryButtonLabel}>Maximum</Text>
-              </Pressable>
-              <Pressable
-                accessibilityLabel="Apply loyalty points"
-                disabled={
-                  Boolean(loyaltyInputError) ||
-                  !loyaltyInputPoints ||
-                  isApplyingLoyalty
-                }
-                onPress={() => void applyLoyaltyPoints(loyaltyInputPoints || 0)}
-                style={[
-                  styles.secondaryButton,
-                  (Boolean(loyaltyInputError) ||
-                    !loyaltyInputPoints ||
-                    isApplyingLoyalty) &&
-                    styles.secondaryButtonDisabled,
-                ]}
-              >
-                {isApplyingLoyalty ? (
-                  <ActivityIndicator color={palette.onSurface} size="small" />
-                ) : (
-                  <Text style={styles.secondaryButtonLabel}>Apply</Text>
-                )}
-              </Pressable>
-            </View>
-            {loyaltyInputError ? (
-              <Text style={styles.errorText}>
-                Enter between 1 and {maximumLoyaltyPoints.toLocaleString()}{" "}
-                points.
-              </Text>
-            ) : null}
-            {loyaltyError ? (
-              <Text style={styles.errorText}>{loyaltyError}</Text>
-            ) : null}
-            {!isLoyaltySelectionValid ? (
-              <Text style={styles.errorText}>
-                The available balance changed. Apply a valid number of points
-                again.
-              </Text>
-            ) : null}
-            {appliedLoyaltyPoints ? (
-              <View style={styles.loyaltyAppliedRow}>
-                <Text style={styles.cardHint}>
-                  Applied: {appliedLoyaltyPoints.toLocaleString()} points ·{" "}
-                  {formatCurrency(loyaltyAmount, currency, precision)}
-                </Text>
-                <Pressable
-                  accessibilityLabel="Remove loyalty redemption"
-                  disabled={isApplyingLoyalty}
-                  onPress={() => void applyLoyaltyPoints(0)}
-                >
-                  <Text style={styles.loyaltyRemoveLabel}>Remove</Text>
-                </Pressable>
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        {receiptTaxId !== undefined ? (
-          <Text style={styles.cardHint}>{receiptTaxId ? "Receipt KRA PIN: "+receiptTaxId : "Receipt without KRA PIN"}</Text>
-        ) : isWalkinCustomer ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Transaction Tax ID</Text>
-            <Text style={styles.cardHint}>
-              Optionally add the walk-in customer’s PIN or Tax ID to this
-              transaction.
-            </Text>
-            <Text style={styles.fieldLabel}>Customer Tax ID</Text>
-            <TextInput
-              accessibilityLabel="Customer Tax ID"
-              autoCapitalize="characters"
-              maxLength={140}
-              onChangeText={setCheckoutTaxId}
-              placeholder={
-                saleCustomer?.taxId || "PIN / Tax ID for this receipt"
-              }
-              placeholderTextColor={palette.onSurfaceMuted}
-              style={styles.input}
-              value={checkoutTaxId}
-            />
-          </View>
-        ) : null}
-
-        {deliveryChargeEnabled ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Add delivery charges</Text>
-            <View style={styles.deliveryDateSelector}>
-              <Text style={styles.currencyPrefix}>{currency}</Text>
-              <TextInput
-                accessibilityLabel="Delivery charge amount"
-                editable={deliveryChargeCanChange && !isApplyingDeliveryCharge}
-                inputMode="decimal"
-                keyboardType="decimal-pad"
-                onChangeText={setDeliveryChargeAmount}
-                placeholder="0.00"
-                placeholderTextColor={palette.onSurfaceMuted}
-                style={styles.deliveryChargeInput}
-                value={displayedDeliveryChargeAmount}
-              />
-              <Pressable
-                accessibilityLabel="Apply delivery charge"
-                disabled={!deliveryChargeCanChange || isApplyingDeliveryCharge}
-                onPress={() => void applyDeliveryCharge()}
-                style={[
-                  styles.secondaryButton,
-                  (!deliveryChargeCanChange || isApplyingDeliveryCharge) &&
-                    styles.secondaryButtonDisabled,
-                ]}
-              >
-                {isApplyingDeliveryCharge ? (
-                  <ActivityIndicator color={palette.onSurface} size="small" />
-                ) : (
-                  <Text style={styles.secondaryButtonLabel}>Apply</Text>
-                )}
-              </Pressable>
-            </View>
-            {deliveryChargeError ? (
-              <Text style={styles.errorText}>{deliveryChargeError}</Text>
-            ) : null}
-          </View>
-        ) : null}
-
-        <PosCheckoutFieldsCard
-          disabled={checkout.isSubmitting}
-          fields={profile?.checkout_fields}
-          invalidFieldname={invalidCheckoutField}
-          onChange={(fieldname, value) =>
-            {
-              setCheckoutFieldValues((current) => ({
-                ...current,
-                [fieldname]: value,
-              }));
-              if (fieldname === invalidCheckoutField) {
-                setInvalidCheckoutField(undefined);
-              }
-            }
-          }
-          transactionDoctype={transactionDoctype}
-          values={checkoutFieldValues}
-        />
-
-        {(isInvoice && !isCreditSale) || allowsSalesOrderAdvancePayments ? (
-          <View style={styles.card} testID="checkout-payment-methods">
-            <Text style={styles.cardTitle}>
-              {isInvoice ? "Payment methods" : "Sales Order advance payment"}
-            </Text>
-            <View style={styles.paymentSummaryRow}>
-              <PaymentSummary
-                label="Allocated"
-                value={formatCurrency(
-                  allocation.allocatedMinor / currencyScale(precision),
-                  currency,
-                  precision,
-                )}
-              />
-              <PaymentSummary
-                label={isInvoice ? paymentBalanceLabel : "Order balance"}
-                value={formatCurrency(
-                  Math.abs(allocation.remainingMinor) /
-                    currencyScale(precision),
-                  currency,
-                  precision,
-                )}
-              />
-              <PaymentSummary label="Status" value={paymentStatus} />
-            </View>
-            <Text style={styles.cardHint}>
-              {isInvoice
-                ? isCreditSale
-                  ? "Optionally record a deposit. The remaining balance will be recorded as credit."
-                  : "Tap a payment mode to allocate the full balance, or enter amounts to split the payment."
-                : "Optionally collect an advance. It cannot exceed the Sales Order total and will be recorded against this order."}
-            </Text>
-            {manualModes.length ? (
-              <View style={styles.paymentModes}>
-                {manualModes.map((mode) => {
-                  const amount = paymentAmounts[mode.mode_of_payment] ?? "";
-                  const amountMinor = parsePaymentAmount(amount, precision);
-                  const needsReference = Boolean(
-                    mode.requires_reference && amountMinor && amountMinor > 0,
-                  );
-                  const reference = paymentReferences[mode.mode_of_payment];
-                  const isAll =
-                    amount === minorUnitsToInput(totalMinor, precision) &&
-                    manualModes.every(
-                      (other) =>
-                        other.mode_of_payment === mode.mode_of_payment ||
-                        !paymentAmounts[other.mode_of_payment],
-                    );
-                  const modeButton = (
-                    <Pressable
-                      accessibilityLabel={`Allocate all to ${mode.mode_of_payment}`}
-                      onPress={() => selectPaymentMode(mode.mode_of_payment)}
-                      style={[
-                        styles.paymentModeButton,
-                        isAll && styles.paymentModeButtonActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.paymentModeLabel,
-                          isAll && styles.paymentModeLabelActive,
-                        ]}
-                      >
-                        {mode.mode_of_payment}
-                        {mode.default ? " · Default" : ""}
-                      </Text>
-                    </Pressable>
-                  );
-                  const amountField = (
-                    <View style={styles.paymentAmountWrap}>
-                      <Text style={styles.currencyPrefix}>{currency}</Text>
-                      <TextInput
-                        accessibilityLabel={`${mode.mode_of_payment} amount`}
-                        inputMode="decimal"
-                        keyboardType="decimal-pad"
-                        onChangeText={(amountInput) =>
-                          setPaymentAmount(mode.mode_of_payment, amountInput)
-                        }
-                        placeholder={minorUnitsToInput(0, precision)}
-                        placeholderTextColor={palette.onSurfaceMuted}
-                        style={styles.paymentAmountInput}
-                        value={amount}
-                      />
-                    </View>
-                  );
-                  return (
-                    <View key={mode.mode_of_payment} style={styles.paymentMode}>
-                      <View style={styles.paymentModeRow}>
-                        {amountField}
-                        {modeButton}
-                      </View>
-                      {needsReference ? (
-                        <View style={styles.paymentReference}>
-                          <Text style={styles.fieldLabel}>
-                            Transaction reference
-                          </Text>
-                          <TextInput
-                            accessibilityLabel={`${mode.mode_of_payment} transaction reference`}
-                            autoCapitalize="characters"
-                            onChangeText={(referenceNo) =>
-                              setPaymentReferenceNo(
-                                mode.mode_of_payment,
-                                referenceNo,
-                              )
-                            }
-                            placeholder="Receipt or transaction number"
-                            placeholderTextColor={palette.onSurfaceMuted}
-                            style={styles.input}
-                            value={reference?.referenceNo ?? ""}
-                          />
-                          <Text style={styles.fieldLabel}>
-                            Transaction date
-                          </Text>
-                          <Pressable
-                            accessibilityLabel={`Choose ${mode.mode_of_payment} transaction date`}
-                            onPress={() =>
-                              setReferenceDateMode(mode.mode_of_payment)
-                            }
-                            style={styles.datePickerButton}
-                          >
-                            <MaterialCommunityIcons
-                              color={palette.onSurfaceMuted}
-                              name="calendar-month-outline"
-                              size={20}
-                            />
-                            <Text style={styles.datePickerButtonLabel}>
-                              {formatDate(reference?.referenceDate || today())}
-                            </Text>
-                          </Pressable>
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
-            ) : gatewayModes.length ? null : (
-              <Text style={isInvoice ? styles.errorText : styles.cardHint}>
-                {isInvoice
-                  ? "No manual payment mode is configured for this POS profile."
-                  : "No manual payment mode is configured, so this Sales Order will be submitted without an advance."}
-              </Text>
-            )}
-            {gatewayModes.length ? (
-              <View style={styles.gatewayModes}>
-                <Text style={styles.fieldLabel}>Gateway payments</Text>
-                {gatewayModes.map((mode) => {
-                  const link = gatewayLinks[mode.mode_of_payment];
-                  const isVerified = isSuccessfulGatewayPayment(link);
-                  return (
-                    <Pressable
-                      key={mode.mode_of_payment}
-                      accessibilityLabel={`Pay with ${mode.mode_of_payment}`}
-                      onPress={() => openGatewayPayment(mode)}
-                      style={[
-                        styles.gatewayModeButton,
-                        isVerified && styles.gatewayModeButtonVerified,
-                      ]}
-                    >
-                      <View style={styles.gatewayModeText}>
-                        <Text style={styles.paymentModeLabel}>
-                          {mode.mode_of_payment}
-                        </Text>
-                        <Text style={styles.cardHint}>
-                          {isVerified
-                            ? `Verified · ${formatCurrency(link?.amount ?? 0, currency, precision)}`
-                            : link
-                              ? `Awaiting confirmation · ${link.status}`
-                              : "Tap to start a secure payment"}
-                        </Text>
-                      </View>
-                      <MaterialCommunityIcons
-                        color={
-                          isVerified ? palette.success : palette.onSurfaceMuted
-                        }
-                        name={
-                          isVerified ? "check-circle" : "cellphone-wireless"
-                        }
-                        size={22}
-                      />
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : null}
-            {isInvoice && profile?.allow_partial_payment ? (
-              <Text style={styles.cardHint}>
-                Partial payments are enabled for this POS profile.
-              </Text>
-            ) : null}
-            {hasMissingPaymentReference ? (
-              <Text style={styles.errorText}>
-                A transaction reference is required for {missingReferenceMode}.
-              </Text>
-            ) : null}
-            {hasUnverifiedGatewayPayment ? (
-              <Text style={styles.errorText}>
-                Verify the selected gateway payment to continue. Checkout
-                unlocks after confirmation.
-              </Text>
-            ) : null}
-            {isInvoice && hasNonCashOverpayment ? (
-              <Text style={styles.errorText}>
-                Only cash can exceed the total and return change.
-              </Text>
-            ) : null}
-            {hasSalesOrderAdvanceOverpayment ? (
-              <Text style={styles.errorText}>
-                An advance cannot exceed the Sales Order total.
-              </Text>
-            ) : null}
-            {referenceDateMode ? (
-              <DateTimePicker
-                maximumDate={dateFromInput(today())}
-                mode="date"
-                negativeButton={{ label: "Cancel" }}
-                onDismiss={() => setReferenceDateMode(null)}
-                onValueChange={(_event, selectedDate) => {
-                  setPaymentReferenceDate(
-                    referenceDateMode,
-                    dateInputValue(selectedDate),
-                  );
-                  setReferenceDateMode(null);
-                }}
-                positiveButton={{ label: "Select" }}
-                testID={`payment-reference-date-picker-${referenceDateMode}`}
-                value={dateFromInput(
-                  paymentReferences[referenceDateMode]?.referenceDate ||
-                    today(),
-                )}
-              />
-            ) : null}
-          </View>
-        ) : null}
-
-        <View style={styles.card} testID="checkout-summary">
-          <View style={styles.summaryHeading}>
-            <Text style={styles.cardTitle}>Checkout summary</Text>
-            <Text style={styles.summaryItemCount}>
-              {items.length} item{items.length === 1 ? "" : "s"}
-            </Text>
-          </View>
+  // AppShell owns the device safe-area inset; do not apply it twice here.
+  const CheckoutFooter = KeyboardStickyView;
+  const invoiceSummary = (
+    <CheckoutSection title="Invoice summary" subtitle={`${customerName} · ${items.length} items`} alwaysOpen={wide}>
+      <View testID="checkout-summary" style={{ gap: spacing.sm }}>
           {isInvoice && preview.data ? (
             <>
               <View style={styles.summaryItems}>
@@ -1941,12 +1378,616 @@ export function PosCheckoutScreen({
               />
             </>
           )}
-        </View>
 
+      </View>
+    </CheckoutSection>
+  );
+
+
+  if (bootstrap.isLoading || (isInvoice && preview.isLoading && !preview.data)) {
+    return (
+      <View style={styles.state}>
+        <Text style={styles.stateText}>
+          Confirming current prices and stock…
+        </Text>
+      </View>
+    );
+  }
+
+  if (bootstrap.error || (isInvoice && preview.error && !preview.data)) {
+    return (
+      <View style={styles.state}>
+        <Text style={styles.errorText}>{bootstrap.error || preview.error}</Text>
+        <Pressable
+          accessibilityLabel="Back to cart"
+          onPress={returnToCart}
+          style={styles.backToCartButton}
+        >
+          <Text style={styles.backToCartLabel}>Back to cart</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.screen}>
+      <PosFixedPageHeader>
+        <View style={styles.header}>
+          <Pressable
+            accessibilityLabel="Back to cart"
+            disabled={exitBlocked}
+            onPress={returnToCart}
+            style={styles.backButton}
+          >
+            <MaterialCommunityIcons
+              color={palette.onSurface}
+              name="arrow-left"
+              size={22}
+            />
+          </Pressable>
+          <View style={styles.heading}>
+            <Text style={styles.title}>{checkoutTitle}</Text>
+            <Text style={styles.subtitle}>
+              {sourceInvoice?.name || (isInvoice ? "Invoice #Draft" : "Sales Order #Draft")}
+            </Text>
+          </View>
+        </View>
+      </PosFixedPageHeader>
+      <View style={styles.checkoutColumns}>
+      <KeyboardAwareFormScroll
+        bottomOffset={footerHeight + spacing.sm}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        style={styles.scrollView}
+      >
+        <View style={styles.overview}>
+          <View style={styles.payableRow}>
+            <Text style={styles.cardHint}>Total payable</Text>
+            <Text style={styles.payableValue}>{formatCurrency(total, currency, precision)}</Text>
+          </View>
+          <View style={styles.paymentSummaryRow}>
+            <PaymentSummary label="Allocated" value={formatCurrency(allocation.allocatedMinor / currencyScale(precision), currency, precision)} />
+            <PaymentSummary label={isInvoice ? paymentBalanceLabel : "Order balance"}
+              value={formatCurrency(Math.abs(allocation.remainingMinor) / currencyScale(precision), currency, precision)} />
+          </View>
+          {paymentStatus !== "Fully allocated" && <Text accessibilityLiveRegion="polite" style={[styles.cardHint, hasUnverifiedGatewayPayment && { color: palette.warning }]}>{paymentStatus}</Text>}
+        </View>
+        {isInvoice && preview.isLoading && preview.data ? (
+          <Text style={styles.previewRefreshing}>
+            Updating prices in the background…
+          </Text>
+        ) : null}
+        {sourceInvoice ? (
+          <Text style={styles.restoredDraftHint}>
+            {isEditingWorkflowDraft
+              ? `Editing ${submissionLabel} ${sourceInvoice.name}. Saving changes keeps its current workflow state. Use Actions on the saved document to move it forward.`
+              : `Continuing draft ${submissionLabel} ${sourceInvoice.name}. Your cart will be saved to this document before checkout.`}
+          </Text>
+        ) : null}
+
+        {activeWorkflow ? (
+          <View style={styles.workflowCard}>
+            <MaterialCommunityIcons
+              color={palette.primary}
+              name="source-branch"
+              size={20}
+            />
+            <View style={styles.workflowText}>
+              <Text style={styles.workflowTitle}>
+                Workflow: {activeWorkflow.name}
+              </Text>
+              {!sourceInvoice && initialWorkflowAction ? (
+                <Text style={styles.workflowHint}>
+                  Next action: {initialWorkflowAction}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+
+        {!isInvoice ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Enter delivery date</Text>
+            <Pressable
+              accessibilityLabel="Choose Sales Order delivery date"
+              onPress={() => setIsDeliveryDatePickerVisible(true)}
+              style={styles.deliveryDateSelector}
+            >
+              <View style={styles.deliveryDateText}>
+                <Text style={styles.deliveryDateTitle}>
+                  {formatDate(deliveryDate)}
+                </Text>
+              </View>
+              <MaterialCommunityIcons
+                color={palette.onSurfaceMuted}
+                name="calendar-month-outline"
+                size={22}
+              />
+            </Pressable>
+            {isDeliveryDatePickerVisible ? (
+              <DateTimePicker
+                minimumDate={dateFromInput(today())}
+                mode="date"
+                negativeButton={{ label: "Cancel" }}
+                onDismiss={() => setIsDeliveryDatePickerVisible(false)}
+                onValueChange={(_event, selectedDate) => {
+                  setDeliveryDate(dateInputValue(selectedDate));
+                  setIsDeliveryDatePickerVisible(false);
+                }}
+                positiveButton={{ label: "Select" }}
+                testID="sales-order-delivery-date-picker"
+                value={dateFromInput(deliveryDate)}
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+
+        {isInvoice && customerLoyalty.data?.enrolled ? (
+          <View style={styles.card}>
+            <View style={styles.loyaltyHeading}>
+              <MaterialCommunityIcons
+                color={palette.primary}
+                name="star-circle-outline"
+                size={22}
+              />
+              <View style={styles.heading}>
+                <Text style={styles.cardTitle}>Loyalty redemption</Text>
+                <Text style={styles.cardHint}>
+                  {availableLoyaltyPoints.toLocaleString()} points available ·{" "}
+                  {formatCurrency(
+                    customerLoyalty.data.redemption_value ?? 0,
+                    customerLoyalty.data.currency || currency,
+                    precision,
+                  )}
+                </Text>
+              </View>
+            </View>
+            <Text style={styles.fieldLabel}>Points to redeem</Text>
+            <View style={styles.loyaltyInputRow}>
+              <TextInput
+                accessibilityLabel="Loyalty points to redeem"
+                editable
+                inputMode="numeric"
+                keyboardType="number-pad"
+                onChangeText={setLoyaltyInput}
+                placeholder="Enter points"
+                placeholderTextColor={palette.onSurfaceMuted}
+                style={[styles.input, styles.loyaltyInput]}
+                value={loyaltyInput}
+              />
+              <Pressable
+                accessibilityLabel="Redeem maximum loyalty points"
+                disabled={
+                  !maximumLoyaltyPoints || isApplyingLoyalty
+                }
+                onPress={() => void applyLoyaltyPoints(maximumLoyaltyPoints)}
+                style={[
+                  styles.secondaryButton,
+                  (!maximumLoyaltyPoints || isApplyingLoyalty) &&
+                    styles.secondaryButtonDisabled,
+                ]}
+              >
+                <Text style={styles.secondaryButtonLabel}>Maximum</Text>
+              </Pressable>
+              <Pressable
+                accessibilityLabel="Apply loyalty points"
+                disabled={
+                  Boolean(loyaltyInputError) ||
+                  !loyaltyInputPoints ||
+                  isApplyingLoyalty
+                }
+                onPress={() => void applyLoyaltyPoints(loyaltyInputPoints || 0)}
+                style={[
+                  styles.secondaryButton,
+                  (Boolean(loyaltyInputError) ||
+                    !loyaltyInputPoints ||
+                    isApplyingLoyalty) &&
+                    styles.secondaryButtonDisabled,
+                ]}
+              >
+                {isApplyingLoyalty ? (
+                  <ActivityIndicator color={palette.onSurface} size="small" />
+                ) : (
+                  <Text style={styles.secondaryButtonLabel}>Apply</Text>
+                )}
+              </Pressable>
+            </View>
+            {loyaltyInputError ? (
+              <Text style={styles.errorText}>
+                Enter between 1 and {maximumLoyaltyPoints.toLocaleString()}{" "}
+                points.
+              </Text>
+            ) : null}
+            {loyaltyError ? (
+              <Text style={styles.errorText}>{loyaltyError}</Text>
+            ) : null}
+            {!isLoyaltySelectionValid ? (
+              <Text style={styles.errorText}>
+                The available balance changed. Apply a valid number of points
+                again.
+              </Text>
+            ) : null}
+            {appliedLoyaltyPoints ? (
+              <View style={styles.loyaltyAppliedRow}>
+                <Text style={styles.cardHint}>
+                  Applied: {appliedLoyaltyPoints.toLocaleString()} points ·{" "}
+                  {formatCurrency(loyaltyAmount, currency, precision)}
+                </Text>
+                <Pressable
+                  accessibilityLabel="Remove loyalty redemption"
+                  disabled={isApplyingLoyalty}
+                  onPress={() => void applyLoyaltyPoints(0)}
+                >
+                  <Text style={styles.loyaltyRemoveLabel}>Remove</Text>
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+
+        {isInvoice || allowsSalesOrderAdvancePayments ? (
+          <View style={[styles.card, !wide && styles.paymentWorkspace, isCreditSale && styles.secondaryButtonDisabled]} testID="checkout-payment-methods">
+            <Text style={styles.cardTitle}>
+              {isInvoice ? "Payment methods" : "Sales Order advance payment"}
+            </Text>
+            {!isCreditSale && (wide || !isInvoice) && <Text style={styles.cardHint}>
+              {isInvoice
+                ? "Tap a payment mode to allocate the full balance, or enter amounts to split the payment."
+                : "Optionally collect an advance. It cannot exceed the Sales Order total and will be recorded against this order."}
+            </Text>}
+            {manualModes.length ? (
+              <View style={styles.paymentModes}>
+                {manualModes.map((mode) => {
+                  const amount = paymentAmounts[mode.mode_of_payment] ?? "";
+                  const amountMinor = parsePaymentAmount(amount, precision);
+                  const needsReference = Boolean(
+                    mode.requires_reference && amountMinor && amountMinor > 0,
+                  );
+                  const reference = paymentReferences[mode.mode_of_payment];
+                  const isAll =
+                    amount === minorUnitsToInput(totalMinor, precision) &&
+                    manualModes.every(
+                      (other) =>
+                        other.mode_of_payment === mode.mode_of_payment ||
+                        !paymentAmounts[other.mode_of_payment],
+                    );
+                  const modeButton = (
+                    <Pressable
+                      accessibilityLabel={`Allocate all to ${mode.mode_of_payment}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: isCreditSale }}
+                      disabled={isCreditSale}
+                      onPress={() => selectPaymentMode(mode.mode_of_payment)}
+                      style={[
+                        styles.paymentModeButton,
+                        isAll && styles.paymentModeButtonActive,
+                      ]}
+                    >
+                      <MaterialCommunityIcons name="check" size={20}
+                        color={isAll ? palette.primary : palette.onSurface} />
+                    </Pressable>
+                  );
+                  const amountField = (
+                    <View style={styles.paymentAmountWrap}>
+                      <Text numberOfLines={1} style={styles.paymentBorderLabel}>{mode.mode_of_payment}</Text>
+                      <Text style={styles.currencyPrefix}>{currency}</Text>
+                      <TextInput
+                        accessibilityLabel={`${mode.mode_of_payment} amount`}
+                        accessibilityState={{ disabled: isCreditSale }}
+                        editable={!isCreditSale}
+                        inputMode="decimal"
+                        keyboardType="decimal-pad"
+                        onChangeText={(amountInput) =>
+                          setPaymentAmount(mode.mode_of_payment, amountInput)
+                        }
+                        placeholder={minorUnitsToInput(0, precision)}
+                        placeholderTextColor={palette.onSurfaceMuted}
+                        style={styles.paymentAmountInput}
+                        value={amount}
+                      />
+                    </View>
+                  );
+                  return (
+                    <View key={mode.mode_of_payment} style={styles.paymentMode}>
+                      <View style={styles.paymentModeRow}>
+                        {amountField}
+                        {modeButton}
+                      </View>
+                      {needsReference ? (
+                        <View style={styles.paymentReference}>
+                          <Text style={styles.fieldLabel}>
+                            Transaction reference
+                          </Text>
+                          <TextInput
+                            accessibilityLabel={`${mode.mode_of_payment} transaction reference`}
+                            autoCapitalize="characters"
+                            onChangeText={(referenceNo) =>
+                              setPaymentReferenceNo(
+                                mode.mode_of_payment,
+                                referenceNo,
+                              )
+                            }
+                            placeholder="Receipt or transaction number"
+                            placeholderTextColor={palette.onSurfaceMuted}
+                            style={styles.input}
+                            value={reference?.referenceNo ?? ""}
+                          />
+                          <Text style={styles.fieldLabel}>
+                            Transaction date
+                          </Text>
+                          <Pressable
+                            accessibilityLabel={`Choose ${mode.mode_of_payment} transaction date`}
+                            onPress={() =>
+                              setReferenceDateMode(mode.mode_of_payment)
+                            }
+                            style={styles.datePickerButton}
+                          >
+                            <MaterialCommunityIcons
+                              color={palette.onSurfaceMuted}
+                              name="calendar-month-outline"
+                              size={20}
+                            />
+                            <Text style={styles.datePickerButtonLabel}>
+                              {formatDate(reference?.referenceDate || today())}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            ) : gatewayModes.length ? null : (
+              <Text style={isInvoice ? styles.errorText : styles.cardHint}>
+                {isInvoice
+                  ? "No manual payment mode is configured for this POS profile."
+                  : "No manual payment mode is configured, so this Sales Order will be submitted without an advance."}
+              </Text>
+            )}
+            {gatewayModes.length ? (
+              <View style={styles.gatewayModes}>
+                <Text style={styles.fieldLabel}>Gateway payments</Text>
+                {gatewayModes.map((mode) => {
+                  const link = gatewayLinks[mode.mode_of_payment];
+                  const isVerified = isSuccessfulGatewayPayment(link);
+                  return (
+                    <View key={mode.mode_of_payment} style={styles.paymentMode}>
+                    <View style={styles.paymentModeRow}>
+                    <Pressable accessibilityLabel={`${mode.mode_of_payment} amount`}
+                      accessibilityState={{ disabled: isCreditSale }} disabled={isCreditSale}
+                      onPress={() => openGatewayPayment(mode)} style={styles.paymentAmountWrap}>
+                      <Text numberOfLines={1} style={styles.paymentBorderLabel}>{mode.mode_of_payment}</Text>
+                      <Text style={styles.currencyPrefix}>{currency}</Text>
+                      <Text style={styles.paymentAmountInput}>{paymentAmounts[mode.mode_of_payment] || minorUnitsToInput(0, precision)}</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel={`Pay with ${mode.mode_of_payment}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: isCreditSale }}
+                      disabled={isCreditSale}
+                      onPress={() => openGatewayPayment(mode)}
+                      style={[
+                        styles.paymentModeButton,
+                        isVerified && styles.gatewayModeButtonVerified,
+                      ]}
+                    >
+                      <MaterialCommunityIcons color={palette.onSurface} name="check" size={20} />
+                    </Pressable>
+                    </View>
+                    {link && <Text style={[styles.cardHint, isVerified && { color: palette.success }]}>
+                          {isVerified
+                            ? `Verified · ${formatCurrency(link?.amount ?? 0, currency, precision)}`
+                            : link
+                              ? `Awaiting confirmation · ${link.status}`
+                              : "Tap to start a secure payment"}
+                    </Text>}
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
+            {hasMissingPaymentReference ? (
+              <Text style={styles.errorText}>
+                A transaction reference is required for {missingReferenceMode}.
+              </Text>
+            ) : null}
+            {hasUnverifiedGatewayPayment ? (
+              <Text style={styles.errorText}>
+                Verify the selected gateway payment to continue. Checkout
+                unlocks after confirmation.
+              </Text>
+            ) : null}
+            {isInvoice && hasNonCashOverpayment ? (
+              <Text style={styles.errorText}>
+                Only cash can exceed the total and return change.
+              </Text>
+            ) : null}
+            {hasSalesOrderAdvanceOverpayment ? (
+              <Text style={styles.errorText}>
+                An advance cannot exceed the Sales Order total.
+              </Text>
+            ) : null}
+            {referenceDateMode ? (
+              <DateTimePicker
+                maximumDate={dateFromInput(today())}
+                mode="date"
+                negativeButton={{ label: "Cancel" }}
+                onDismiss={() => setReferenceDateMode(null)}
+                onValueChange={(_event, selectedDate) => {
+                  setPaymentReferenceDate(
+                    referenceDateMode,
+                    dateInputValue(selectedDate),
+                  );
+                  setReferenceDateMode(null);
+                }}
+                positiveButton={{ label: "Select" }}
+                testID={`payment-reference-date-picker-${referenceDateMode}`}
+                value={dateFromInput(
+                  paymentReferences[referenceDateMode]?.referenceDate ||
+                    today(),
+                )}
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+
+        {isInvoice && (
+          <>
+            {canUseCredit ? (
+              <View style={styles.creditSaleSection}>
+                <View style={styles.creditSaleRow}>
+                  <View style={styles.creditSaleText}>
+                    <Text style={styles.creditSaleLabel}>Credit sale</Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="Enable credit sale"
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: isCreditSale }}
+                    disabled={checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking || (!isCreditSale && hasProtectedGatewayPayment)}
+                    onValueChange={setSaleType}
+                    thumbColor={palette.onSurface}
+                    trackColor={{
+                      false: palette.border,
+                      true: palette.primary,
+                    }}
+                    value={isCreditSale}
+                  />
+                </View>
+                {isCreditSale ? (
+                  <>
+                    <Text style={styles.fieldLabel}>Payment due date</Text>
+                    <Pressable
+                      accessibilityLabel="Choose credit sale due date"
+                      onPress={() => setIsDueDatePickerVisible(true)}
+                      style={styles.datePickerButton}
+                    >
+                      <MaterialCommunityIcons
+                        color={palette.onSurfaceMuted}
+                        name="calendar-month-outline"
+                        size={20}
+                      />
+                      <Text style={styles.datePickerButtonLabel}>
+                        {formatDate(dueDate)}
+                      </Text>
+                    </Pressable>
+                    {isDueDatePickerVisible ? (
+                      <DateTimePicker
+                        minimumDate={dateFromInput(postingDate)}
+                        mode="date"
+                        negativeButton={{ label: "Cancel" }}
+                        onDismiss={() => setIsDueDatePickerVisible(false)}
+                        onValueChange={(_event, selectedDate) => {
+                          setDueDate(dateInputValue(selectedDate));
+                          setIsDueDatePickerVisible(false);
+                        }}
+                        positiveButton={{ label: "Select" }}
+                        value={dateFromInput(dueDate)}
+                      />
+                    ) : null}
+                  </>
+                ) : null}
+              </View>
+            ) : null}
+          </>
+        )}
+
+        {(receiptTaxId !== undefined || isWalkinCustomer || deliveryChargeEnabled || profile?.checkout_fields?.some(field => field.doctype === transactionDoctype)) && (
+        <CheckoutSection title="Additional invoice details" alwaysOpen={wide}
+          forceOpen={Boolean(requiredCheckoutField || invalidCheckoutField || deliveryChargeError || checkout.error)}>
+        {receiptTaxId !== undefined ? (
+          <Text style={styles.cardHint}>{receiptTaxId ? "Receipt KRA PIN: "+receiptTaxId : "Receipt without KRA PIN"}</Text>
+        ) : isWalkinCustomer ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Transaction Tax ID</Text>
+            <Text style={styles.cardHint}>
+              Optionally add the walk-in customer’s PIN or Tax ID to this
+              transaction.
+            </Text>
+            <Text style={styles.fieldLabel}>Customer Tax ID</Text>
+            <TextInput
+              accessibilityLabel="Customer Tax ID"
+              autoCapitalize="characters"
+              maxLength={140}
+              onChangeText={setCheckoutTaxId}
+              placeholder={
+                saleCustomer?.taxId || "PIN / Tax ID for this receipt"
+              }
+              placeholderTextColor={palette.onSurfaceMuted}
+              style={styles.input}
+              value={checkoutTaxId}
+            />
+          </View>
+        ) : null}
+
+        {deliveryChargeEnabled ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Add delivery charges</Text>
+            <View style={styles.deliveryDateSelector}>
+              <Text style={styles.currencyPrefix}>{currency}</Text>
+              <TextInput
+                accessibilityLabel="Delivery charge amount"
+                editable={deliveryChargeCanChange && !isApplyingDeliveryCharge}
+                inputMode="decimal"
+                keyboardType="decimal-pad"
+                onChangeText={setDeliveryChargeAmount}
+                placeholder="0.00"
+                placeholderTextColor={palette.onSurfaceMuted}
+                style={styles.deliveryChargeInput}
+                value={displayedDeliveryChargeAmount}
+              />
+              <Pressable
+                accessibilityLabel="Apply delivery charge"
+                disabled={!deliveryChargeCanChange || isApplyingDeliveryCharge}
+                onPress={() => void applyDeliveryCharge()}
+                style={[
+                  styles.secondaryButton,
+                  (!deliveryChargeCanChange || isApplyingDeliveryCharge) &&
+                    styles.secondaryButtonDisabled,
+                ]}
+              >
+                {isApplyingDeliveryCharge ? (
+                  <ActivityIndicator color={palette.onSurface} size="small" />
+                ) : (
+                  <Text style={styles.secondaryButtonLabel}>Apply</Text>
+                )}
+              </Pressable>
+            </View>
+            {deliveryChargeError ? (
+              <Text style={styles.errorText}>{deliveryChargeError}</Text>
+            ) : null}
+          </View>
+        ) : null}
+
+        <PosCheckoutFieldsCard
+          disabled={checkout.isSubmitting}
+          fields={profile?.checkout_fields}
+          invalidFieldname={invalidCheckoutField}
+          onChange={(fieldname, value) =>
+            {
+              setCheckoutFieldValues((current) => ({
+                ...current,
+                [fieldname]: value,
+              }));
+              if (fieldname === invalidCheckoutField) {
+                setInvalidCheckoutField(undefined);
+              }
+            }
+          }
+          transactionDoctype={transactionDoctype}
+          values={checkoutFieldValues}
+        />
+        </CheckoutSection>)}
+        {!wide && invoiceSummary}
       </KeyboardAwareFormScroll>
+      {wide && <KeyboardAwareFormScroll style={styles.summaryPane} contentContainerStyle={{ padding: spacing.md }}>{invoiceSummary}</KeyboardAwareFormScroll>}
+      </View>
 
       <CheckoutFooter
-        {...(isInvoice ? { edges: ["bottom"] as const } : {})}
+        offset={{ closed: 0, opened: insets.bottom }}
+        onLayout={event => setFooterHeight(event.nativeEvent.layout.height)}
         style={[
           styles.checkoutFooter,
           !isInvoice && styles.orderCheckoutFooter,
@@ -1965,23 +2006,24 @@ export function PosCheckoutScreen({
             !isInvoice && styles.orderCheckoutActions,
           ]}
         >
+          <View style={styles.secondaryActions}>
           {onHold && isInvoice ? (
             <Pressable
               accessibilityLabel="Hold checkout"
-              disabled={checkout.isSubmitting || isHolding}
+              disabled={exitBlocked}
               onPress={() => void holdCheckout()}
               style={[
                 styles.holdActionButton,
-                (checkout.isSubmitting || isHolding) &&
+                exitBlocked &&
                   styles.submitButtonDisabled,
               ]}
             >
               {isHolding ? (
-                <ActivityIndicator color="#ffffff" size="small" />
+                <ActivityIndicator color={palette.onSurface} size="small" />
               ) : (
                 <>
                   <MaterialCommunityIcons
-                    color="#ffffff"
+                    color={palette.onSurface}
                     name="pause"
                     size={18}
                   />
@@ -1990,16 +2032,24 @@ export function PosCheckoutScreen({
               )}
             </Pressable>
           ) : null}
+          {onClear && isInvoice ? <Pressable accessibilityRole="button" accessibilityLabel="Clear checkout"
+            disabled={exitBlocked}
+            onPress={() => profile?.require_manager_pin_item_removal ? setClearApproval(true) : setClearConfirmation(true)}
+            style={[styles.holdActionButton, exitBlocked && styles.submitButtonDisabled]}>
+            <MaterialCommunityIcons name="trash-can-outline" size={18} color={palette.error} />
+            <Text style={[styles.holdActionLabel, { color: palette.error }]}>Clear</Text>
+          </Pressable> : null}
+          </View>
           <Pressable
             accessibilityLabel={submissionActionLabel}
             accessibilityState={{
               disabled:
-                checkout.isSubmitting ||
+                checkout.isSubmitting || clearing ||
                 isHolding ||
                 (!isReadyToSubmit && !requiredCheckoutField),
             }}
             disabled={
-              checkout.isSubmitting ||
+              checkout.isSubmitting || clearing ||
               isHolding ||
               (!isReadyToSubmit && !requiredCheckoutField)
             }
@@ -2017,6 +2067,12 @@ export function PosCheckoutScreen({
           </Pressable>
         </View>
       </CheckoutFooter>
+      <ClearCartConfirmationDialog visible={clearConfirmation}
+        onDismiss={() => setClearConfirmation(false)}
+        onConfirm={() => { setClearConfirmation(false); void clearCheckout(); }} />
+      {clearApproval && <ManagerPinApprovalDialog visible clearingCart posProfile={profile?.name}
+        onDismiss={() => setClearApproval(false)}
+        onApproved={token => { setClearApproval(false); void clearCheckout(token); }} />}
 
       <Modal
         animationType="slide"
@@ -2366,7 +2422,7 @@ export function PosCheckoutScreen({
 }
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const styles = createStyles(palette);
   return (
     <View style={styles.summaryRow}>
@@ -2377,19 +2433,19 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 }
 
 function PaymentSummary({ label, value }: { label: string; value: string }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const styles = createStyles(palette);
   return (
     <View style={styles.paymentSummary}>
       <Text style={styles.paymentSummaryLabel}>{label}</Text>
-      <Text numberOfLines={1} style={styles.paymentSummaryValue}>
+      <Text style={styles.paymentSummaryValue}>
         {value}
       </Text>
     </View>
   );
 }
 
-function createStyles(palette: AppPalette) {
+function createStyles(palette: AppPalette, wide = false, stackedPayments = false) {
   return StyleSheet.create({
     backButton: {
       alignItems: "center",
@@ -2451,12 +2507,22 @@ function createStyles(palette: AppPalette) {
       gap: spacing.sm,
     },
     content: {
-      gap: spacing.md,
+      gap: wide ? spacing.md : spacing.sm,
       padding: spacing.md,
       paddingBottom: spacing.lg,
     },
+    checkoutColumns: { flex: 1, flexDirection: "row" },
+    summaryPane: { flex: 0.65, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: palette.border },
+    overview: { gap: spacing.xs },
+    payableRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: spacing.xs },
+    paymentWorkspace: { borderWidth: 0, padding: 0, backgroundColor: "transparent" },
+    payableValue: {
+      color: palette.onSurface, fontFamily: typography.fontFamily.semibold,
+      fontSize: 22, fontVariant: ["tabular-nums"],
+    },
+    secondaryActions: { flexDirection: "row", gap: spacing.sm, ...(wide ? { flex: 1 } : {}) },
     checkoutActions: {
-      flexDirection: "row",
+      flexDirection: wide ? "row" : "column",
       gap: spacing.sm,
     },
     checkoutFooter: {
@@ -2466,6 +2532,7 @@ function createStyles(palette: AppPalette) {
       gap: spacing.xs,
       paddingHorizontal: spacing.md,
       paddingTop: spacing.sm,
+      paddingBottom: spacing.sm,
     },
     orderCheckoutFooter: {
       // AppShell places the persistent navigation immediately after this
@@ -2479,7 +2546,10 @@ function createStyles(palette: AppPalette) {
       justifyContent: "center",
       width: "100%",
     },
+    creditSaleSection: { gap: spacing.xs },
+    creditSaleLabel: { color: palette.onSurface, fontFamily: typography.fontFamily.medium, fontSize: typography.size.small },
     creditSaleRow: {
+      minHeight: 44,
       alignItems: "center",
       flexDirection: "row",
       gap: spacing.md,
@@ -2616,6 +2686,8 @@ function createStyles(palette: AppPalette) {
     paymentAmountInput: {
       color: palette.onSurface,
       flex: 1,
+      minWidth: 0,
+      fontVariant: ["tabular-nums"],
       fontFamily: typography.fontFamily.regular,
       fontSize: typography.size.body,
       paddingHorizontal: spacing.xs,
@@ -2628,54 +2700,65 @@ function createStyles(palette: AppPalette) {
       borderColor: palette.border,
       borderRadius: radii.md,
       borderWidth: 1,
-      flex: 1,
+      flex: stackedPayments ? 0 : wide ? 1 : 7,
+      minWidth: 0,
       flexDirection: "row",
       minHeight: 46,
       paddingLeft: spacing.sm,
     },
+    paymentBorderLabel: {
+      position: "absolute", top: -9, left: spacing.sm, maxWidth: "90%",
+      paddingHorizontal: spacing.xs, backgroundColor: palette.surfaceContainer,
+      color: palette.onSurfaceMuted, fontSize: typography.size.tiny,
+      fontFamily: typography.fontFamily.medium,
+    },
     paymentModeButton: {
       alignItems: "center",
       backgroundColor: palette.surfaceContainerHigh,
-      borderColor: "transparent",
+      borderColor: palette.border,
       borderRadius: radii.md,
       borderWidth: 1,
-      flex: 1,
+      flex: stackedPayments ? 0 : wide ? 1 : 3,
+      minWidth: 0,
       justifyContent: "center",
       minHeight: 46,
       paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
     },
     paymentModeButtonActive: {
-      backgroundColor: palette.primary,
+      backgroundColor: palette.navSelected,
       borderColor: palette.primary,
     },
     paymentModeLabel: {
       color: palette.onSurface,
       fontFamily: typography.fontFamily.semibold,
-      fontSize: typography.size.small,
+      fontSize: wide ? typography.size.small : typography.size.tiny,
       textAlign: "center",
     },
-    paymentModeLabelActive: { color: palette.onPrimary },
+    paymentModeLabelActive: { color: palette.primary },
     paymentMode: { gap: spacing.sm },
-    paymentModeRow: { flexDirection: "row", gap: spacing.sm },
-    paymentModes: { gap: spacing.sm },
+    paymentModeRow: { flexDirection: stackedPayments ? "column" : "row", gap: spacing.xs },
+    paymentModes: { gap: spacing.md, paddingTop: spacing.xs },
     paymentReference: { gap: spacing.xs },
-    paymentSummary: { flex: 1, gap: 2 },
+    paymentSummary: { flex: 1, minWidth: 120, gap: 2 },
     paymentSummaryLabel: {
       color: palette.onSurfaceMuted,
       fontFamily: typography.fontFamily.regular,
       fontSize: typography.size.tiny,
     },
     paymentSummaryRow: {
-      backgroundColor: palette.surfaceContainer,
+      backgroundColor: "transparent",
       borderRadius: radii.sm,
       flexDirection: "row",
+      flexWrap: "wrap",
       gap: spacing.xs,
-      padding: spacing.sm,
+      paddingVertical: spacing.xs,
     },
     paymentSummaryValue: {
       color: palette.onSurface,
       fontFamily: typography.fontFamily.semibold,
-      fontSize: typography.size.small,
+      fontSize: typography.size.tiny,
+      fontVariant: ["tabular-nums"],
     },
     restoredDraftHint: {
       backgroundColor: palette.surfaceContainer,
@@ -2787,18 +2870,20 @@ function createStyles(palette: AppPalette) {
       minHeight: 50,
       paddingHorizontal: spacing.md,
     },
-    checkoutSubmitButton: { flex: 1 },
+    checkoutSubmitButton: { flex: wide ? 1 : 0 },
     orderCheckoutSubmitButton: {
       // Override the shared invoice action's `flex: 1`; otherwise React
       // Native retains its zero flex-basis and ignores the percentage width.
       flex: 0,
-      width: "50%",
+      width: wide ? "50%" : "100%",
     },
     holdActionButton: {
       alignItems: "center",
-      backgroundColor: "#99571f",
+      backgroundColor: palette.surface,
+      borderWidth: 1,
+      borderColor: palette.border,
       borderRadius: radii.md,
-      flex: 0.55,
+      flex: 1,
       flexDirection: "row",
       gap: spacing.xs,
       justifyContent: "center",
@@ -2806,7 +2891,7 @@ function createStyles(palette: AppPalette) {
       paddingHorizontal: spacing.md,
     },
     holdActionLabel: {
-      color: "#ffffff",
+      color: palette.onSurface,
       fontFamily: typography.fontFamily.semibold,
       fontSize: typography.size.body,
     },
@@ -2849,11 +2934,14 @@ function createStyles(palette: AppPalette) {
       fontSize: typography.size.small,
     },
     summaryItems: { gap: spacing.xs },
-    summaryRow: { flexDirection: "row", justifyContent: "space-between" },
+    summaryRow: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm, flexWrap: "wrap" },
     summaryValue: {
       color: palette.onSurface,
       fontFamily: typography.fontFamily.medium,
       fontSize: typography.size.small,
+      flexShrink: 1,
+      textAlign: "right",
+      fontVariant: ["tabular-nums"],
     },
     title: {
       color: palette.onSurface,

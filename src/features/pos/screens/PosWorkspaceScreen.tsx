@@ -398,6 +398,7 @@ export function PosWorkspaceScreen() {
       orderType={orderType}
       paymentsEnabled={allowsCustomerPayments}
       showBottomNavigation={sessionReady && !returnInvoiceName && !checkoutVisible && !cartVisible && !salespersonLocked}
+      showHeader={!checkoutVisible}
     >
       {sessionUnavailable && !preserveWorkspaceBehindSessionGate ? (
         sessionGate
@@ -539,7 +540,17 @@ export function PosWorkspaceScreen() {
           currency={cartCurrency}
           items={cart.items}
           onApplyDeliveryCharge={cart.applyDeliveryCharge}
-          onBack={() => setCheckoutVisible(false)}
+          onBack={() => { setCheckoutVisible(false); setCartVisible(true); }}
+          onClear={async token => {
+            await cart.discardSale(token);
+            setHeldRefreshKey(current => current + 1);
+            setShippingAddressName("");
+            setSelectedPriceList(undefined);
+            setDraftCheckoutFieldValues({});
+            setSelectedSaleCustomer(null);
+            setCheckoutVisible(false);
+            setCartVisible(false);
+          }}
           shippingAddressName={shippingAddressName}
           onComplete={(result) => {
             cart.clear();

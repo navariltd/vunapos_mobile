@@ -107,9 +107,9 @@ describe("PosCloseShiftScreen", () => {
       <PosCloseShiftScreen onBackToPos={onBackToPos} posProfile="POS-001" />,
     );
 
-    expect(screen.getByText("Close POS Shift")).toBeTruthy();
+    expect(screen.getByText("Shift overview")).toBeTruthy();
     expect(
-      screen.getByText("Reconcile the till and close POS-001."),
+      screen.getByText("POS-001"),
     ).toBeTruthy();
 
     expect(screen.queryByRole("button", { name: "Back to POS" })).toBeNull();

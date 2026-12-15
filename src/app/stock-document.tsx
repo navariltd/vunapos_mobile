@@ -1,3 +1,4 @@
+import {StockRouteGuard} from "@/features/shell/components/NavigationAccessBoundary";
 import { router, useLocalSearchParams } from "expo-router";
 import { LaunchReadyRoute } from "@/components/splash/LaunchReadiness";
 import { StockDocumentScreen } from "@/features/stock/StockDocumentScreen";
@@ -12,10 +13,10 @@ export default function StockDocumentRoute() {
   const close=()=>router.canGoBack()?router.back():router.replace("/stock");
   if(kind==="transit"){
     const scope=companyUrl && data?.pos_session?.cashier?JSON.stringify([companyUrl,data.pos_session.cashier]):null;
-    return <LaunchReadyRoute>{data && <TransferScreen key={JSON.stringify([scope,posWorkspaceScopeKey(data),name])}
-      profile={data.pos_profile.name} name={name} scope={scope} close={close}/>}</LaunchReadyRoute>;
+    return <StockRouteGuard kind={kind || 'invalid'}><LaunchReadyRoute>{data && <TransferScreen key={JSON.stringify([scope,posWorkspaceScopeKey(data),name])}
+      profile={data.pos_profile.name} name={name} scope={scope} close={close}/>}</LaunchReadyRoute></StockRouteGuard>;
   }
-  return <LaunchReadyRoute>{data && <StockDocumentScreen
+  return <StockRouteGuard kind={kind || 'invalid'}><LaunchReadyRoute>{data && <StockDocumentScreen
     key={JSON.stringify([posWorkspaceScopeKey(data),kind,name])} profile={data.pos_profile.name}
-    kind={kind} name={name} close={close}/>}</LaunchReadyRoute>;
+    kind={kind} name={name} close={close}/>}</LaunchReadyRoute></StockRouteGuard>;
 }

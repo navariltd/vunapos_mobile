@@ -1,3 +1,4 @@
+import { NavigationMenuButton } from "@/features/shell/components/NavigationMenu";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { BrandMark } from "@/components/brand/BrandMark";
@@ -10,6 +11,7 @@ import { radii, spacing } from "@/theme/tokens";
 
 type PosTopBarProps = {
   shiftCashier?: string;
+  showMenu?:boolean;
   settingsVisible:boolean;
   setSettingsVisible:(visible:boolean)=>void;
   orderType: PosOrderType;
@@ -19,7 +21,7 @@ type PosTopBarProps = {
 };
 
 export function PosTopBar({
-  shiftCashier,
+  shiftCashier, showMenu,
   settingsVisible,setSettingsVisible,
   orderType,
   onLocalDataCleared,
@@ -46,6 +48,7 @@ export function PosTopBar({
         { backgroundColor: palette.surface, borderBottomColor: palette.border },
       ]}
     >
+      {showMenu && <NavigationMenuButton/>}
       <View accessible accessibilityRole="image" accessibilityLabel="VunaPOS">
         <BrandMark size="small" />
       </View>
@@ -54,7 +57,7 @@ export function PosTopBar({
           {shiftCashier}
         </Text>
       )}
-      <Pressable
+      {!showMenu && shiftCashier && <Pressable
         accessibilityLabel="Open workspace settings"
         onPress={() => setSettingsVisible(true)}
         style={[
@@ -70,7 +73,7 @@ export function PosTopBar({
           name="account-circle-outline"
           size={24}
         />
-      </Pressable>
+      </Pressable>}
       <WorkspaceSettingsSheet
         onClose={() => setSettingsVisible(false)}
         onClearLocalData={clearSavedPosData}

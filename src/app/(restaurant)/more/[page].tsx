@@ -1,3 +1,4 @@
+import {profileAccess} from "@/features/shell/navigation";
 import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { PosCustomersScreen } from "@/features/pos/screens/PosCustomersScreen";
 import { PosCustomerDetailsScreen } from "@/features/pos/screens/PosCustomerDetailsScreen";
@@ -11,6 +12,7 @@ import { moreDestinations } from "@/features/restaurant/navigation";
 export default function RestaurantRecords() {
   const r = useRestaurant();
   const allowed = moreDestinations(r);
+  const access=profileAccess(r.profile,"Restaurant",r.canTakePayment);
   const { page, name, doctype } = useLocalSearchParams<{ page: string; name?: string; doctype?: string }>();
   const invoice = (row: { name: string; doctype?: string }) => router.push({
     pathname: "/(restaurant)/more/[page]", params: { page: "invoice", name: row.name, ...(row.doctype && { doctype: row.doctype }) },
@@ -29,8 +31,8 @@ export default function RestaurantRecords() {
   </>;
   if (page === "payments" && allowed.payments) return <>
     <Stack.Screen options={{ title: "Payments" }} />
-    <PosPaymentsScreen allowReceive allowHistory={r.profile.allow_payment_history !== false}
-      allowReconciliation={r.profile.allow_payment_reconciliation !== false} posProfile={r.posProfile}
+    <PosPaymentsScreen allowReceive={access.receive} allowHistory={access.history}
+      allowReconciliation={access.reconcile} posProfile={r.posProfile}
       paymentModes={r.paymentModes} currency={r.currency} currencyPrecision={r.currencyPrecision} />
   </>;
   if (page === "customer" && allowed.customers && name) return <>

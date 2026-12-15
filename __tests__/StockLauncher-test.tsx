@@ -2,8 +2,9 @@ import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { StockWorkspace } from "@/features/stock/StockLauncher";
 import { StockDocumentScreen } from "@/features/stock/StockDocumentScreen";
 import { Alert } from "react-native";
-import { router } from "expo-router";
-import { StockMoreSheet } from "@/features/stock/StockMoreSheet";
+
+import { PosBottomNavigation } from "@/features/pos/components/PosBottomNavigation";
+jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 import { useState } from "react";
 import { getVunaMethod, postFrappeJsonMethod, postVunaJsonMethod } from "@/services/frappeClient";
 import { StockTracking } from "@/features/stock/StockTracking";
@@ -53,16 +54,12 @@ it("suggests available outgoing batches in stock UOM and does not allocate inwar
 	expect(screen.getByDisplayValue("12")).toBeTruthy();
 	expect(suggest).toHaveBeenCalledTimes(1);
 });
-it("closes More and navigates to the dedicated Stock page", async () => {
-	mockRead.mockResolvedValue({warehouse:"Depot",can_request:true,can_create_entry:false});
-	function Harness() {
-		const [open, show] = useState(true);
-		return <StockMoreSheet profile="Ruiru Depot" visible={open} onClose={()=>show(false)} />;
-	}
-	const s = await render(<Harness />);
-	await fireEvent.press(await s.findByText("Stock"));
-	expect(router.push).toHaveBeenCalledWith("/stock");
-	expect(s.queryByText("Stock")).toBeNull();
+it("opens authorized stock history from the primary retail tab", async () => {
+  mockRead.mockResolvedValue({warehouse:"Depot",can_request:true,can_create_entry:false});
+  const navigate=jest.fn();
+  const screen=await render(<PosBottomNavigation activeTab="Home" stockProfile="Ruiru Depot" onTabChange={navigate}/>);
+  await fireEvent.press(await screen.findByRole("tab",{name:"Stock"}));
+  expect(navigate).toHaveBeenCalledWith("Stock");
 });
 it("opens on history and offers permitted document types only after New", async () => {
 	mockRead.mockImplementation(async (_site,_sid,method) => method.endsWith("capabilities")

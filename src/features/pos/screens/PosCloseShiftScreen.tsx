@@ -152,12 +152,12 @@ export function PosCloseShiftScreen({
           <View style={styles.header}>
             <View style={styles.heading}>
               <Text style={[styles.title, { color: palette.onSurface }]}>
-                Close POS Shift
+                Shift overview
               </Text>
               <Text
                 style={[styles.description, { color: palette.onSurfaceMuted }]}
               >
-                Reconcile the till and close {posProfile}.
+                {posProfile}
               </Text>
             </View>
           </View>

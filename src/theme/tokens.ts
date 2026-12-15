@@ -14,6 +14,8 @@ export type AppPalette = {
   errorSurface: string;
   onError: string;
   onNotification: string;
+  navActive: string;
+  navSelected: string;
   onPrimary: string;
   onSurface: string;
   onSurfaceMuted: string;
@@ -29,6 +31,7 @@ export type AppPalette = {
 };
 
 export const lightPalette: AppPalette = {
+  navActive: "#C54514", navSelected: "#FFF4ED",
   background: "#f8f8f8",
   border: "#c7c7c7",
   borderSubtle: "#ededed",
@@ -52,6 +55,7 @@ export const lightPalette: AppPalette = {
 };
 
 export const darkPalette: AppPalette = {
+  navActive: "#F58C54", navSelected: "#382820",
   background: "#171717",
   border: "#383838",
   borderSubtle: "#2a2a2a",

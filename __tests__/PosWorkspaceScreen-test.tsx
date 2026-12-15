@@ -147,7 +147,7 @@ jest.mock("@/features/pos/hooks/usePosBootstrap", () => ({
           ? (next as { pos_session?: unknown }).pos_session
           : current.pos_session,
       }));
-      return data;
+      return {...data, pos_profile:{navigation_access:{sales:true, customers:true, receive:true, history:true, reconcile:true}, ...data.pos_profile}};
     })(),
     error: null,
     isLoading: false,
@@ -1354,7 +1354,7 @@ describe("PosWorkspaceScreen", () => {
     expect(screen.getByText("Customers enabled")).toBeTruthy();
   });
 
-  it("keeps a reached Customer tab in its disabled state when the profile denies management", async () => {
+  it("returns to Home when the profile denies a requested Customer tab", async () => {
     const screen = await render(<PosWorkspaceScreen />);
 
     await fireEvent.press(
@@ -1363,7 +1363,8 @@ describe("PosWorkspaceScreen", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Open customers" }),
     );
-    expect(screen.getByText("Customers disabled")).toBeTruthy();
+    expect(screen.queryByText("Customers disabled")).toBeNull();
+    expect(screen.getByRole("button", {name:"Enable customer management"})).toBeTruthy();
   });
 
   it("returns to the Customer directory with its current view state after opening a customer", async () => {

@@ -1,3 +1,6 @@
+import {profileAccess,resolveNavigation} from "@/features/shell/navigation";
+import { hasStockAccess, useSharedStockAccess } from "@/features/stock/StockLauncher";
+import { StockHistoryWorkspace } from "@/features/stock/StockHistoryWorkspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -139,7 +142,7 @@ export function PosWorkspaceScreen() {
     () => (bootstrap ? transactionConfigurationFingerprint(bootstrap) : ""),
     [bootstrap],
   );
-  const [activeTab, setActiveTab] = useState<PosNavigationTab>("Home");
+  const [requestedTab, setActiveTab] = useState<PosNavigationTab>("Home");
   const [cartVisible, setCartVisible] = useState(false);
   const cartDrawerRef = useRef<PosCartDrawerHandle>(null);
   const [checkoutVisible, setCheckoutVisible] = useState(false);
@@ -261,11 +264,17 @@ export function PosWorkspaceScreen() {
   const salespersonLocked = Boolean(
     posProfileConfig?.enable_salesperson_pin && !salespersonPin.session,
   );
-  const allowsCustomerPayments =
-    posProfileConfig?.allow_customer_payments !== false;
-  const allowsCustomerManagement = posProfileConfig
-    ? posProfileConfig.allow_customer_management !== false
-    : false;
+  const access = profileAccess(posProfileConfig, "Retail");
+  const allowsCustomerPayments = access.payments;
+  const allowsCustomerManagement = access.customers;
+  const sharedStock = useSharedStockAccess();
+  const stock = sharedStock?.profile === posProfile && !!sharedStock && hasStockAccess(sharedStock.access.cap);
+  const nav = resolveNavigation({mode:"Retail", ...access, stock});
+  const activeTab = nav.allowsTab(requestedTab) ? requestedTab : "Home";
+  if (requestedTab !== activeTab) setActiveTab(activeTab);
+  if (!allowsCustomerManagement && selectedCustomer) setSelectedCustomer(null);
+  if (!access.history && selectedPaymentEntry) setSelectedPaymentEntry(null);
+  if (!access.sales && selectedInvoice) { setSelectedInvoice(null); setReturnInvoiceName(null); }
 
   useEffect(() => {
     if (!selectedPriceList || !posProfileConfig) return;
@@ -381,14 +390,14 @@ export function PosWorkspaceScreen() {
       stockProfile={sessionReady && !salespersonLocked ? posProfile : undefined}
       activeTab={activeTab}
       allowOrderTypeChange={posProfileConfig?.allow_order_type_change !== false}
-      customersEnabled={allowsCustomerManagement}
+      customersEnabled={allowsCustomerManagement} salesEnabled={access.sales}
       onOrderTypeChange={(nextOrderType) => {
         setOrderTypeOverride({ posProfile, value: nextOrderType });
       }}
       onTabChange={changeTab}
       orderType={orderType}
       paymentsEnabled={allowsCustomerPayments}
-      showBottomNavigation={sessionReady && !returnInvoiceName}
+      showBottomNavigation={sessionReady && !returnInvoiceName && !checkoutVisible && !cartVisible && !salespersonLocked}
     >
       {sessionUnavailable && !preserveWorkspaceBehindSessionGate ? (
         sessionGate
@@ -726,13 +735,13 @@ export function PosWorkspaceScreen() {
             </PosCartDrawer>
           ) : null}
         </>
+      ) : activeTab === "Stock" ? (
+        <StockHistoryWorkspace onBack={()=>changeTab("Home")}/>
       ) : activeTab === "Payments" ? (
         <PosPaymentsScreen
-          allowHistory={posProfileConfig?.allow_payment_history !== false}
-          allowReconciliation={
-            posProfileConfig?.allow_payment_reconciliation !== false
-          }
-          allowReceive={allowsCustomerPayments}
+          allowHistory={access.history}
+          allowReconciliation={access.reconcile}
+          allowReceive={access.receive}
           currency={posProfileConfig?.currency ?? "KES"}
           currencyPrecision={posProfileConfig?.currency_precision ?? 2}
           initialReceiveCustomer={receivePaymentContext?.customer}

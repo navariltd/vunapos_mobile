@@ -2,7 +2,7 @@ export type PosOrderType = "Invoice" | "Order";
 
 /** Tabs enabled in the native increment. The remaining shell tabs are visual only. */
 export type PosNavigationTab =
-  "Home" | "Invoices" | "Payments" | "Customers" | "Close Shift";
+  "Home" | "Invoices" | "Payments" | "Customers" | "Stock" | "Close Shift";
 
 export type PosCatalogueItem = {
   item_group?: string;
@@ -262,7 +262,10 @@ export type PosBootstrapData = {
     warehouse?: string;
     allow_customer_creation?: boolean;
     enable_home_customer_selection?: boolean;
-    allow_customer_management?: boolean;
+    restaurant_roles?: string[];
+    can_manage_restaurant?: boolean;
+    navigation_access?: { kitchen?: boolean; sales: boolean; customers: boolean; receive: boolean; history: boolean; reconcile: boolean };
+	allow_customer_management?: boolean;
     allow_customer_payments?: boolean;
     allow_payment_history?: boolean;
     allow_returns?: boolean;

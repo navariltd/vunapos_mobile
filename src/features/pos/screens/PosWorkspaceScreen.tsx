@@ -619,9 +619,9 @@ export function PosWorkspaceScreen() {
             onReceiptPin={pinGate ? pin=>{choosePin(pin);toast.success("KRA PIN added to this receipt.")} : undefined}
             cartItemCount={cart.itemCount}
             customerSelectionDisabled={cart.isUpdating}
-            onAddToCart={async (item, currency) => {
+            onAddToCart={async (item, currency, onLocalAdded) => {
               setCartCurrency(currency);
-              return cart.add(item);
+              return cart.add(item, undefined, onLocalAdded);
             }}
             onOpenCart={() => setCartVisible(true)}
             onSelectSaleCustomer={(customer) => {

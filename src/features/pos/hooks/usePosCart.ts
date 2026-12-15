@@ -591,6 +591,7 @@ export function usePosCart({
   async function add(
     item: PosCatalogueItem,
     cartCustomer = customerRef.current,
+    onLocalAdded?: () => void,
   ): Promise<boolean | string> {
     const initialUom =
       orderType === "Order" ? { item } : selectAvailableInitialUom(item);
@@ -625,12 +626,18 @@ export function usePosCart({
     // Render the local catalogue result immediately. The following preview is
     // still authoritative, but a slow network must not make adding an item
     // feel like the tap was ignored.
-    if (saveOfflineEdit(nextItems, cartCustomer)) return initialUom.notice || true;
+    if (saveOfflineEdit(nextItems, cartCustomer)) {
+      onLocalAdded?.();
+      return initialUom.notice || true;
+    }
     const beforeAdd = dataRef.current;
     const optimisticData = { ...localCart(nextItems), needsPricing: Boolean(cartCustomer) };
     itemsRef.current = nextItems;
     dataRef.current = optimisticData;
     setData(optimisticData);
+    // Acknowledge the local edit independently of the authoritative pricing
+    // promise, which callers still observe for errors and stock refusals.
+    onLocalAdded?.();
     const nextData = await refresh(
       nextItems,
       cartCustomer,

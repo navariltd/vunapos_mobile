@@ -1,10 +1,11 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosItemSearchProps = {
+  compact?: boolean;
   onChangeText: (value: string) => void;
   onScanBarcode?: () => void;
   scanLabel?: string;
@@ -15,6 +16,7 @@ type PosItemSearchProps = {
 };
 
 export function PosItemSearch({
+  compact = false,
   onChangeText,
   onScanBarcode,
   scanLabel = "Scan barcode with camera",
@@ -23,12 +25,13 @@ export function PosItemSearch({
   placeholder = "Search by item name, code, or barcode",
   value,
 }: PosItemSearchProps) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
 
   return (
     <View
       style={[
         styles.container,
+        compact && styles.compactContainer,
         {
           backgroundColor: palette.background,
           borderBottomColor: palette.border,
@@ -106,6 +109,10 @@ const styles = StyleSheet.create({
     fontSize: typography.size.body,
     height: "100%",
     paddingVertical: 0,
+  },
+  compactContainer: {
+    paddingTop: 8,
+    paddingBottom: 8,
   },
   inputContainer: {
     alignItems: "center",

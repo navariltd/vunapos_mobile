@@ -15,6 +15,7 @@ import type { PosCustomerComboBoxHandle } from "@/features/pos/components/PosCus
 import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScannerModal";
 import { receiptPin } from "../receiptPin";
 import { PosItemCard } from "@/features/pos/components/PosItemCard";
+import { useCatalogueAddFeedback } from "../hooks/useCatalogueAddFeedback";
 import { PosItemListRow } from "@/features/pos/components/PosItemListRow";
 import { PosItemSearch } from "@/features/pos/components/PosItemSearch";
 import { PosProductBundleSheet } from "@/features/pos/components/PosProductBundleSheet";
@@ -39,7 +40,7 @@ import {
   PosSaleCustomer,
   PosTemplateVariant,
 } from "@/features/pos/types";
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 function itemImageUrl(
@@ -62,6 +63,7 @@ type PosHomeScreenProps = {
   onAddToCart: (
     item: PosCatalogueItem,
     currency: string,
+    onLocalAdded?: () => void,
   ) => Promise<boolean | string | void> | boolean | string | void;
   onOpenCart: () => void;
   onReceiptPin?: (pin:string)=>void;
@@ -90,7 +92,7 @@ export function PosHomeScreen({
   useBootstrapCatalogue = false,
 }: PosHomeScreenProps) {
   const customerComboRef = useRef<PosCustomerComboBoxHandle>(null);
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const { width: windowWidth } = useWindowDimensions();
   const toast = useToast();
   const { companyUrl, sessionId } = useAppSession();
@@ -101,6 +103,7 @@ export function PosHomeScreen({
   const [barcodeScannerVisible, setBarcodeScannerVisible] = useState(false);
   const [pendingItemCode, setPendingItemCode] = useState<string | null>(null);
   const latestAdd = useRef(0);
+  const { counts: addFeedback, begin: beginAddFeedback } = useCatalogueAddFeedback();
   const [addError, setAddError] = useState<string | null>(null);
   const [variantTemplate, setVariantTemplate] =
     useState<PosCatalogueItem | null>(null);
@@ -246,8 +249,9 @@ export function PosHomeScreen({
 
       setAddError(null);
       const attempt = ++latestAdd.current;
+      const finishFeedback = beginAddFeedback(item.item_code);
       try {
-        const added = await onAddToCart(item, currency);
+        const added = await onAddToCart(item, currency, finishFeedback);
         if (attempt !== latestAdd.current) return added !== false;
         if (added === false) {
           const message = `Could not add ${item.item_name}. Please try again.`;
@@ -257,8 +261,6 @@ export function PosHomeScreen({
         }
         if (typeof added === "string") {
           toast.info(added, { title: "Item added" });
-        } else {
-          toast.success(`${item.item_name} added to the cart.`);
         }
         return true;
       } catch (error) {
@@ -275,9 +277,11 @@ export function PosHomeScreen({
             { title: "Could not add item" },
           );
         return false;
+      } finally {
+        finishFeedback();
       }
     },
-    [currency, isOutOfStock, onAddToCart, toast],
+    [beginAddFeedback, currency, isOutOfStock, onAddToCart, toast],
   );
 
   useEffect(() => {
@@ -353,6 +357,7 @@ export function PosHomeScreen({
           currencyPrecision={currencyPrecision}
           ignoreStock={isSalesOrder}
           isAdding={pendingItemCode === item.item_code}
+          showAddProgress={Boolean(addFeedback[item.item_code])}
           isOffline={isOffline}
           item={item}
           onAdd={addItem}
@@ -368,13 +373,14 @@ export function PosHomeScreen({
             imageUrl={itemImageUrl(item.image, companyUrl)}
             ignoreStock={isSalesOrder}
             isAdding={pendingItemCode === item.item_code}
+            showAddProgress={Boolean(addFeedback[item.item_code])}
             isOffline={isOffline}
             item={item}
             onAdd={addItem}
           />
         </View>
       ),
-    [addItem, companyUrl, currency, currencyPrecision, hideImages, isOffline, isSalesOrder, pendingItemCode, windowWidth],
+    [addFeedback, addItem, companyUrl, currency, currencyPrecision, hideImages, isOffline, isSalesOrder, pendingItemCode, windowWidth],
   );
 
   if (bootstrap.isLoading && !bootstrap.data && !bootstrap.isScopeInvalidated)
@@ -411,6 +417,7 @@ export function PosHomeScreen({
         cartItemCount={cartItemCount}
         onOpenCart={onOpenCart}
         data={visibleItems}
+        stickyHeaderIndices={[0]}
         ListHeaderComponentStyle={showCustomerSelector ? styles.listHeaderLayer : undefined}
         ListEmptyComponent={
           <View>
@@ -437,7 +444,7 @@ export function PosHomeScreen({
           </View>
         }
         ListHeaderComponent={
-          <View style={styles.listHeader}>
+          <View style={[styles.listHeader, { backgroundColor: palette.background }]}>
             {showCustomerSelector && onSelectSaleCustomer ? (
               <View
                 style={[
@@ -461,6 +468,8 @@ export function PosHomeScreen({
               </View>
             ) : null}
             <PosItemSearch
+              compact={windowWidth < 600}
+              placeholder={windowWidth < 600 ? "Search items" : undefined}
               onChangeText={setSearchQuery}
               onScanBarcode={() => setBarcodeScannerVisible(true)}
               onSubmit={() => {setAddError(null);const pin=receiptPin(searchQuery);if(pin && onReceiptPin){onReceiptPin(pin);setSearchQuery("")}}}

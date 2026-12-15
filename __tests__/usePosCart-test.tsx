@@ -322,6 +322,7 @@ describe("usePosCart", () => {
   });
 
   it("shows a selected-customer addition immediately while preview runs", async () => {
+    const locallyAdded = jest.fn();
     let resolvePreview!: (value: unknown) => void;
     const pendingPreview = new Promise((resolve) => {
       resolvePreview = resolve;
@@ -336,13 +337,14 @@ describe("usePosCart", () => {
 
     let addPromise!: Promise<boolean | string>;
     await act(async () => {
-      addPromise = hook.result.current.add(item);
+      addPromise = hook.result.current.add(item, undefined, locallyAdded);
       await Promise.resolve();
     });
     expect(hook.result.current.items).toEqual([
       expect.objectContaining({ item_code: "ITEM-001", qty: 1, rate: 125 }),
     ]);
     expect(hook.result.current.isUpdating).toBe(true);
+    expect(locallyAdded).toHaveBeenCalledTimes(1);
 
     resolvePreview({
       items: [

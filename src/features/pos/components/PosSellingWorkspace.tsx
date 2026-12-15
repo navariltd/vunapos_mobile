@@ -7,7 +7,7 @@ import { spacing } from "@/theme/tokens";
 export function PosSellingWorkspace<T extends { item_code: string }>({
   cartItemCount, onOpenCart, columns, ...list
 }: Pick<FlatListProps<T>, "data" | "extraData" | "renderItem" | "ListHeaderComponent" |
-  "ListHeaderComponentStyle" | "ListEmptyComponent" | "refreshControl"> & {
+  "ListHeaderComponentStyle" | "ListEmptyComponent" | "refreshControl" | "stickyHeaderIndices"> & {
   columns: 1 | 2;
   cartItemCount: number;
   onOpenCart: () => void;
@@ -24,7 +24,7 @@ export function PosSellingWorkspace<T extends { item_code: string }>({
         keyExtractor={(item) => item.item_code}
         maxToRenderPerBatch={8}
         numColumns={columns}
-        removeClippedSubviews
+        removeClippedSubviews={!list.stickyHeaderIndices?.length}
         showsVerticalScrollIndicator={false}
         testID="pos-home-catalogue-list"
         updateCellsBatchingPeriod={50}
@@ -37,6 +37,7 @@ export function PosSellingWorkspace<T extends { item_code: string }>({
 
 const styles = StyleSheet.create({
   workspace: { flex: 1, position: "relative" },
-  listContent: { paddingBottom: 88 },
+  // 56px cart button + its 16px bottom offset + 8px clearance.
+  listContent: { paddingBottom: 80 },
   row: { gap: spacing.sm, paddingHorizontal: spacing.md, paddingTop: spacing.sm },
 });

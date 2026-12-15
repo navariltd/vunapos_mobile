@@ -146,6 +146,7 @@ export type ItemTaxDTO = {
 };
 
 export type MenuItemDTO = {
+  allow_negative_stock?: boolean | number;
   recipe_available?: boolean | null;
   barcodes?: string[];
   pricing_rule?: import("@/features/pos/types").PosCatalogueItem["pricing_rule"];
@@ -197,6 +198,7 @@ export type ModifierGroupDTO = {
 export type SelectedModifier = { group: string; option: string; label: string; extra_rate: number };
 
 export type MenuDTO = {
+  stock_snapshot?: import("./logic/stockSnapshot").StockSnapshot | null;
   pos_profile: string;
   service_type: string | null;
   table: string | null;

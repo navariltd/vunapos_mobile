@@ -19,7 +19,7 @@ const mockItemUnmount = jest.fn();
 const mockToastError = jest.fn();
 const mockDismissHomeCustomerOptions = jest.fn();
 jest.mock("@/components/feedback/ToastProvider", () => ({
-  useToast: () => ({ error: mockToastError }),
+  useToast: () => ({ error: mockToastError, success: jest.fn(), info: jest.fn() }),
 }));
 jest.mock("@/features/pos/components/PosItemCard", () => ({
   PosItemCard: ({
@@ -46,7 +46,7 @@ jest.mock("@/features/pos/components/PosItemCard", () => ({
       <Pressable
         accessibilityRole="button"
         disabled={isAdding || (Boolean(item.is_stock_item) && Number(item.actual_qty || 0) <= 0 && !ignoreStock)}
-        onPress={() => onAdd(item)}
+        onPress={() => { void onAdd(item); }}
       >
         <Text>
           {isAdding ? `Adding: ${item.item_name}` : `Card: ${item.item_name}`}
@@ -314,6 +314,21 @@ describe("PosHomeScreen", () => {
       <PosHomeScreen cartItemCount={0} onAddToCart={onAddToCart} onOpenCart={jest.fn()} />,
     );
     expect(screen.queryByLabelText("Search home customers")).toBeNull();
+  });
+
+  it("keeps the same catalogue item tappable before its first add resolves", async () => {
+    const item = { item_code: "F61", item_name: "Milk", rate: 100, actual_qty: 10 };
+    mockUsePosItemSearch.mockReturnValue({
+      cachedItems: [item], items: [item], hasLoaded: true, error: null, isLoading: false, reload: jest.fn(),
+    });
+    let release!: (value: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { release = resolve; });
+    const add = jest.fn(() => pending);
+    const view = await render(<PosHomeScreen cartItemCount={0} onAddToCart={add} onOpenCart={jest.fn()} />);
+    await fireEvent.press(view.getByText("Card: Milk"));
+    await fireEvent.press(view.getByText("Card: Milk"));
+    expect(add).toHaveBeenCalledTimes(2);
+    await act(async () => release(true));
   });
 
   it("adds catalogue items without asking for a customer first", async () => {

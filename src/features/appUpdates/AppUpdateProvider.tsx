@@ -109,7 +109,6 @@ export function AppUpdateProvider({ children, enabled }: PropsWithChildren<{ ena
       availableReleaseId.current = identity;
       setBytesDownloaded(0);
       setInstallAttempted(false);
-      setReadyUpdateDismissed(false);
     }
     setAvailableRelease((current) => {
       if (!release || current?.release !== release.release || current.mandatory !== release.mandatory) return release;

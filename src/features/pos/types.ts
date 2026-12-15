@@ -146,6 +146,8 @@ export type PosCartTotals = {
 };
 
 export type PosCartData = {
+  /** Local draft only: these amounts haven't been confirmed by Frappe. */
+  needsPricing?: boolean;
   items: PosCartItem[];
   /** Values restored from a draft's configured checkout fields. */
   checkout_field_values?: Record<string, string | number | boolean | null>;
@@ -252,6 +254,7 @@ export type PosBootstrapData = {
   payment_modes: PosPaymentMode[];
   pos_session?: PosSession;
   pos_profile: {
+    pos_mode?: "Retail" | "Restaurant";
     item_groups?: string[] | null;
     allow_credit_sales?: boolean;
     ask_walkin_kra_pin?: boolean;

@@ -6,7 +6,6 @@ const saleResources = [
   "catalogue",
   "customer-details",
   "customer-directory",
-  "customer-search",
   "invoice-history",
   "payment-history",
 ] as const;
@@ -15,13 +14,12 @@ const returnResources = [
   "catalogue",
   "customer-details",
   "customer-directory",
-  "customer-search",
   "invoice-history",
 ] as const;
 
 // These browse resources have profile-scoped SQLite rows even when their
 // screens are unmounted. Reconnect must mark them stale before the next read.
-const operationalResources = [...saleResources, "held-invoices"] as const;
+const operationalResources = [...saleResources, "customer-search", "held-invoices"] as const;
 
 export async function invalidateOperationalPosCache({
   companyUrl,
@@ -63,10 +61,12 @@ export type PosCataloguePatch = Pick<PosCatalogueItem, "item_code"> &
  */
 export async function patchCachedCatalogueItems({
   companyUrl,
+  posProfile,
   sessionId,
   patches,
 }: {
   companyUrl: string;
+  posProfile: string;
   sessionId: string;
   patches: PosCataloguePatch[];
 }) {
@@ -78,7 +78,7 @@ export async function patchCachedCatalogueItems({
   };
   const key = { resource: POS_WORKSPACE_RESOURCE, scope } as const;
   const cached = await posCache.read<PosBootstrapData>(key);
-  if (!cached?.data.items?.length) return;
+  if (cached?.data.pos_profile?.name !== posProfile || !cached.data.items?.length) return;
   const byCode = new Map(patches.map((patch) => [patch.item_code, patch]));
   let changed = false;
   const items = cached.data.items.map((item) => {
@@ -113,22 +113,23 @@ export async function invalidateSaleCache({
   posProfile,
   sessionId,
   sourceInvoice,
-}: InvalidateSaleCacheArgs) {
+  unknownStockScope = false,
+}: InvalidateSaleCacheArgs & { unknownStockScope?: boolean }) {
   const scope: PosCacheScope = { companyUrl, posProfile, userId: sessionId };
   const resources = [
     ...saleResources,
     ...(sourceInvoice ? (["held-invoices"] as const) : []),
   ];
-  const workspaceScope: PosCacheScope = {
-    companyUrl,
-    posProfile: "workspace",
-    userId: sessionId,
-  };
-
   await Promise.all([
     ...resources.map((resource) => posCache.markResourceStale(scope, resource)),
-    posCache.markResourceStale(workspaceScope, POS_WORKSPACE_RESOURCE),
+    ...(unknownStockScope ? [markWorkspaceForStockRecovery(companyUrl, sessionId)] : []),
   ]);
+}
+
+export function markWorkspaceForStockRecovery(companyUrl: string, sessionId: string) {
+  return posCache.markResourceStale(
+    { companyUrl, posProfile: "workspace", userId: sessionId }, POS_WORKSPACE_RESOURCE,
+  );
 }
 
 /** A credit note changes stock and customer balances, but not payment entries. */
@@ -138,18 +139,7 @@ export async function invalidateReturnCache({
   sessionId,
 }: Omit<InvalidateSaleCacheArgs, "sourceInvoice">) {
   const scope: PosCacheScope = { companyUrl, posProfile, userId: sessionId };
-  const workspaceScope: PosCacheScope = {
-    companyUrl,
-    posProfile: "workspace",
-    userId: sessionId,
-  };
-
-  await Promise.all([
-    ...returnResources.map((resource) =>
-      posCache.markResourceStale(scope, resource),
-    ),
-    posCache.markResourceStale(workspaceScope, POS_WORKSPACE_RESOURCE),
-  ]);
+  await Promise.all(returnResources.map((resource) => posCache.markResourceStale(scope, resource)));
 }
 
 /** Draft visibility changes only affect held-draft and sale-history lists. */

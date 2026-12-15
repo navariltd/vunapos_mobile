@@ -139,16 +139,16 @@ describe("AppUpdateSheet stage flows", () => {
     expect(dismissReadyUpdate).toHaveBeenCalledTimes(1);
   });
 
-  it("lets an optional download continue behind a reopenable banner", async () => {
+  it("lets an optional download continue without a floating banner", async () => {
     mockUseAppUpdate.mockReturnValue(state({ availableRelease: { ...release, mandatory: false }, status: "downloading" }));
     const screen = await render(<AppUpdateSheet />);
     await fireEvent.press(screen.getAllByLabelText("Continue working")[1]!);
     expect(dismissReadyUpdate).toHaveBeenCalled();
     mockUseAppUpdate.mockReturnValue(state({ availableRelease: { ...release, mandatory: false }, isReadyUpdateDismissed: true, status: "downloading" }));
     await screen.rerender(<AppUpdateSheet />);
-    expect(screen.getByText("Update downloading")).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText("Open app update"));
-    expect(reopenUpdateSheet).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Update downloading")).toBeNull();
+    expect(screen.queryByLabelText("Open app update")).toBeNull();
+    expect(screen.queryByText("Downloading update")).toBeNull();
   });
 
   it("keeps optional verification dismissible and its completed APK installable", async () => {

@@ -44,6 +44,7 @@ describe("invalidateSaleCache", () => {
 
     await patchCachedCatalogueItems({
       companyUrl: "https://vuna.example.com",
+      posProfile: "POS-001",
       sessionId: "sid-1",
       patches: [{ item_code: "ITEM-001", actual_qty: 4, rate: 6 }],
     });
@@ -67,6 +68,18 @@ describe("invalidateSaleCache", () => {
     );
   });
 
+  it("does not patch another profile's workspace when a slow balance response arrives", async () => {
+    jest.mocked(posCache.read).mockResolvedValue({
+      data: { pos_profile: { name: "Other" }, items: [{ item_code: "Milk", actual_qty: 10 }] },
+      isStale: false, fetchedAt: Date.now(), expiresAt: Date.now() + 60_000,
+    });
+    await patchCachedCatalogueItems({
+      companyUrl: "https://vuna.example.com", sessionId: "sid-1", posProfile: "POS-001",
+      patches: [{ item_code: "Milk", actual_qty: 2 }],
+    });
+    expect(posCache.write).not.toHaveBeenCalled();
+  });
+
   it("marks only the signed-in profile's changed sale resources stale", async () => {
     await invalidateSaleCache({
       companyUrl: "https://vuna.example.com",
@@ -84,8 +97,8 @@ describe("invalidateSaleCache", () => {
     expect(posCache.markResourceStale).toHaveBeenCalledWith(scope, "payment-history");
     expect(posCache.markResourceStale).toHaveBeenCalledWith(scope, "customer-details");
     expect(posCache.markResourceStale).toHaveBeenCalledWith(scope, "customer-directory");
-    expect(posCache.markResourceStale).toHaveBeenCalledWith(scope, "customer-search");
-    expect(posCache.markResourceStale).toHaveBeenCalledWith(
+    expect(posCache.markResourceStale).not.toHaveBeenCalledWith(scope, "customer-search");
+    expect(posCache.markResourceStale).not.toHaveBeenCalledWith(
       { ...scope, posProfile: "workspace" },
       "workspace-configuration",
     );
@@ -93,7 +106,7 @@ describe("invalidateSaleCache", () => {
       scope,
       "held-invoices",
     );
-    expect(posCache.markResourceStale).toHaveBeenCalledTimes(7);
+    expect(posCache.markResourceStale).toHaveBeenCalledTimes(5);
   });
 
   it("marks every operational resource stale for reconnect, including unmounted views", async () => {
@@ -161,7 +174,7 @@ describe("invalidateSaleCache", () => {
       },
       "held-invoices",
     );
-    expect(posCache.markResourceStale).toHaveBeenCalledTimes(8);
+    expect(posCache.markResourceStale).toHaveBeenCalledTimes(6);
   });
 
   it("marks return-affected records stale without changing payment history", async () => {
@@ -183,7 +196,7 @@ describe("invalidateSaleCache", () => {
       scope,
       "payment-history",
     );
-    expect(posCache.markResourceStale).toHaveBeenCalledTimes(6);
+    expect(posCache.markResourceStale).toHaveBeenCalledTimes(4);
   });
 
   it("marks held drafts and sales history stale when draft visibility changes", async () => {

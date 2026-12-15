@@ -16,7 +16,7 @@ type MenuItemCardProps = {
   quantity: number;
   /** Has modifier groups: tapping opens the picker. */
   customizable: boolean;
-  busy: boolean;
+  pendingQuantity: number;
   disabled: boolean;
   onPress: () => void;
 };
@@ -30,7 +30,7 @@ export function MenuItemCard({
   precision,
   quantity,
   customizable,
-  busy,
+  pendingQuantity,
   disabled,
   onPress,
 }: MenuItemCardProps) {
@@ -52,7 +52,6 @@ export function MenuItemCard({
     currencyPrecision={precision}
     imageUrl={imageUrl}
     item={item}
-    isAdding={busy}
     onAdd={onPress}
     menuPresentation={{
       disabled: blocked,
@@ -60,6 +59,7 @@ export function MenuItemCard({
       detail: <>
         {note && <Text variant="labelSmall" style={{ color: paused ? palette.error : palette.onSurfaceMuted }}>{note}</Text>}
         {quantity > 0 && <Text variant="labelSmall">{quantity} on order</Text>}
+        {pendingQuantity > 0 && <Text variant="labelSmall">Checking +{pendingQuantity}</Text>}
       </>,
     }}
   />;

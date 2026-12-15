@@ -82,6 +82,28 @@ describe("usePosBootstrap", () => {
     );
   });
 
+  it("refreshes checkout options without loading catalogue rows or advancing their sync time", async () => {
+    const rows = [{item_code: "ITEM-1", item_name: "Milk"}];
+    mockGetVunaMethod.mockResolvedValueOnce({
+      items: rows, server_time: "first", customers: [{customer: "Cafe"}],
+      payment_modes: [], pos_profile: {name: "Till"},
+    });
+    const hook = await renderHook(() => usePosBootstrap());
+    await waitFor(() => expect(hook.result.current.data?.items).toEqual(rows));
+    const modes = [{mode_of_payment: "Card", default: true}];
+    mockGetVunaMethod.mockResolvedValueOnce({
+      server_time: "later", payment_modes: modes, pos_profile: {name: "Till", modes_of_payment: modes},
+    });
+    await act(async () => { await hook.result.current.reload({paymentsOnly: true}); });
+    expect(mockGetVunaMethod.mock.calls.map(call => call[2])).toEqual([
+      "vunapos.api.pos.get_pos_bootstrap", "vunapos.api.pos.get_pos_bootstrap_config",
+    ]);
+    expect(hook.result.current.data).toMatchObject({
+      items: rows, customers: [{customer: "Cafe"}], server_time: "first", lastDeltaSync: "first",
+      payment_modes: modes, pos_profile: {modes_of_payment: modes},
+    });
+  });
+
   it("deduplicates shell and catalogue consumers on the shared cache key", async () => {
     mockGetVunaMethod.mockResolvedValue({
       items: [],

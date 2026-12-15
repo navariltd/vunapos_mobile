@@ -18,6 +18,7 @@ import {
 } from "@/services/posCacheInvalidation";
 import { refreshSoldItemStock } from "@/services/posInventoryRefresh";
 import { registerQueuedCheckout } from "@/sync/queuedCheckoutRegistry";
+import { CART_PREVIEW_REUSE_MS, type ConfirmedCartPreview, previewKey, toCartPayload } from "../cartPreview";
 
 type PreviewInput = {
   customer?: string;
@@ -94,7 +95,7 @@ function requiredFieldMessage(requestError: unknown): string | null {
 }
 
 /** Fetches server-calculated invoice totals before a cashier allocates payment. */
-export function usePosCheckoutPreview(input: PreviewInput | null) {
+export function usePosCheckoutPreview(input: PreviewInput | null, confirmed?: ConfirmedCartPreview | null) {
   const { companyUrl, invalidateSession, sessionId } = useAppSession();
   const hasInput = Boolean(input);
   const customer = input?.customer;
@@ -109,7 +110,7 @@ export function usePosCheckoutPreview(input: PreviewInput | null) {
   if (inputLifecycle.active !== hasInput) {
     setInputLifecycle({ active: hasInput, generation });
   }
-  const itemsPayload = input ? JSON.stringify(cartPayload(input.items)) : "";
+  const itemsPayload = input ? JSON.stringify(toCartPayload(input.items)) : "";
   const activeKey =
     hasInput && companyUrl && sessionId && posProfile && input?.items.length
       ? JSON.stringify({
@@ -125,11 +126,21 @@ export function usePosCheckoutPreview(input: PreviewInput | null) {
         })
       : null;
   const requestKey = activeKey;
+  // Only seed a newly opened checkout. Reconnects, loyalty edits and changes
+  // of context within checkout still run the normal server revalidation.
+  const [initialPreview] = useState(() => {
+    if (!requestKey || !confirmed || !companyUrl || !sessionId || !posProfile || !verificationKey || loyaltyPoints) return null;
+    const age = Date.now() - confirmed.confirmedAt;
+    if (age < 0 || age >= CART_PREVIEW_REUSE_MS ||
+        confirmed.key !== previewKey(companyUrl, sessionId, posProfile, verificationKey, customer, priceList, itemsPayload)) return null;
+    return { key: requestKey, data: confirmed.response, error: null };
+  });
+  const seededKey = useRef(initialPreview?.key);
   const [state, setState] = useState<{
     data: PosCheckoutPreview | null;
     error: string | null;
     key: string | null;
-  }>({ data: null, error: null, key: null });
+  }>(initialPreview ?? { data: null, error: null, key: null });
 
   const previewLoyalty = useCallback(
     async (points: number): Promise<PosCheckoutPreview> => {
@@ -172,6 +183,8 @@ export function usePosCheckoutPreview(input: PreviewInput | null) {
   );
 
   useEffect(() => {
+    if (seededKey.current && seededKey.current === requestKey) return;
+    seededKey.current = undefined;
     if (
       !hasInput ||
       !companyUrl ||

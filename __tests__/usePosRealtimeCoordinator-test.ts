@@ -85,6 +85,20 @@ describe("usePosRealtimeCoordinator", () => {
     expect(catalogueReload).toHaveBeenCalledWith({ full: true });
   });
 
+  it.each(["Retail", "Restaurant", undefined])("routes restaurant updates for mode %s", async (mode) => {
+    mockUsePosBootstrap.mockReturnValue({
+      data: {pos_profile: {name: "Till", pos_mode: mode}}, reload: catalogueReload,
+    } as never);
+    await renderHook(() => usePosRealtimeCoordinator());
+    const handle = mockRegisterRealtimeRefresh.mock.calls[0][1] as (payload: unknown) => Promise<void>;
+    const resource = "restaurantConfigurationChanged";
+    await act(async () => handle({resource}));
+    if (mode === "Retail") expect(catalogueReload).not.toHaveBeenCalled();
+    else expect(catalogueReload).toHaveBeenCalledWith({full: false});
+    await act(async () => handle({resource, paymentsChanged: true}));
+    expect(catalogueReload).toHaveBeenLastCalledWith(mode === "Retail" ? {paymentsOnly: true} : {full: false});
+  });
+
   it("does not register a handler while signed out", () => {
     mockUseAppSession.mockReturnValue({ authState: "signedOut" } as never);
 

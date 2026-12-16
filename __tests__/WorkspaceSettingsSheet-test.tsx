@@ -1,170 +1,130 @@
 import {
-  cleanup,
-  fireEvent,
-  render,
-  waitFor,
+	cleanup,
+	fireEvent,
+	render,
+	waitFor,
 } from "@testing-library/react-native";
 
 const mockSetPreference = jest.fn();
-const onClearLocalData = jest.fn();
 const onSignOut = jest.fn().mockResolvedValue(undefined);
 
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ bottom: 24, left: 0, right: 0, top: 0 }),
+	useSafeAreaInsets: () => ({ bottom: 24, left: 0, right: 0, top: 0 }),
 }));
 
 jest.mock("@/theme/AppearanceProvider", () => ({
-  useAppearance: () => ({
-    palette: {
-      background: "#f8f8f8",
-      border: "#c7c7c7",
-      borderSubtle: "#ededed",
-      disabled: "#a3a3a3",
-      error: "#cc2929",
-      errorSurface: "#fff0f0",
-      onError: "#941f1f",
-      onPrimary: "#ffffff",
-      onSurface: "#171717",
-      onSurfaceMuted: "#525252",
-      primary: "#16794c",
-      scrim: "rgba(23, 23, 23, 0.48)",
-      success: "#16794c",
-      surface: "#ffffff",
-      surfaceContainer: "#f3f3f3",
-      surfaceContainerHigh: "#e9e9e9",
-    },
-    preference: "system",
-    setPreference: mockSetPreference,
-  }),
+	useAppearance: () => ({
+		palette: {
+			background: "#f8f8f8",
+			border: "#c7c7c7",
+			borderSubtle: "#ededed",
+			disabled: "#a3a3a3",
+			error: "#cc2929",
+			errorSurface: "#fff0f0",
+			onError: "#941f1f",
+			onPrimary: "#ffffff",
+			onSurface: "#171717",
+			onSurfaceMuted: "#525252",
+			primary: "#16794c",
+			scrim: "rgba(23, 23, 23, 0.48)",
+			success: "#16794c",
+			surface: "#ffffff",
+			surfaceContainer: "#f3f3f3",
+			surfaceContainerHigh: "#e9e9e9",
+		},
+		preference: "system",
+		setPreference: mockSetPreference,
+	}),
 }));
 
-import { WorkspaceSettingsSheet } from "@/features/shell/components/WorkspaceSettingsSheet";
+import { ProfileScreen } from "@/features/shell/components/ProfileScreen";
 
-describe("WorkspaceSettingsSheet", () => {
-  const onClose = jest.fn();
-  const onOrderTypeChange = jest.fn();
+describe("ProfileScreen", () => {
+	const onClose = jest.fn();
 
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
+	beforeEach(() => {
+		jest.clearAllMocks();
+	});
 
-  afterEach(async () => {
-    await cleanup();
-  });
+	afterEach(async () => {
+		await cleanup();
+	});
 
-  it("offers sale mode and appearance preferences from one compact workspace menu", async () => {
-    const screen = await render(
-      <WorkspaceSettingsSheet
-        onClose={onClose}
-        onClearLocalData={onClearLocalData}
-        onOrderTypeChange={onOrderTypeChange}
-        orderType="Invoice"
-        visible
-      />,
-    );
+	it("shows appearance without sale mode or device settings", async () => {
+		const screen = await render(<ProfileScreen onClose={onClose} />);
 
-    expect(screen.getByText("Workspace")).toBeTruthy();
-    expect(
-      screen.getByRole("radio", { name: "Invoice" }).props.accessibilityState,
-    ).toEqual({ selected: true });
-    expect(
-      screen.getByRole("radio", { name: "System" }).props.accessibilityState,
-    ).toEqual({ selected: true });
-  });
+		expect(screen.getByText("Profile")).toBeTruthy();
+		expect(screen.queryByText("Sale mode")).toBeNull();
+		expect(screen.queryByText("Device settings")).toBeNull();
+		expect(screen.getByLabelText("Back")).toBeTruthy();
+		expect(
+			screen.getByRole("radio", { name: "Auto" }).props.accessibilityState,
+		).toEqual({ selected: true });
+	});
 
-  it("changes sale mode and appearance without navigating away from the POS", async () => {
-    const screen = await render(
-      <WorkspaceSettingsSheet
-        onClose={onClose}
-        onClearLocalData={onClearLocalData}
-        onOrderTypeChange={onOrderTypeChange}
-        orderType="Invoice"
-        visible
-      />,
-    );
+	it("changes appearance and returns using Back", async () => {
+		const screen = await render(<ProfileScreen onClose={onClose} />);
 
-    await fireEvent.press(screen.getByRole("radio", { name: "Order" }));
-    await fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
+		await fireEvent.press(screen.getByLabelText("Back"));
+		await fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
 
-    expect(onOrderTypeChange).toHaveBeenCalledWith("Order");
-    expect(mockSetPreference).toHaveBeenCalledWith("dark");
-  });
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(mockSetPreference).toHaveBeenCalledWith("dark");
+	});
 
-  it("shows only the configured sale type when profile changes lock it", async () => {
-    const screen = await render(
-      <WorkspaceSettingsSheet
-        allowOrderTypeChange={false}
-        onClose={onClose}
-        onClearLocalData={onClearLocalData}
-        onOrderTypeChange={onOrderTypeChange}
-        orderType="Order"
-        visible
-      />,
-    );
+	it("requires confirmation before signing out", async () => {
+		const screen = await render(
+			<ProfileScreen
+				onClose={onClose}
 
-    expect(screen.queryByRole("radio", { name: "Invoice" })).toBeNull();
-    expect(
-      screen.getByRole("radio", { name: "Order" }).props.accessibilityState,
-    ).toEqual(expect.objectContaining({ disabled: true, selected: true }));
-  });
+				onSignOut={onSignOut}
+			/>,
+		);
 
-  it("does not render its modal content when closed", async () => {
-    const screen = await render(
-      <WorkspaceSettingsSheet
-        onClose={onClose}
-        onClearLocalData={onClearLocalData}
-        onOrderTypeChange={onOrderTypeChange}
-        orderType="Invoice"
-        visible={false}
-      />,
-    );
+		await fireEvent.press(screen.getByLabelText("Sign out"));
+		expect(onSignOut).not.toHaveBeenCalled();
+		await fireEvent.press(screen.getByLabelText("Confirm signing out"));
 
-    expect(screen.queryByText("Workspace")).toBeNull();
-  });
+		await waitFor(() => expect(onSignOut).toHaveBeenCalledTimes(1));
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
 
-  it("clears only saved POS data after an in-sheet confirmation", async () => {
-    const screen = await render(
-      <WorkspaceSettingsSheet
-        onClose={onClose}
-        onClearLocalData={onClearLocalData}
-        onOrderTypeChange={onOrderTypeChange}
-        orderType="Invoice"
-        visible
-      />,
-    );
-
-    expect(
-      screen.getByText(
-        "Clears saved catalogue, invoices, payments, and customers from this device. Your company URL and sign-in remain.",
-      ),
-    ).toBeTruthy();
-
-    await fireEvent.press(screen.getByLabelText("Clear saved POS data"));
-    await fireEvent.press(
-      screen.getByLabelText("Confirm clearing saved POS data"),
-    );
-
-    await waitFor(() => expect(onClearLocalData).toHaveBeenCalledTimes(1));
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("requires confirmation before signing out", async () => {
-    const screen = await render(
-      <WorkspaceSettingsSheet
-        onClose={onClose}
-        onClearLocalData={onClearLocalData}
-        onOrderTypeChange={onOrderTypeChange}
-        onSignOut={onSignOut}
-        orderType="Invoice"
-        visible
-      />,
-    );
-
-    await fireEvent.press(screen.getByLabelText("Sign out"));
-    expect(onSignOut).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByLabelText("Confirm signing out"));
-
-    await waitFor(() => expect(onSignOut).toHaveBeenCalledTimes(1));
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
+	it("retains long configuration values and the display name without editable fields", async () => {
+		const screen = await render(
+			<ProfileScreen
+				onClose={onClose}
+				bootstrap={{
+					payment_modes: [],
+					pos_session: {
+						ready: true,
+						has_opening_entry: true,
+						cashier_full_name: "QA Cashier",
+					},
+					pos_profile: {
+						name: "Retail",
+						warehouse: "A long warehouse name across multiple lines",
+						company: "Company",
+						currency: "KES",
+						default_customer: "Walk-in",
+					},
+				}}
+			/>,
+		);
+		expect(screen.getByText("QA Cashier")).toBeTruthy();
+expect(screen.queryByText("A long warehouse name across multiple lines")).toBeNull();
+await fireEvent.press(screen.getByLabelText("POS configuration"));
+		expect(
+			screen.getByText("A long warehouse name across multiple lines"),
+		).toBeTruthy();
+		expect(screen.getByText("Walk-in")).toBeTruthy();
+expect(screen.queryByText("Company")).toBeNull();
+expect(screen.getAllByText("Default customer")).toHaveLength(1);
+expect(screen.getByText("Workplace")).toBeTruthy();
+expect(screen.getByText("Selling defaults")).toBeTruthy();
+expect(screen.queryByText("POS Profile")).toBeNull();
+		expect(screen.getByText("POS configuration")).toBeTruthy();
+		expect(screen.queryByLabelText("Company")).toBeNull();
+		await fireEvent.press(screen.getByRole("radio", { name: "Auto" }));
+		expect(mockSetPreference).toHaveBeenCalledWith("system");
+	});
 });

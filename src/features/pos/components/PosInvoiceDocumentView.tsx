@@ -16,7 +16,6 @@ import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 import { useInvoiceReceipt } from "../hooks/useInvoiceReceipt";
 import { formatPosCurrency } from "../currency";
 import { getPosStatusPresentation } from "../status";
-import { PosErpNextRecordLink } from "./PosErpNextRecordLink";
 import type {
 	PosInvoiceDetail,
 	PosInvoicePaymentEntry,
@@ -505,9 +504,6 @@ export function PosInvoiceDocumentView({
 			<Value label="Opening Entry" value={invoice.opening_entry} />
 			<Value label="Closing Entry" value={invoice.closing_entry} />
 			<Value label="Warehouse" value={invoice.warehouse} />
-			{wide && (
-				<PosErpNextRecordLink doctype={invoice.doctype} name={invoice.name} />
-			)}
 		</Section>
 	);
 	const actions = (
@@ -698,10 +694,6 @@ export function PosInvoiceDocumentView({
 							receipt.activeAction === "share",
 							"Share receipt",
 						)}
-						<PosErpNextRecordLink
-							doctype={invoice.doctype}
-							name={invoice.name}
-						/>
 						{receipt.error && (
 							<Text accessibilityRole="alert" style={styles.error}>
 								{receipt.error}

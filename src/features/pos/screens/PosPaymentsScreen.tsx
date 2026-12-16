@@ -14,8 +14,9 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { Text } from "react-native-paper";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Text, TextInput as OutlinedTextInput } from "react-native-paper";
+import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { formatPosCurrency } from "@/features/pos/currency";
 import { useToast } from "@/components/feedback/ToastProvider";
@@ -23,7 +24,7 @@ import { PosCacheStatus } from "@/features/pos/components/PosCacheStatus";
 import { PosCustomerComboBox } from "@/features/pos/components/PosCustomerComboBox";
 import type { PosCustomerComboBoxHandle } from "@/features/pos/components/PosCustomerComboBox";
 import { usePosCustomerDetails } from "@/features/pos/hooks/usePosCustomerDetails";
-import { useErpNextRecord } from "@/features/pos/hooks/useErpNextRecord";
+import { PosInvoiceDetailsScreen } from "./PosInvoiceDetailsScreen";
 import { usePosPaymentHistory } from "@/features/pos/hooks/usePosPaymentHistory";
 import { usePosPaymentReconciliationAllocation } from "@/features/pos/hooks/usePosPaymentReconciliationAllocation";
 import { usePosPaymentReconciliationCandidates } from "@/features/pos/hooks/usePosPaymentReconciliationCandidates";
@@ -56,6 +57,7 @@ type PaymentWorkspaceTab = "receive" | "reconcile" | "history";
 
 type PosPaymentsScreenProps = {
   allowHistory: boolean;
+  allowInvoiceDetails?: boolean;
   allowReconciliation: boolean;
   allowReceive: boolean;
   currency: string;
@@ -104,6 +106,7 @@ function createGatewayIdempotencyKey(modeOfPayment: string) {
  */
 export function PosPaymentsScreen({
   allowHistory,
+  allowInvoiceDetails = false,
   allowReconciliation,
   allowReceive,
   currency,
@@ -114,6 +117,8 @@ export function PosPaymentsScreen({
   posProfile,
 }: PosPaymentsScreenProps) {
   const palette = useSellingPalette();
+  const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);
+  const reviewScrollPending = useRef(false);
   const { width } = useWindowDimensions();
   const availableTabs = useMemo(
     () =>
@@ -165,22 +170,8 @@ export function PosPaymentsScreen({
   }
 
   return (
-    <KeyboardAwareFormScroll
-      contentContainerStyle={styles.content}
-      onTouchStart={() => customerComboRef.current?.dismiss()}
-      refreshControl={
-        activeTab === "history" ? (
-          <RefreshControl
-            colors={[palette.primary]}
-            enabled
-            onRefresh={() => void refreshPaymentHistory()}
-            refreshing={isHistoryRefreshing}
-            tintColor={palette.primary}
-          />
-        ) : undefined
-      }
-      style={{ backgroundColor: palette.background }}
-    >
+    <View onTouchStart={() => customerComboRef.current?.dismiss()} style={{ flex: 1, backgroundColor: palette.background }}>
+      <View testID="payments-fixed-tabs" style={{ paddingHorizontal: width < 768 ? spacing.sm : spacing.md }}>
       {width >= 768 && <View style={styles.headerRow}>
         <View style={styles.header}>
           <Text style={[styles.title, { color: palette.onSurface }]}>
@@ -203,6 +194,7 @@ export function PosPaymentsScreen({
               onPress={() => setSelectedTab(value)}
               style={[
                 styles.tab,
+                width < 768 && { flex: 1, alignItems: "center", minWidth: 0 },
                 active && { borderBottomColor: palette.primary },
               ]}
             >
@@ -219,6 +211,31 @@ export function PosPaymentsScreen({
         })}
       </View>
 
+      </View>
+    <KeyboardAwareFormScroll
+      ref={scrollRef}
+      contentContainerStyle={[styles.content, width < 768 && { paddingHorizontal: spacing.sm }]}
+      onContentSizeChange={() => {
+        if (reviewScrollPending.current) {
+          reviewScrollPending.current = false;
+          scrollRef.current?.scrollToEnd({ animated: true });
+        }
+      }}
+      refreshControl={
+        activeTab === "history" ? (
+          <RefreshControl
+            colors={[palette.primary]}
+            enabled
+            onRefresh={() => void refreshPaymentHistory()}
+            refreshing={isHistoryRefreshing}
+            tintColor={palette.primary}
+          />
+        ) : undefined
+      }
+      testID="payments-scroll-content"
+      style={{ flex: 1, backgroundColor: palette.background }}
+    >
+
       {allowReceive && (
         <View style={activeTab !== "receive" ? { display: "none" } : undefined}>
           <ReceivePaymentContext
@@ -234,6 +251,7 @@ export function PosPaymentsScreen({
       )}
       {activeTab === "reconcile" ? (
         <ReconcilePaymentContext
+          onReviewReady={() => { reviewScrollPending.current = true; }}
           key={posProfile}
           currency={currency}
           currencyPrecision={currencyPrecision}
@@ -242,6 +260,7 @@ export function PosPaymentsScreen({
         />
       ) : activeTab === "history" ? (
         <PaymentHistoryContext
+          allowInvoiceDetails={allowInvoiceDetails}
           currency={currency}
           currencyPrecision={currencyPrecision}
           paymentModes={paymentModes}
@@ -252,10 +271,12 @@ export function PosPaymentsScreen({
         />
       ) : null}
     </KeyboardAwareFormScroll>
+    </View>
   );
 }
 
 function PaymentHistoryContext({
+  allowInvoiceDetails,
   currency,
   currencyPrecision,
   paymentModes,
@@ -267,11 +288,13 @@ function PaymentHistoryContext({
   paymentModes: PosPaymentMode[];
   posProfile?: string;
   onRefreshReady: (refresh: () => void | Promise<void>) => void;
+  allowInvoiceDetails: boolean;
 }) {
   const { connectionStatus } = useNetworkStatus();
   const palette = useSellingPalette();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [customer, setCustomer] = useState("");
+  const [draftCustomer, setDraftCustomer] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [modeOfPayment, setModeOfPayment] = useState("");
@@ -284,11 +307,13 @@ function PaymentHistoryContext({
   const [activePicker, setActivePicker] = useState<"mode" | "status" | null>(
     null,
   );
+  const [applied, setApplied] = useState({ cashier: "", fromDate: "", modeOfPayment: "", reference: "", status: "" as "Cancelled" | "Submitted" | "", toDate: "" });
+  const openFilters = () => { setDraftCustomer(customer); setCashier(applied.cashier); setFromDate(applied.fromDate); setToDate(applied.toDate); setModeOfPayment(applied.modeOfPayment); setReference(applied.reference); setStatus(applied.status); setFiltersOpen(true); };
   const hasInvalidDateRange = Boolean(fromDate && toDate && fromDate > toDate);
   const history = usePosPaymentHistory(
     posProfile,
-    { cashier, customer, fromDate, modeOfPayment, reference, status, toDate },
-    !hasInvalidDateRange,
+    { ...applied, customer },
+    true,
   );
   const isOffline = connectionStatus === "offline";
   const hasHistoryRecords = Boolean(history.data?.payments.length);
@@ -314,10 +339,10 @@ function PaymentHistoryContext({
   }
 
   function clearFilters() {
+    setDraftCustomer("");
     setActiveDatePicker(null);
     setActivePicker(null);
     setCashier("");
-    setCustomer("");
     setFromDate("");
     setModeOfPayment("");
     setReference("");
@@ -354,7 +379,7 @@ function PaymentHistoryContext({
         <Pressable
           accessibilityLabel="Payment history filters"
           accessibilityRole="button"
-          onPress={() => setFiltersOpen(true)}
+          onPress={openFilters}
           style={{
             minHeight: 44,
             minWidth: 44,
@@ -379,13 +404,14 @@ function PaymentHistoryContext({
         footer={
           <Pressable
             accessibilityRole="button"
-            onPress={() => setFiltersOpen(false)}
+            disabled={hasInvalidDateRange}
+            onPress={() => { setApplied({ cashier, fromDate, modeOfPayment, reference, status, toDate }); setCustomer(draftCustomer); setFiltersOpen(false); }}
             style={[
               styles.submitButton,
               { backgroundColor: palette.primary, flex: 1 },
             ]}
           >
-            <Text style={{ color: palette.onPrimary }}>Done</Text>
+            <Text style={{ color: palette.onPrimary }}>Apply</Text>
           </Pressable>
         }
       >
@@ -540,6 +566,14 @@ function PaymentHistoryContext({
             ]}
             value={cashier}
           />
+      {hasInvalidDateRange ? (
+        <Text
+          accessibilityRole="alert"
+          style={[styles.errorText, { color: palette.error }]}
+        >
+          The end date cannot be before the start date.
+        </Text>
+      ) : null}
           <Pressable
             accessibilityLabel="Clear payment history filters"
             accessibilityRole="button"
@@ -549,7 +583,7 @@ function PaymentHistoryContext({
             <Text
               style={[styles.textButtonLabel, { color: palette.onSurface }]}
             >
-              Clear filters
+              Clear
             </Text>
           </Pressable>
         </View>
@@ -608,14 +642,6 @@ function PaymentHistoryContext({
           }
         />
       ) : null}
-      {hasInvalidDateRange ? (
-        <Text
-          accessibilityRole="alert"
-          style={[styles.errorText, { color: palette.error }]}
-        >
-          The end date cannot be before the start date.
-        </Text>
-      ) : null}
       {isOffline && !hasHistoryRecords ? (
         <Text style={[styles.stateText, { color: palette.onSurfaceMuted }]}>
           Reconnect to load payment history.
@@ -639,6 +665,7 @@ function PaymentHistoryContext({
           <View style={styles.paymentHistoryList}>
             {history.data.payments.map((payment) => (
               <PaymentHistoryRowCard
+                allowInvoiceDetails={allowInvoiceDetails}
                 currency={currency}
                 currencyPrecision={currencyPrecision}
                 key={payment.name}
@@ -750,6 +777,7 @@ function HistoryFilterPicker({
 }
 
 function PaymentHistoryRowCard({
+  allowInvoiceDetails,
   currency,
   currencyPrecision,
   payment,
@@ -757,6 +785,7 @@ function PaymentHistoryRowCard({
   currency: string;
   currencyPrecision: number;
   payment: PosPaymentHistoryRow;
+  allowInvoiceDetails: boolean;
 }) {
   const palette = useSellingPalette();
   const [open, setOpen] = useState(false);
@@ -945,6 +974,7 @@ function PaymentHistoryRowCard({
           </View>
           {payment.references.length ? (
             <HistoryAssociatedRows
+              allowInvoiceDetails={allowInvoiceDetails}
               currency={currency}
               currencyPrecision={currencyPrecision}
               rows={payment.references.map((reference) => ({
@@ -978,6 +1008,7 @@ function PaymentHistoryRowCard({
 }
 
 function HistoryAssociatedRows({
+  allowInvoiceDetails = false,
   currency,
   currencyPrecision,
   rows,
@@ -993,6 +1024,7 @@ function HistoryAssociatedRows({
     recordName?: string;
   }[];
   title: string;
+  allowInvoiceDetails?: boolean;
 }) {
   const palette = useSellingPalette();
 
@@ -1015,6 +1047,7 @@ function HistoryAssociatedRows({
         >
           <View style={styles.reconciliationRowDetails}>
             <HistoryRecordLink
+              allowInvoiceDetails={allowInvoiceDetails}
               doctype={row.doctype}
               label={row.label}
               name={row.recordName || row.label}
@@ -1037,59 +1070,27 @@ function HistoryAssociatedRows({
 }
 
 function HistoryRecordLink({
-  doctype,
-  name,
-  label = name,
-}: {
-  doctype: string;
-  label?: string;
-  name: string;
-}) {
-  const { error, isOpening, openRecord } = useErpNextRecord();
+  doctype, name, label = name, allowInvoiceDetails = false,
+}: { doctype: string; name: string; label?: string; allowInvoiceDetails?: boolean }) {
   const palette = useSellingPalette();
-  const toast = useToast();
-  useEffect(() => {
-    if (error) {
-      toast.error(error, {
-        title: "Could not open Desk record",
-        dedupeKey: `erp-record-error:${doctype}:${name}:${error}`,
-      });
-    }
-  }, [doctype, error, name, toast]);
-
-  return (
-    <View style={styles.historyRecordLink}>
-      <Pressable
-        accessibilityLabel={`Open ${doctype} ${name} in Desk`}
-        accessibilityRole="button"
-        disabled={isOpening}
-        onPress={() => void openRecord({ doctype, name })}
-        style={styles.historyRecordLinkButton}
-      >
-        <Text
-          style={[
-            styles.historyRecordLinkLabel,
-            { color: palette.primary, opacity: isOpening ? 0.5 : 1 },
-          ]}
-        >
-          {isOpening ? "Opening Desk…" : label}
-        </Text>
-        <MaterialCommunityIcons
-          color={palette.primary}
-          name="open-in-new"
-          size={15}
-        />
-      </Pressable>
-      {error ? (
-        <Text
-          accessibilityRole="alert"
-          style={[styles.errorText, { color: palette.error }]}
-        >
-          {error}
-        </Text>
-      ) : null}
-    </View>
-  );
+  const [documents, setDocuments] = useState<{ name: string; doctype: string }[]>([]);
+  const current = documents[documents.length - 1];
+  const canOpen = allowInvoiceDetails && ["Sales Invoice", "POS Invoice", "Sales Order"].includes(doctype);
+  const close = () => setDocuments(previous => previous.slice(0, -1));
+  if (!canOpen) return <Text style={{ color: palette.onSurface }}>{label}</Text>;
+  return <>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Open ${doctype} ${name}`}
+      style={styles.historyRecordLinkButton} onPress={() => setDocuments([{ name, doctype }])}>
+      <Text style={[styles.historyRecordLinkLabel, { color: palette.primary }]}>{label}</Text>
+      <MaterialCommunityIcons color={palette.primary} name="chevron-right" size={18} />
+    </Pressable>
+    <Modal visible={!!current} onRequestClose={close} animationType="slide">
+      <SafeAreaView style={{ flex: 1, backgroundColor: palette.surface }}>
+        {current && <PosInvoiceDetailsScreen invoiceName={current.name} invoiceDoctype={current.doctype}
+          onBack={close} onOpenReturn={row => setDocuments(previous => [...previous, { name: row.name, doctype: current.doctype }])} />}
+      </SafeAreaView>
+    </Modal>
+  </>;
 }
 
 function HistoryAmount({
@@ -2259,12 +2260,12 @@ function ReceivePaymentContext({
               value={remarks}
             />
           </View>
-          {validationError || receivePayment.error ? (
+          {validationError ? (
             <Text
               accessibilityRole="alert"
               style={[styles.errorText, { color: palette.error }]}
             >
-              {validationError || receivePayment.error}
+              {validationError}
             </Text>
           ) : null}
           <Pressable
@@ -2296,11 +2297,13 @@ function ReceivePaymentContext({
 }
 
 function ReconcilePaymentContext({
+  onReviewReady,
   currency,
   currencyPrecision,
   posProfile,
   customerComboRef,
 }: {
+  onReviewReady: () => void;
   currency: string;
   currencyPrecision: number;
   posProfile?: string;
@@ -2313,6 +2316,7 @@ function ReconcilePaymentContext({
     useState<PosCustomerSearchResult | null>(null);
   const [selectedPayments, setSelectedPayments] = useState<string[]>([]);
   const [selectedInvoices, setSelectedInvoices] = useState<string[]>([]);
+  const [expandedLists, setExpandedLists] = useState({ payments: true, invoices: true });
   const [allocationPreview, setAllocationPreview] = useState<
     PosPaymentReconciliationAllocation[]
   >([]);
@@ -2343,6 +2347,7 @@ function ReconcilePaymentContext({
   }, [allocation.error, reconciliation.error, toast]);
 
   function resetSelections() {
+    setExpandedLists({ payments: true, invoices: true });
     selectionVersion.current++;
     setSelectedPayments([]);
     setSelectedInvoices([]);
@@ -2396,8 +2401,13 @@ function ReconcilePaymentContext({
       paymentEntries: selectedPayments,
       posProfile,
     });
-    if (preview && selectionVersion.current === version)
+    if (preview && selectionVersion.current === version) {
       setAllocationPreview(preview);
+      if (preview.length) {
+        onReviewReady();
+        setExpandedLists({ payments: false, invoices: false });
+      }
+    }
   }
 
   async function submitReconciliation() {
@@ -2410,6 +2420,7 @@ function ReconcilePaymentContext({
     });
     if (!result) return;
 
+    setExpandedLists({ payments: true, invoices: true });
     setSelectedPayments([]);
     setSelectedInvoices([]);
     setAllocationPreview([]);
@@ -2430,15 +2441,12 @@ function ReconcilePaymentContext({
       style={[
         styles.receiveCard,
         { backgroundColor: palette.surface, borderColor: palette.border },
+        width < 768 && { padding: 0 },
       ]}
     >
-      <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
+      {width >= 768 && <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
         Reconcile payments
-      </Text>
-
-      <Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
-        Customer
-      </Text>
+      </Text>}
       <PosCustomerComboBox
         accessibilityLabel="Search reconciliation customers"
         allowCustomerCreation={false}
@@ -2492,6 +2500,8 @@ function ReconcilePaymentContext({
                 key={selectedCustomer.customer + ":payments"}
                 selectedNames={selectedPayments}
                 title="Unallocated payments"
+                expanded={expandedLists.payments}
+                onToggleExpanded={() => setExpandedLists((current) => ({ ...current, payments: !current.payments }))}
               />
               <ReconciliationCandidateList
                 candidates={candidates.data?.invoices || []}
@@ -2504,21 +2514,15 @@ function ReconcilePaymentContext({
                 outstanding
                 selectedNames={selectedInvoices}
                 title="Outstanding invoices"
+                expanded={expandedLists.invoices}
+                onToggleExpanded={() => setExpandedLists((current) => ({ ...current, invoices: !current.invoices }))}
               />
             </View>
           ) : null}
           {!candidates.isLoading && !candidates.error ? (
             <>
-              {allocation.error || reconciliation.error ? (
-                <Text
-                  accessibilityRole="alert"
-                  style={[styles.errorText, { color: palette.error }]}
-                >
-                  {allocation.error || reconciliation.error}
-                </Text>
-              ) : null}
-              <Pressable
-                accessibilityLabel="Preview payment allocation"
+              {!allocationPreview.length && <Pressable
+                accessibilityLabel="Allocate"
                 accessibilityRole="button"
                 accessibilityState={{ disabled: !canAllocate }}
                 disabled={!canAllocate}
@@ -2540,23 +2544,19 @@ function ReconcilePaymentContext({
                       { color: palette.onPrimary },
                     ]}
                   >
-                    Preview allocation
+                    Allocate
                   </Text>
                 )}
-              </Pressable>
+              </Pressable>}
               {allocationPreview.length ? (
                 <>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={reconciliation.isReconciling}
-                    onPress={() => setAllocationPreview([])}
-                    style={{ minHeight: 44, justifyContent: "center" }}
-                  >
-                    <Text style={{ color: palette.primary }}>
-                      Change selection
-                    </Text>
-                  </Pressable>
                   <AllocationPreview
+                    disabled={reconciliation.isReconciling}
+                    onChangeSelection={() => {
+                      selectionVersion.current++;
+                      setAllocationPreview([]);
+                      setExpandedLists({ payments: true, invoices: true });
+                    }}
                     selectedPaymentAmount={(candidates.data?.payments || [])
                       .filter((row) => selectedPayments.includes(row.name))
                       .reduce((sum, row) => sum + row.amount, 0)}
@@ -2620,6 +2620,8 @@ function ReconcilePaymentContext({
 }
 
 function AllocationPreview({
+  disabled,
+  onChangeSelection,
   invoices,
   selectedPaymentAmount,
   selectedInvoiceAmount,
@@ -2627,6 +2629,8 @@ function AllocationPreview({
   currency,
   currencyPrecision,
 }: {
+  disabled: boolean;
+  onChangeSelection: () => void;
   invoices: PosPaymentReconciliationCandidate[];
   selectedPaymentAmount: number;
   selectedInvoiceAmount: number;
@@ -2635,7 +2639,7 @@ function AllocationPreview({
   currencyPrecision: number;
 }) {
   const palette = useSellingPalette();
-  const { width } = useWindowDimensions();
+  const [showBalances, setShowBalances] = useState(false);
   const allocated = allocations.reduce(
     (sum, row) => sum + row.allocated_amount,
     0,
@@ -2655,103 +2659,35 @@ function AllocationPreview({
       style={[
         styles.allocationPreview,
         {
-          backgroundColor: palette.surfaceContainer,
+          backgroundColor: palette.surface,
           borderColor: palette.border,
         },
       ]}
     >
-      <Text
-        style={[styles.reconciliationListTitle, { color: palette.onSurface }]}
-      >
-        Allocation preview
-      </Text>
-      <View style={{ gap: 8 }}>
-        {[
-          ["Selected payments", selectedPaymentAmount],
-          ["Preview allocation", allocated],
-          [
-            "Unallocated after preview",
-            Math.max(0, selectedPaymentAmount - allocated),
-          ],
-          [
-            "Outstanding after preview",
-            Math.max(0, selectedInvoiceAmount - allocated),
-          ],
-        ].map(([label, value]) => (
-          <View
-            key={String(label)}
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              justifyContent: "space-between",
-              gap: 8,
-            }}
-          >
-            <Text style={{ color: palette.onSurfaceMuted }}>{label}</Text>
-            <Text
-              style={{
-                color: palette.onSurface,
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {formatPosCurrency(Number(value), currency, currencyPrecision)}
-            </Text>
-          </View>
-        ))}
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm }}>
+        <Text style={[styles.reconciliationListTitle, { color: palette.onSurface, fontSize: 14, flex: 1 }]}>Review allocation</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Change selection" disabled={disabled} onPress={onChangeSelection} style={{ minHeight: 44, minWidth: 44, flexDirection: "row", gap: spacing.xs, alignItems: "center", justifyContent: "center" }}>
+          <MaterialCommunityIcons name="pencil-outline" size={16} color={palette.primary} />
+          <Text style={{ color: palette.primary, fontSize: 12 }}>Edit</Text>
+        </Pressable>
       </View>
-      {width < 700 ? (
-        <View accessibilityLabel="Allocation details">
-          {allocations.map((row, index) => (
-            <View
-              key={index}
-              style={{
-                gap: 8,
-                paddingVertical: 12,
-                borderTopWidth: StyleSheet.hairlineWidth,
-                borderColor: palette.border,
-              }}
-            >
-              <Text style={{ color: palette.onSurface }}>
-                {row.payment_entry} → {row.invoice}
-              </Text>
-              <Text style={{ color: palette.onSurfaceMuted }}>
-                Outstanding {outstandingText(row)}
-              </Text>
-              <Text
-                style={{
-                  color: palette.onSurface,
-                  textAlign: "right",
-                  fontVariant: ["tabular-nums"],
-                  fontFamily: typography.fontFamily.semibold,
-                }}
-              >
-                Allocated{" "}
-                {formatPosCurrency(
-                  row.allocated_amount,
-                  row.currency || currency,
-                  currencyPrecision,
-                )}
-              </Text>
-            </View>
-          ))}
-        </View>
-      ) : (
-        <ScrollView horizontal accessibilityLabel="Allocation details">
+        <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator accessibilityLabel="Allocation details" style={{ flexGrow: 0 }}>
           <View>
             <View style={{ flexDirection: "row" }}>
               {[
-                "Reference Name",
-                "Invoice No.",
-                "Outstanding",
+                "Payment",
+                "Invoice",
                 "Allocated",
               ].map((label, i) => (
                 <Text
                   key={label}
                   variant="labelMedium"
                   style={{
-                    width: i < 2 ? 160 : 115,
+                    width: i < 2 ? 200 : 140,
                     textAlign: i < 2 ? "left" : "right",
-                    padding: 6,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                    color: palette.onSurfaceMuted,
                   }}
                 >
                   {label}
@@ -2759,10 +2695,6 @@ function AllocationPreview({
               ))}
             </View>
             {allocations.map((row, i) => {
-              const outstanding =
-                row.outstanding_amount ??
-                invoices.find((invoice) => invoice.name === row.invoice)
-                  ?.outstanding_amount;
               return (
                 <View
                   key={i}
@@ -2775,13 +2707,6 @@ function AllocationPreview({
                   {[
                     row.payment_entry,
                     row.invoice,
-                    outstanding == null
-                      ? "—"
-                      : formatPosCurrency(
-                          outstanding,
-                          row.currency || currency,
-                          currencyPrecision,
-                        ),
                     formatPosCurrency(
                       row.allocated_amount,
                       row.currency || currency,
@@ -2791,9 +2716,12 @@ function AllocationPreview({
                     <Text
                       key={col}
                       style={{
-                        width: col < 2 ? 160 : 115,
+                        width: col < 2 ? 200 : 140,
                         textAlign: col < 2 ? "left" : "right",
-                        padding: 6,
+                        paddingHorizontal: 12,
+                        paddingVertical: 12,
+                        fontSize: 14,
+                        fontVariant: ["tabular-nums"],
                         color: palette.onSurface,
                       }}
                     >
@@ -2805,12 +2733,36 @@ function AllocationPreview({
             })}
           </View>
         </ScrollView>
-      )}
+      <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: palette.border }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Balance details" accessibilityState={{ expanded: showBalances }} onPress={() => setShowBalances(!showBalances)} style={{ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm }}>
+          <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>Balance details</Text>
+          <MaterialCommunityIcons name={showBalances ? "chevron-up" : "chevron-down"} size={18} color={palette.onSurfaceMuted} />
+        </Pressable>
+        {showBalances && <View style={{ gap: spacing.sm, paddingBottom: spacing.sm }}>
+          {[
+            ["Unallocated after", Math.max(0, selectedPaymentAmount - allocated)],
+            ["Outstanding after", Math.max(0, selectedInvoiceAmount - allocated)],
+          ].map(([label, value]) => (
+            <View key={String(label)} style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: spacing.sm }}>
+              <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>{label}</Text>
+              <Text style={{ color: palette.onSurface, fontSize: 13, fontVariant: ["tabular-nums"] }}>{formatPosCurrency(Number(value), currency, currencyPrecision)}</Text>
+            </View>
+          ))}
+          {[...new Map(allocations.map(row => [row.invoice, row])).values()].map(row => (
+            <View key={row.invoice} style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: spacing.sm }}>
+              <Text style={{ color: palette.onSurfaceMuted, fontSize: 12, flexShrink: 1 }}>{row.invoice} · Outstanding</Text>
+              <Text style={{ color: palette.onSurface, fontSize: 13, fontVariant: ["tabular-nums"] }}>{outstandingText(row)}</Text>
+            </View>
+          ))}
+        </View>}
+      </View>
     </View>
   );
 }
 
 function ReconciliationCandidateList({
+  expanded,
+  onToggleExpanded,
   candidates,
   currency,
   currencyPrecision,
@@ -2821,6 +2773,8 @@ function ReconciliationCandidateList({
   selectedNames,
   title,
 }: {
+  expanded: boolean;
+  onToggleExpanded: () => void;
   candidates: PosPaymentReconciliationCandidate[];
   currency: string;
   currencyPrecision: number;
@@ -2833,7 +2787,6 @@ function ReconciliationCandidateList({
 }) {
   const palette = useSellingPalette();
   const { width } = useWindowDimensions();
-  const [expanded, setExpanded] = useState(true);
   const selectedAmount = candidates
     .filter((row) => selectedNames.includes(row.name))
     .reduce(
@@ -2843,9 +2796,20 @@ function ReconciliationCandidateList({
     );
 
   const [search, setSearch] = useState("");
-  const matches = candidates.filter((row) =>
-    row.name.toLowerCase().includes(search.trim().toLowerCase()),
-  );
+  const [applied, setApplied] = useState({ search: "", fromDate: "", toDate: "" });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [datePicker, setDatePicker] = useState<"from" | "to" | null>(null);
+  const filterCount = Number(Boolean(applied.search.trim())) + Number(Boolean(applied.fromDate || applied.toDate));
+  const invalidDates = Boolean(fromDate && toDate && fromDate > toDate);
+  const matches = candidates.filter((row) => {
+    const date = row.posting_date?.slice(0, 10);
+    const term = applied.search.trim().toLowerCase();
+    return (row.name.toLowerCase().includes(term) || (!outstanding && (row.reference_no || "").toLowerCase().includes(term)))
+      && (!applied.fromDate || Boolean(date && date >= applied.fromDate))
+      && (!applied.toDate || Boolean(date && date <= applied.toDate));
+  });
   const checked = matches.filter((row) =>
     selectedNames.includes(row.name),
   ).length;
@@ -2854,22 +2818,24 @@ function ReconciliationCandidateList({
     <View
       style={[
         styles.reconciliationList,
-        { flex: 1 },
+        { flex: width >= 900 ? 1 : undefined, minWidth: 0 },
         {
-          backgroundColor: palette.surfaceContainer,
+          backgroundColor: palette.surface,
           borderColor: palette.border,
         },
       ]}
     >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={title}
-        accessibilityState={{ expanded: expanded || width >= 900 }}
-        onPress={() => setExpanded(!expanded)}
-        style={{ minHeight: 44, justifyContent: "center", gap: 4 }}
+        accessibilityState={{ expanded }}
+        onPress={onToggleExpanded}
+        style={{ flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 }}
       >
+        <View style={{ flex: 1, minWidth: 0 }}>
         <Text
-          style={[styles.reconciliationListTitle, { color: palette.onSurface }]}
+          style={[styles.reconciliationListTitle, { color: palette.onSurface, fontSize: width < 768 ? 14 : 16 }]}
         >
           {title}
         </Text>
@@ -2877,21 +2843,46 @@ function ReconciliationCandidateList({
           style={{
             color: palette.onSurfaceMuted,
             fontVariant: ["tabular-nums"],
+            fontSize: 12,
           }}
         >
           {selectedNames.length} selected ·{" "}
           {formatPosCurrency(selectedAmount, currency, currencyPrecision)}
         </Text>
+        </View>
+        <MaterialCommunityIcons name={expanded ? "chevron-up" : "chevron-down"} size={20} color={palette.onSurfaceMuted} />
       </Pressable>
-      <View style={!expanded && width < 900 ? { display: "none" } : undefined}>
-        <TextInput
-          accessibilityLabel={`Search ${label}`}
-          placeholder={`Search ${label}`}
-          value={search}
-          onChangeText={setSearch}
-          placeholderTextColor={palette.onSurfaceMuted}
-          style={{ minHeight: 44, color: palette.onSurface }}
-        />
+      <Pressable accessibilityRole="button" accessibilityLabel={`Filter ${label}`} accessibilityState={{ expanded: filtersOpen }} onPress={() => { setSearch(applied.search); setFromDate(applied.fromDate); setToDate(applied.toDate); setFiltersOpen(true); }}
+        style={{ minHeight: 44, minWidth: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.xs, borderWidth: 1, borderRadius: radii.md, borderColor: filterCount ? palette.primary : palette.border }}>
+        <MaterialCommunityIcons name="tune" size={20} color={filterCount ? palette.primary : palette.onSurfaceMuted} />
+        {filterCount > 0 && <Text style={{ color: palette.primary, fontSize: 12 }}>{filterCount}</Text>}
+      </Pressable>
+      </View>
+      <Sheet visible={filtersOpen} title={`Filter ${label}`} onClose={() => { setFiltersOpen(false); setDatePicker(null); }}
+        footer={<Pressable accessibilityRole="button" disabled={invalidDates} onPress={() => { setApplied({ search, fromDate, toDate }); setFiltersOpen(false); }} style={[styles.submitButton, { flex: 1, backgroundColor: palette.primary, opacity: invalidDates ? 0.5 : 1 }]}><Text style={{ color: palette.onPrimary }}>Apply</Text></Pressable>}>
+        <OutlinedTextInput mode="outlined" label={outstanding ? "Invoice no." : "Reference/cheque no."} accessibilityLabel={`Search ${label}`} placeholder={outstanding ? "Invoice no." : "Payment no. or reference/cheque no."} value={search} onChangeText={setSearch}
+          textColor={palette.onSurface} outlineColor={palette.border} activeOutlineColor={palette.primary} style={{ backgroundColor: palette.surface }} />
+        <View style={{ flexDirection: "row", gap: spacing.sm }}>
+          {(["from", "to"] as const).map(kind => (
+            <Pressable key={kind} accessibilityRole="button" accessibilityLabel={`${kind === "from" ? "From" : "To"} date for ${label}`} onPress={() => setDatePicker(kind)}
+              style={{ flex: 1, minHeight: 52, borderWidth: 1, borderRadius: radii.md, borderColor: palette.border, padding: spacing.sm, gap: spacing.xs }}>
+              <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>{kind === "from" ? "From date" : "To date"}</Text>
+              <Text style={{ color: palette.onSurface }}>{(kind === "from" ? fromDate : toDate) ? formatDate(kind === "from" ? fromDate : toDate) : "Any date"}</Text>
+            </Pressable>
+          ))}
+        </View>
+        {datePicker && <DateTimePicker testID="reconciliation-filter-date" mode="date" value={(datePicker === "from" ? fromDate : toDate) ? dateFromInput(datePicker === "from" ? fromDate : toDate) : new Date()}
+          minimumDate={datePicker === "to" && fromDate ? dateFromInput(fromDate) : undefined}
+          maximumDate={datePicker === "from" && toDate ? dateFromInput(toDate) : undefined}
+          onDismiss={() => setDatePicker(null)}
+          onValueChange={(_event, date) => { if (date) (datePicker === "from" ? setFromDate : setToDate)(dateInputValue(date)); setDatePicker(null); }} />}
+        {invalidDates && <Text accessibilityRole="alert" style={{ color: palette.error }}>From date must be on or before To date.</Text>}
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm }}>
+          <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>{matches.length} matching {label}</Text>
+          <Pressable accessibilityRole="button" onPress={() => { setSearch(""); setFromDate(""); setToDate(""); }} style={{ minHeight: 44, justifyContent: "center" }}><Text style={{ color: palette.primary }}>Clear</Text></Pressable>
+        </View>
+      </Sheet>
+      <View style={!expanded ? { display: "none" } : undefined}>
         <Pressable
           accessibilityRole="checkbox"
           accessibilityLabel={`Select all matching ${label}`}
@@ -2923,9 +2914,9 @@ function ReconciliationCandidateList({
                   : "checkbox-blank-outline"
             }
           />
-          <Text>Select all matching · {selectedNames.length} selected</Text>
+          <Text style={{ flex: 1, color: palette.onSurfaceMuted, fontSize: 12 }}>Select</Text>
         </Pressable>
-        <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{maxHeight:320}}>
+        <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{maxHeight: width < 768 ? 240 : 320}}>
         {matches.length ? (
           matches.map((candidate) => {
             const selected = selectedNames.includes(candidate.name);
@@ -2963,6 +2954,8 @@ function ReconciliationCandidateList({
                   >
                     {candidate.name}
                   </Text>
+                  {!outstanding && candidate.reference_no && <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>Ref: {candidate.reference_no}</Text>}
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 4 }}>
                   <Text
                     style={[
                       styles.customerMeta,
@@ -2971,9 +2964,8 @@ function ReconciliationCandidateList({
                   >
                     {formatDate(candidate.posting_date)}
                   </Text>
-                </View>
                 <Text
-                  style={[styles.invoiceAmount, { color: palette.onSurface }]}
+                  style={[styles.invoiceAmount, { color: palette.onSurface, fontVariant: ["tabular-nums"], fontSize: 13, flexShrink: 1 }]}
                 >
                   {formatPosCurrency(
                     amount,
@@ -2981,6 +2973,8 @@ function ReconciliationCandidateList({
                     currencyPrecision,
                   )}
                 </Text>
+                  </View>
+                </View>
               </Pressable>
             );
           })
@@ -3287,16 +3281,13 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   reconciliationList: {
-    borderRadius: radii.md,
-    borderWidth: 1,
-    gap: spacing.sm,
-    padding: spacing.sm,
+    gap: spacing.xs,
   },
   reconciliationListTitle: {
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.body,
   },
-  reconciliationLists: { gap: spacing.sm },
+  reconciliationLists: { gap: spacing.md },
   reconciliationLoading: {
     alignItems: "center",
     flexDirection: "row",
@@ -3308,9 +3299,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.sm,
     justifyContent: "space-between",
-    paddingTop: spacing.sm,
+    minHeight: 44,
+    paddingVertical: spacing.sm,
   },
-  reconciliationRowDetails: { flex: 1, gap: 2 },
+  reconciliationRowDetails: { flex: 1, minWidth: 0, gap: 2 },
   remarksInput: {
     borderRadius: radii.md,
     borderWidth: 1,
@@ -3355,6 +3347,9 @@ const styles = StyleSheet.create({
   },
   tab: {
     borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.sm,
   },

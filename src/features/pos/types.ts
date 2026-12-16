@@ -736,6 +736,7 @@ export type PosReceivedPayment = {
 };
 
 export type PosPaymentReconciliationCandidate = {
+  reference_no?: string | null;
   amount: number;
   currency?: string | null;
   name: string;

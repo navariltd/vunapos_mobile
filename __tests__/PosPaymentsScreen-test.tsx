@@ -4,8 +4,10 @@ import {
   fireEvent,
   render as nativeRender,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 import type { ReactElement } from "react";
+import { StyleSheet } from "react-native";
 
 const mockUseNetworkStatus = jest.fn();
 const mockUsePosCustomerDetails = jest.fn();
@@ -19,13 +21,17 @@ const mockUseReceiveCustomerPayment = jest.fn();
 const mockUseGatewayPayment = jest.fn();
 const mockUseGatewayPaymentRealtime = jest.fn();
 
+jest.mock("@react-native-community/datetimepicker", () => require("react-native").View);
+
 jest.mock("react-native-paper", () => ({
   Text: require("react-native").Text,
+  TextInput: require("react-native").TextInput,
   IconButton: require("react-native").Pressable,
 }));
 
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ bottom: 0 }),
+  SafeAreaView: require("react-native").View,
 }));
 
 jest.mock("@/services/NetworkStatusProvider", () => ({
@@ -46,6 +52,13 @@ jest.mock("@/features/pos/hooks/useCreatePosCustomer", () => ({
     error: null,
     isCreating: false,
   }),
+}));
+
+jest.mock("@/features/pos/screens/PosInvoiceDetailsScreen", () => ({
+  PosInvoiceDetailsScreen: ({ invoiceName, onBack }: { invoiceName: string; onBack: () => void }) => {
+    const { Text, Pressable } = require("react-native");
+    return <><Text>Native invoice {invoiceName}</Text><Pressable accessibilityLabel="Back to payment" onPress={onBack}><Text>Back</Text></Pressable></>;
+  },
 }));
 
 jest.mock("@/features/pos/hooks/useErpNextRecord", () => ({
@@ -166,6 +179,7 @@ describe("PosPaymentsScreen", () => {
   it("shows only payment workflows enabled by the POS Profile", async () => {
     const screen = await render(
       <PosPaymentsScreen
+        allowInvoiceDetails
         allowHistory
         allowReconciliation={false}
         allowReceive
@@ -243,6 +257,7 @@ describe("PosPaymentsScreen", () => {
     });
     const screen = await render(
       <PosPaymentsScreen
+        allowInvoiceDetails
         allowHistory
         allowReconciliation={false}
         allowReceive={false}
@@ -270,33 +285,13 @@ describe("PosPaymentsScreen", () => {
     expect(screen.getByText("Gateway payments")).toBeTruthy();
     expect(screen.getByText("TXN-001")).toBeTruthy();
     expect(screen.getByText("Sales Invoice · Paid")).toBeTruthy();
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "Open Payment Entry ACC-PAY-0001 in Desk",
-      }),
-    );
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "Open Sales Invoice SINV-0001 in Desk",
-      }),
-    );
-    await fireEvent.press(
-      screen.getByRole("button", {
-        name: "Open VunaPOS Gateway Payment Link GPL-001 in Desk",
-      }),
-    );
-    expect(openRecord).toHaveBeenNthCalledWith(1, {
-      doctype: "Payment Entry",
-      name: "ACC-PAY-0001",
-    });
-    expect(openRecord).toHaveBeenNthCalledWith(2, {
-      doctype: "Sales Invoice",
-      name: "SINV-0001",
-    });
-    expect(openRecord).toHaveBeenNthCalledWith(3, {
-      doctype: "VunaPOS Gateway Payment Link",
-      name: "GPL-001",
-    });
+    expect(screen.queryByLabelText("Open Payment Entry ACC-PAY-0001 in Desk")).toBeNull();
+    expect(screen.queryByLabelText("Open VunaPOS Gateway Payment Link GPL-001 in Desk")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Open Sales Invoice SINV-0001" }));
+    expect(screen.getByText("Native invoice SINV-0001")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Back to payment"));
+    expect(screen.getByText("Invoice allocations")).toBeTruthy();
+    expect(openRecord).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getAllByLabelText("Close")[0]);
     await fireEvent.changeText(
@@ -325,6 +320,8 @@ describe("PosPaymentsScreen", () => {
       screen.getByLabelText("Filter payment history by cashier email"),
       "cashier@example.com",
     );
+    expect(mockUsePosPaymentHistory).toHaveBeenLastCalledWith("POS-001", expect.objectContaining({ reference: "", cashier: "" }), true);
+    await fireEvent.press(screen.getByText("Apply"));
     expect(mockUsePosPaymentHistory).toHaveBeenLastCalledWith(
       "POS-001",
       expect.objectContaining({
@@ -334,6 +331,7 @@ describe("PosPaymentsScreen", () => {
       }),
       true,
     );
+    await fireEvent.press(screen.getByLabelText("Payment history filters"));
     await fireEvent.press(
       screen.getByRole("button", { name: "Choose payment history mode" }),
     );
@@ -342,14 +340,18 @@ describe("PosPaymentsScreen", () => {
       screen.getByRole("button", { name: "Choose payment history status" }),
     );
     await fireEvent.press(screen.getByRole("radio", { name: "Submitted" }));
+    await fireEvent.press(screen.getByText("Apply"));
     expect(mockUsePosPaymentHistory).toHaveBeenLastCalledWith(
       "POS-001",
       expect.objectContaining({ modeOfPayment: "Cash", status: "Submitted" }),
       true,
     );
+    await fireEvent.press(screen.getByLabelText("Payment history filters"));
     await fireEvent.press(
       screen.getByRole("button", { name: "Clear payment history filters" }),
     );
+    expect(mockUsePosPaymentHistory).toHaveBeenLastCalledWith("POS-001", expect.objectContaining({ modeOfPayment: "Cash" }), true);
+    await fireEvent.press(screen.getByText("Apply"));
     expect(mockUsePosPaymentHistory).toHaveBeenLastCalledWith(
       "POS-001",
       {
@@ -457,6 +459,7 @@ describe("PosPaymentsScreen", () => {
         payments: [
           {
             name: "ACC-PAY-0002",
+            reference_no: "CHEQUE-42",
             amount: 29,
             currency: "KES",
             posting_date: "2026-09-12",
@@ -486,7 +489,12 @@ describe("PosPaymentsScreen", () => {
       />,
     );
 
-    expect(screen.getByText("Reconcile payments")).toBeTruthy();
+    expect(screen.queryByText("Reconcile payments")).toBeNull();
+    expect(within(screen.getByTestId("payments-fixed-tabs")).getByRole("tab", { name: "Reconcile" })).toBeTruthy();
+    for (const tab of screen.getAllByRole("tab")) {
+      expect(StyleSheet.flatten(tab.props.style)).toMatchObject({ flex: 1, alignItems: "center" });
+    }
+    expect(within(screen.getByTestId("payments-scroll-content")).queryByRole("tablist")).toBeNull();
     await fireEvent(
       screen.getByLabelText("Search reconciliation customers"),
       "focus",
@@ -503,8 +511,30 @@ describe("PosPaymentsScreen", () => {
     );
     expect(screen.getByText("Unallocated payments")).toBeTruthy();
     expect(screen.getByText("Outstanding invoices")).toBeTruthy();
+    expect(screen.getAllByText("Select")).toHaveLength(2);
     expect(screen.getByText("ACC-PAY-0001")).toBeTruthy();
     expect(screen.getByText("SINV-0001")).toBeTruthy();
+    async function filterList(label: string, query: string) {
+      await fireEvent.press(screen.getByRole("button", { name: `Filter ${label}` }));
+      await fireEvent.changeText(screen.getByLabelText(`Search ${label}`), query);
+      await fireEvent.press(screen.getByText("Apply"));
+    }
+    expect(screen.queryByLabelText("Search payments")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Filter payments" }));
+    await fireEvent.changeText(screen.getByLabelText("Search payments"), "not-a-payment");
+    expect(screen.getByText("ACC-PAY-0001")).toBeTruthy();
+    await fireEvent.press(screen.getAllByLabelText("Close")[0]);
+    await fireEvent.press(screen.getByRole("button", { name: "Filter payments" }));
+    expect(screen.getByLabelText("Search payments").props.value).toBe("");
+    await fireEvent.press(screen.getAllByLabelText("Close")[0]);
+    await filterList("payments", "0001");
+    await fireEvent.press(screen.getByRole("button", { name: "Unallocated payments" }));
+    expect(screen.getByRole("button", { name: "Unallocated payments" }).props.accessibilityState.expanded).toBe(false);
+    await fireEvent.press(screen.getByRole("button", { name: "Unallocated payments" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Filter payments" }));
+    expect(screen.getByLabelText("Search payments").props.value).toBe("0001");
+    await fireEvent.press(screen.getByText("Clear"));
+    await fireEvent.press(screen.getByText("Apply"));
     expect(screen.getAllByText("KES 58.00")).toHaveLength(2);
 
     const payment = screen.getByRole("checkbox", {
@@ -520,23 +550,20 @@ describe("PosPaymentsScreen", () => {
       screen.getByRole("checkbox", { name: "Select all matching payments" }),
     );
     expect(screen.getByLabelText("Select payment ACC-PAY-0002")).toBeChecked();
-    await fireEvent.changeText(
-      screen.getByLabelText("Search payments"),
-      "0002",
-    );
+    await filterList("payments", "cheque-42");
+    expect(screen.queryByText("ACC-PAY-0001")).toBeNull();
+    expect(screen.getByText("ACC-PAY-0002")).toBeTruthy();
+    expect(screen.getByText("Ref: CHEQUE-42")).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("checkbox", { name: "Select all matching payments" }),
     );
-    await fireEvent.changeText(screen.getByLabelText("Search payments"), "");
+    await filterList("payments", "");
     expect(
       screen.getByLabelText("Select payment ACC-PAY-0002"),
     ).not.toBeChecked();
-    await fireEvent.changeText(
-      screen.getByLabelText("Search invoices"),
-      "missing",
-    );
+    await filterList("invoices", "missing");
     expect(screen.getByText("No matches.")).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText("Search invoices"), "");
+    await filterList("invoices", "");
     await fireEvent.press(
       screen.getByRole("checkbox", { name: "Select all matching invoices" }),
     );
@@ -549,6 +576,25 @@ describe("PosPaymentsScreen", () => {
       screen.getByRole("checkbox", { name: "Select invoice SINV-0001" }).props
         .accessibilityState,
     ).toMatchObject({ checked: true });
+
+    await fireEvent.press(screen.getByRole("button", { name: "Filter payments" }));
+    expect(screen.queryByRole("checkbox", { name: "Selected only" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "From date for payments" }));
+    await fireEvent(screen.getByTestId("reconciliation-filter-date"), "valueChange", {}, new Date(2026, 8, 12, 12));
+    await fireEvent.press(screen.getByText("Apply"));
+    expect(screen.queryByLabelText("Select payment ACC-PAY-0001")).toBeNull();
+    expect(screen.getByLabelText("Select payment ACC-PAY-0002")).not.toBeChecked();
+    expect(screen.getByLabelText("Select invoice SINV-0001")).toBeChecked();
+    await fireEvent.press(screen.getByRole("button", { name: "Filter payments" }));
+    await fireEvent.press(screen.getByRole("button", { name: "To date for payments" }));
+    await fireEvent(screen.getByTestId("reconciliation-filter-date"), "valueChange", {}, new Date(2026, 8, 12, 12));
+    await fireEvent.press(screen.getByText("Apply"));
+    expect(screen.getByLabelText("Select payment ACC-PAY-0002")).not.toBeChecked();
+    expect(screen.queryByLabelText("Select payment ACC-PAY-0001")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Filter payments" }));
+    await fireEvent.press(screen.getByText("Clear"));
+    await fireEvent.press(screen.getByText("Apply"));
+    expect(screen.getByLabelText("Select payment ACC-PAY-0001")).toBeChecked();
 
     await fireEvent(
       screen.getByLabelText("Search reconciliation customers"),
@@ -648,7 +694,7 @@ describe("PosPaymentsScreen", () => {
       }),
     );
     expect(
-      screen.getByRole("button", { name: "Preview payment allocation" }).props
+      screen.getByRole("button", { name: "Allocate" }).props
         .accessibilityState,
     ).toEqual({ disabled: true });
 
@@ -659,7 +705,7 @@ describe("PosPaymentsScreen", () => {
       screen.getByRole("checkbox", { name: "Select invoice SINV-0001" }),
     );
     await fireEvent.press(
-      screen.getByRole("button", { name: "Preview payment allocation" }),
+      screen.getByRole("button", { name: "Allocate" }),
     );
 
     expect(allocate).toHaveBeenCalledWith({
@@ -668,15 +714,29 @@ describe("PosPaymentsScreen", () => {
       paymentEntries: ["ACC-PAY-0001"],
       posProfile: "POS-001",
     });
-    expect(await screen.findByText("Allocation preview")).toBeTruthy();
+    expect(await screen.findByText("Review allocation")).toBeTruthy();
+    for (const name of ["Unallocated payments", "Outstanding invoices"]) {
+      expect(screen.getByRole("button", { name }).props.accessibilityState.expanded).toBe(false);
+    }
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Allocate" })).toBeNull();
     for (const label of [
-      "Reference Name",
-      "Invoice No.",
-      "Outstanding",
+      "Payment",
+      "Invoice",
       "Allocated",
     ])
       expect(screen.getByText(label)).toBeTruthy();
-    expect(screen.getAllByText("ACC-PAY-0001")).toHaveLength(2);
+    expect(screen.getAllByText("ACC-PAY-0001")).toHaveLength(1);
+    expect(screen.getByLabelText("Allocation details").props.horizontal).toBe(true);
+    expect(screen.queryByText("Outstanding")).toBeNull();
+    expect(screen.getByText("Edit")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Balance details" }).props.accessibilityState.expanded).toBe(false);
+    await fireEvent.press(screen.getByRole("button", { name: "Balance details" }));
+    expect(screen.getByText("Unallocated after")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Change selection" }));
+    expect(screen.queryByText("Review allocation")).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "Select payment ACC-PAY-0001" }).props.accessibilityState.checked).toBe(true);
+    await fireEvent.press(screen.getByRole("button", { name: "Allocate" }));
 
     await fireEvent.press(
       screen.getByRole("button", { name: "Reconcile selected payments" }),
@@ -691,12 +751,12 @@ describe("PosPaymentsScreen", () => {
       await screen.findByText("Reconciled KES 58.00 successfully."),
     ).toBeTruthy();
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Allocation preview")).toBeNull();
+    expect(screen.queryByText("Review allocation")).toBeNull();
 
     await fireEvent.press(
       screen.getByRole("checkbox", { name: "Select invoice SINV-0001" }),
     );
-    expect(screen.queryByText("Allocation preview")).toBeNull();
+    expect(screen.queryByText("Review allocation")).toBeNull();
   });
 
   it("keeps payment controls available while offline and avoids a blocking warning", async () => {

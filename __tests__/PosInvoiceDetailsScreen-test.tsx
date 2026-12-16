@@ -195,7 +195,7 @@ describe("PosInvoiceDetailsScreen", () => {
 		expect(screen.getByLabelText("Print receipt")).toBeTruthy();
 		await fireEvent.press(screen.getByLabelText("More invoice actions"));
 		expect(screen.getByLabelText("Share receipt")).toBeTruthy();
-		expect(screen.getByLabelText("Open in Desk")).toBeTruthy();
+		expect(screen.queryByLabelText("Open in Desk")).toBeNull();
 		await fireEvent.press(screen.getByLabelText("Close"));
 		expect(screen.getByLabelText("Return items")).toBeTruthy();
 		await fireEvent.press(screen.getByLabelText("Return items"));
@@ -430,7 +430,7 @@ describe("PosInvoiceDetailsScreen", () => {
 		expect(screen.queryByText("Print receipt")).toBeNull();
 		await fireEvent.press(screen.getByLabelText("More invoice actions"));
 		expect(screen.getByText("Share")).toBeTruthy();
-		expect(screen.getByTestId("erp-next-opening")).toBeTruthy();
+		expect(screen.queryByTestId("erp-next-opening")).toBeNull();
 		expect(screen.queryByText("Open in Desk")).toBeNull();
 	});
 

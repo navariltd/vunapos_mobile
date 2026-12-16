@@ -2,7 +2,6 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
 
-import { PosErpNextRecordLink } from "@/features/pos/components/PosErpNextRecordLink";
 import { PosFixedPageHeader } from "@/features/pos/components/PosFixedPageHeader";
 import { formatPosCurrency } from "@/features/pos/currency";
 import { PosInvoicePaymentEntry } from "@/features/pos/types";
@@ -130,10 +129,6 @@ export function PosPaymentEntryDetailsScreen({
           </View>
         </View>
 
-        <PosErpNextRecordLink
-          doctype="Payment Entry"
-          name={paymentEntry.name}
-        />
       </ScrollView>
     </View>
   );

@@ -27,11 +27,11 @@ export default function RestaurantRecords() {
   </>;
   if (page === "customers" && allowed.customers) return <>
     <Stack.Screen options={{ title: "Customers" }} />
-    <PosCustomersScreen customerManagementEnabled posProfile={r.posProfile} currencyPrecision={r.currencyPrecision} onOpenCustomer={customer} />
+    <PosCustomersScreen allowCustomerCreation={Boolean(r.profile?.allow_customer_creation)} customerManagementEnabled posProfile={r.posProfile} currencyPrecision={r.currencyPrecision} onOpenCustomer={customer} />
   </>;
   if (page === "payments" && allowed.payments) return <>
     <Stack.Screen options={{ title: "Payments" }} />
-    <PosPaymentsScreen allowReceive={access.receive} allowHistory={access.history}
+    <PosPaymentsScreen allowInvoiceDetails={allowed.sales} allowReceive={access.receive} allowHistory={access.history}
       allowReconciliation={access.reconcile} posProfile={r.posProfile}
       paymentModes={r.paymentModes} currency={r.currency} currencyPrecision={r.currencyPrecision} />
   </>;

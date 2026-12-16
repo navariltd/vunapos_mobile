@@ -408,8 +408,8 @@ export function PosWorkspaceScreen() {
       onTabChange={tab => { setOpenHeld(false); changeTab(tab); }}
       orderType={orderType}
       paymentsEnabled={allowsCustomerPayments}
-      showBottomNavigation={sessionReady && !selectedInvoice && !returnInvoiceName && !checkoutVisible && !cartVisible && !salespersonLocked}
-      showHeader={!checkoutVisible && !selectedInvoice}
+      showBottomNavigation={sessionReady && !selectedCustomer && !selectedInvoice && !returnInvoiceName && !checkoutVisible && !cartVisible && !salespersonLocked}
+      showHeader={!checkoutVisible && !selectedCustomer && !selectedInvoice}
     >
       {sessionUnavailable && !preserveWorkspaceBehindSessionGate ? (
         sessionGate
@@ -772,6 +772,7 @@ export function PosWorkspaceScreen() {
         <StockHistoryWorkspace onBack={()=>changeTab("Home")}/>
       ) : activeTab === "Payments" ? (
         <PosPaymentsScreen
+          allowInvoiceDetails={access.sales}
           allowHistory={access.history}
           allowReconciliation={access.reconcile}
           allowReceive={access.receive}
@@ -784,6 +785,7 @@ export function PosWorkspaceScreen() {
         />
       ) : activeTab === "Customers" ? (
         <PosCustomersScreen
+          allowCustomerCreation={Boolean(posProfileConfig?.allow_customer_creation)}
           customerManagementEnabled={allowsCustomerManagement}
           currencyPrecision={posProfileConfig?.currency_precision}
           directoryState={customerDirectoryState}

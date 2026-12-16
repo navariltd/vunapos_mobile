@@ -76,10 +76,15 @@ function DetailCard({
         { backgroundColor: palette.surface, borderColor: palette.border },
       ]}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>{(title === "Contact information" || title === "Recent invoices") && <MaterialCommunityIcons name={title === "Contact information" ? "account-outline" : "receipt-text-outline"} size={16} color={palette.onSurface} />}<Text style={[styles.cardTitle, { color: palette.onSurface }]}>{title}</Text></View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>{(title === "Contact information" || title === "Recent invoices" || title === "Recent payments") && <MaterialCommunityIcons name={title === "Contact information" ? "account-outline" : title === "Recent payments" ? "credit-card-outline" : "receipt-text-outline"} size={16} color={palette.onSurface} />}<Text style={[styles.cardTitle, { color: palette.onSurface }]}>{title}</Text></View>
       {children}
     </View>
   );
+}
+
+function RecordHead({ labels, amounts }: { labels: string[]; amounts: number[] }) {
+  const palette = useSellingPalette();
+  return <View style={{ flexDirection: "row", gap: spacing.sm, paddingVertical: 8 }}>{labels.map((label, index) => <Text key={label} style={{ flex: index === 0 ? 1.5 : 1, fontSize: 12, color: palette.onSurfaceMuted, textAlign: amounts.includes(index) ? "right" : "left" }}>{label}</Text>)}</View>;
 }
 
 function SummaryValue({
@@ -130,12 +135,16 @@ function CustomerInvoiceRow({
   onPress?: () => void;
 }) {
   const palette = useSellingPalette();
+  const { width } = useWindowDimensions();
   const status = invoice.status || "Unknown";
   const { tone } = getPosStatusPresentation({ status: status as PosInvoiceStatus });
   const statusColor = tone === "success" ? palette.success : tone === "error" ? palette.error : tone === "warning" ? palette.warning : palette.onSurfaceMuted;
   const formatCurrency = (amount: number, amountCurrency = currency) =>
     formatPosCurrency(amount, amountCurrency, currencyPrecision);
 
+  if (width >= 768) return <Pressable accessibilityRole="button" accessibilityLabel={`Open customer invoice ${invoice.name}`} disabled={!onPress} onPress={onPress} style={[styles.invoiceRow, { flexDirection: "row", borderColor: palette.borderSubtle }]}>
+    {[invoice.name, formatDate(invoice.posting_date), formatCurrency(invoice.grand_total, invoice.currency || currency), formatCurrency(invoice.outstanding_amount, invoice.currency || currency), status].map((value, index) => <Text key={index} style={{ flex: index === 0 ? 1.5 : 1, color: index === 0 && onPress ? palette.primary : palette.onSurface, fontSize: 13, fontVariant: ["tabular-nums"], textAlign: index === 2 || index === 3 ? "right" : "left" }}>{value}</Text>)}
+  </Pressable>;
   return (
     <Pressable
       accessibilityLabel={`Open customer invoice ${invoice.name}`}
@@ -181,9 +190,13 @@ function CustomerPaymentRow({
   payment: PosCustomerPayment;
 }) {
   const palette = useSellingPalette();
+  const { width } = useWindowDimensions();
   const formatCurrency = (amount: number) =>
     formatPosCurrency(amount, currency, currencyPrecision);
 
+  if (width >= 768) return <Pressable accessibilityRole="button" accessibilityLabel={`Open customer payment ${payment.name}`} disabled={!onPress} onPress={onPress} style={[styles.invoiceRow, { flexDirection: "row", borderColor: palette.borderSubtle }]}>
+    {[payment.name, formatDate(payment.posting_date), payment.mode_of_payment || "Unspecified", formatCurrency(payment.received_amount), formatCurrency(payment.unallocated_amount)].map((value, index) => <Text key={index} style={{ flex: index === 0 ? 1.5 : 1, color: index === 0 && onPress ? palette.primary : palette.onSurface, fontSize: 13, fontVariant: ["tabular-nums"], textAlign: index >= 3 ? "right" : "left" }}>{value}</Text>)}
+  </Pressable>;
   return (
     <Pressable
       accessibilityLabel={`Open customer payment ${payment.name}`}
@@ -426,6 +439,7 @@ export function PosCustomerDetailsScreen({
       </DetailCard>}</View></View>
 
       <DetailCard title="Recent invoices">
+        {width >= 768 && <RecordHead labels={["Invoice", "Date", "Grand total", "Outstanding", "Status"]} amounts={[2, 3]} />}
         {details.data.invoices?.length ? (
           <View style={styles.invoiceList}>
             {details.data.invoices.slice(0, invoiceCount).map((invoice) => (
@@ -449,6 +463,7 @@ export function PosCustomerDetailsScreen({
 
       {(details.data.invoices?.length ?? 0) > 5 && <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: "center" }} onPress={() => setInvoiceCount(invoiceCount >= details.data!.invoices!.length ? 5 : invoiceCount + 5)}><Text style={{ color: palette.primary }}>{invoiceCount >= details.data.invoices!.length ? "Show fewer invoices" : "Show more invoices"}</Text></Pressable>}
       <DetailCard title="Recent payments">
+        {width >= 768 && <RecordHead labels={["Payment reference", "Date", "Mode", "Received", "Unallocated"]} amounts={[3, 4]} />}
         {details.data.payments?.length ? (
           <View style={styles.invoiceList}>
             {details.data.payments.slice(0, paymentCount).map((payment) => (

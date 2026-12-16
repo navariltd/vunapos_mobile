@@ -372,6 +372,53 @@ export function RestaurantSellScreen() {
     }
   }
 
+  const cartContext = (
+    <View style={{ gap: spacing.xs }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Choose customer"
+            disabled={customerControls.disabled}
+            onPress={() => { pickerVersion.current = session?.modified; setCustomerOpen(true); }}
+            style={[styles.tableChip, styles.customerChip, { borderColor: palette.border, borderRadius: 8, minHeight: 48 }]}
+          >
+            <MaterialCommunityIcons color={palette.onSurface} name="account-outline" size={16} />
+            <Text numberOfLines={1} style={[styles.contextText, styles.shrink, { color: palette.onSurface }]}>
+              {session?.customer_name ?? sell.header?.customer_name ?? "Customer"}
+            </Text>
+          </Pressable>
+          <View style={styles.guests}>
+            <Text style={[styles.contextText, { color: palette.onSurfaceMuted, marginRight: "auto" }]}>Guests</Text>
+            <IconButton
+              accessibilityLabel="One guest fewer"
+              disabled={readOnly || visit.busy || guests <= 0}
+              icon="minus"
+              onPress={() => changeGuests(-1)}
+              size={14}
+            />
+            <Text style={[styles.contextText, { color: palette.onSurface }]}>
+              <MaterialCommunityIcons name="account-multiple-outline" size={14} /> {guests}
+            </Text>
+            <IconButton
+              accessibilityLabel="One more guest"
+              disabled={readOnly || visit.busy}
+              icon="plus"
+              onPress={() => changeGuests(1)}
+              size={14}
+            />
+          </View>
+      {customerOpen ? (
+        <CustomerPickerSheet
+          onClose={() => setCustomerOpen(false)}
+          onPick={(customer) => {
+            setCustomerOpen(false);
+            if (session) void visit.setCustomer(customer.customer, pickerVersion.current);
+            else sell.setDraftCustomer(customer);
+          }}
+        />
+      ) : null}
+    </View>
+  );
+
   return (
     <View style={styles.root}>
       <View style={[styles.context, { backgroundColor: palette.surface, borderBottomColor: palette.borderSubtle }]}>
@@ -405,36 +452,6 @@ export function RestaurantSellScreen() {
               </Text>
             </Pressable>
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            disabled={customerControls.disabled}
-            onPress={() => { pickerVersion.current = session?.modified; setCustomerOpen(true); }}
-            style={[styles.tableChip, styles.customerChip, { borderColor: palette.border }]}
-          >
-            <MaterialCommunityIcons color={palette.onSurface} name="account-outline" size={16} />
-            <Text numberOfLines={1} style={[styles.contextText, styles.shrink, { color: palette.onSurface }]}>
-              {session?.customer_name ?? sell.header?.customer_name ?? "Customer"}
-            </Text>
-          </Pressable>
-          <View style={styles.guests}>
-            <IconButton
-              accessibilityLabel="One guest fewer"
-              disabled={readOnly || visit.busy || guests <= 0}
-              icon="minus"
-              onPress={() => changeGuests(-1)}
-              size={14}
-            />
-            <Text style={[styles.contextText, { color: palette.onSurface }]}>
-              <MaterialCommunityIcons name="account-multiple-outline" size={14} /> {guests}
-            </Text>
-            <IconButton
-              accessibilityLabel="One more guest"
-              disabled={readOnly || visit.busy}
-              icon="plus"
-              onPress={() => changeGuests(1)}
-              size={14}
-            />
-          </View>
         </View>
         {session ? (
           // More actions than fit a phone's width: the row scrolls sideways.
@@ -565,6 +582,7 @@ export function RestaurantSellScreen() {
           else void sell.selectPriceList(name);
         }}/>}
       <OrderSheet
+        context={cartContext}
         approval={sell.removalDescription && sheetOpen ? <ManagerPinSheet inline action="item_removal"
           description={sell.removalDescription} onClose={sell.cancelRemoval} onApproved={sell.approveRemoval} /> : undefined}
         busy={sell.busy}
@@ -588,9 +606,10 @@ export function RestaurantSellScreen() {
         onQty={(lineId, qty) => void sell.setQty(lineId, qty)}
         onUom={(lineId, uom) => void sell.setUom(lineId, uom)}
         onPricing={(lineId, override) => void sell.setPricing(lineId, override)}
+        onDuplicate={lineId => void sell.duplicateLine(lineId)}
         onTracking={(lineId, tracking) => void sell.setTracking(lineId, tracking)}
-        allowRate={restaurant.profile.allow_rate_change}
-        allowDiscount={restaurant.profile.allow_discount_change}
+        allowRate={Boolean((restaurant.profile.can_take_payment || restaurant.profile.can_manage_restaurant) && restaurant.profile.allow_rate_change)}
+        allowDiscount={Boolean((restaurant.profile.can_take_payment || restaurant.profile.can_manage_restaurant) && restaurant.profile.allow_discount_change)}
         menuItems={menu.isStale ? undefined : menu.menu?.items}
         onRemove={sell.removeLine}
         precision={precision}
@@ -705,16 +724,6 @@ export function RestaurantSellScreen() {
           ))}
         </Sheet>
       ) : null}
-      {customerOpen ? (
-        <CustomerPickerSheet
-          onClose={() => setCustomerOpen(false)}
-          onPick={(customer) => {
-            setCustomerOpen(false);
-            if (session) void visit.setCustomer(customer.customer, pickerVersion.current);
-            else sell.setDraftCustomer(customer);
-          }}
-        />
-      ) : null}
       {ticket ? <KitchenTicketSheet name={ticket} onClose={() => setTicket(null)} /> : null}
       {variantsFor ? (
         <VariantPickerSheet
@@ -772,7 +781,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   customerChip: { flexShrink: 1 },
-  guests: { alignItems: "center", flexDirection: "row", marginLeft: "auto" },
+  guests: { alignItems: "center", flexDirection: "row" },
   shrink: { flexShrink: 1 },
   actionRow: { alignItems: "center", gap: 2, paddingHorizontal: spacing.xs },
   // ScrollViews grow by default; this row must keep its own height so the menu keeps the rest.

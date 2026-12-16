@@ -56,7 +56,7 @@ jest.mock("@/features/restaurant/api/restaurantApi", () => ({
 const mockRestaurant = {
   connection: { companyUrl: "https://vuna.example.com", sessionId: "sid" },
   posProfile: "WL - Waiter Tablet",
-  profile: { name: "WL - Waiter Tablet", default_customer: "Walk-in", hide_images: true, require_manager_pin_item_removal: false, allow_discount_change:false, allow_price_list_switching:false, allowed_price_lists:[{name:"Wholesale"}] },
+  profile: { name: "WL - Waiter Tablet", default_customer: "Walk-in", hide_images: true, can_take_payment: false, require_manager_pin_item_removal: false, allow_discount_change:false, allow_price_list_switching:false, allowed_price_lists:[{name:"Wholesale"}] },
   settings: {
     service_types: [
       { name: "Dine In", service_type_name: "Dine In", requires_table: true, display_order: 1, is_default: false },
@@ -84,6 +84,7 @@ async function flushListLayout() {
 
 describe("restaurant Sell screen", () => {
   beforeEach(() => {
+    mockRestaurant.profile.can_take_payment = false;
     mockRestaurant.profile.require_manager_pin_item_removal = false;
     mockRestaurant.profile.allow_discount_change = false;
     mockRestaurant.profile.allow_price_list_switching = false;
@@ -127,7 +128,31 @@ describe("restaurant Sell screen", () => {
     expect(mockApi.createSessionRound).not.toHaveBeenCalled();
   });
 
+  it("lets a waiter expand by name and duplicate without showing pricing controls", async () => {
+    mockRestaurant.profile.allow_discount_change = true;
+    mockApi.validateCart.mockResolvedValue({ valid: true, qsr_items: [], invoice: {
+      items: [], taxes: [], totals: { net_total: 1010, grand_total: 1010 },
+    } });
+    await render(<PaperProvider><RestaurantSellScreen /></PaperProvider>);
+    await fireEvent.press(await screen.findByLabelText("Add Beef Burger"));
+    expect(screen.queryByLabelText("Choose customer")).toBeNull();
+    expect(screen.queryByLabelText("One more guest")).toBeNull();
+    await fireEvent.press(await screen.findByLabelText("Cart, 1 items"));
+    expect(screen.getByLabelText("Choose customer")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("One more guest"));
+    expect(draftStore.getState().draft?.headerEdits.pax).toBe(1);
+    await fireEvent.press(screen.getByLabelText("Expand Beef Burger"));
+    expect(screen.queryByLabelText("Edit price for Beef Burger")).toBeNull();
+    expect(screen.getByText("Duplicate line")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Duplicate line"));
+    await waitFor(() => expect(draftStore.getState().draft?.unsent).toHaveLength(2));
+    const lines = draftStore.getState().draft!.unsent;
+    expect(lines[0].line_id).not.toBe(lines[1].line_id);
+    expect(mockApi.createSessionRound).not.toHaveBeenCalled();
+  });
+
   it("places a takeaway round through the shared catalogue and cart", async () => {
+    mockRestaurant.profile.can_take_payment = true;
     mockRestaurant.profile.allow_price_list_switching = true;
     mockRestaurant.profile.allow_discount_change = true;
     mockApi.getMenu.mockResolvedValue({categories:[],items:[{item_code:"BURGER",item_name:"Beef Burger",uom:"Each",stock_uom:"Each",has_batch_no:1,rate:1010,
@@ -148,6 +173,8 @@ describe("restaurant Sell screen", () => {
     await fireEvent.press(screen.getByLabelText("Change selling unit for Beef Burger"));
     await fireEvent.press(await screen.findByLabelText("Use unit Pair"));
     await waitFor(() => expect(draftStore.getState().draft?.unsent[0].uom).toBe("Pair"));
+    expect(screen.queryByLabelText("Batches for Beef Burger")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Expand Beef Burger"));
     await fireEvent.press(screen.getByLabelText("Batches for Beef Burger"));
     expect(screen.getByText("Required: 2 Each")).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText("Allocation for batch LOT-1"),"2");

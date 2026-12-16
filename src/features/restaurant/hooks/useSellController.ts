@@ -368,6 +368,13 @@ export function useSellController({
   };
   const setQty = (lineId: string, qty: number) => qty === 0 ? removeLine(lineId) :
     checkedEdit((current) => setUnsentQty(current, lineId, qty)).catch(() => undefined);
+  const duplicateLine = (lineId: string) => checkedEdit(current => {
+    const source = current.unsent.find(line => line.line_id === lineId);
+    if (!source) return current;
+    const copy = { ...source, line_id: newId(), qty: 1, note: "", pricing_override: undefined,
+      batch_allocations: undefined, serial_allocations: undefined, trackingNeedsReview: false };
+    return { ...current, unsent: profile.new_item_position === "Bottom" ? [...current.unsent, copy] : [copy, ...current.unsent] };
+  }).catch(() => undefined);
   const setUom = (lineId: string, uom: string) => checkedEdit(current => {
     const line = current.unsent.find(row => row.line_id === lineId);
     const item = menu.menu?.items.find(row => row.item_code === line?.item_code);
@@ -573,6 +580,7 @@ export function useSellController({
     },
     addItem,
     setQty,
+    duplicateLine,
     setUom,
     setTracking,
     setPricing,

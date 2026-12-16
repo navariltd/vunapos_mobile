@@ -213,6 +213,7 @@ function HistorySummaryDialog({
 }
 
 type PosInvoicesScreenProps = {
+  initialTab?: "history" | "held";
   posProfile?: string;
   heldRefreshKey?: number;
   /** Retained for call-site compatibility; Home navigation is used instead. */
@@ -235,6 +236,7 @@ function formatModified(value?: string | null) {
 }
 
 export function PosInvoicesScreen({
+  initialTab = "history",
   posProfile,
   heldRefreshKey = 0,
   onOpenInvoice,
@@ -245,7 +247,7 @@ export function PosInvoicesScreen({
   const toast = useToast();
   const { connectionStatus } = useNetworkStatus();
   const styles = createStyles(palette);
-  const [activeTab, setActiveTab] = useState<"history" | "held" | "queue">("history");
+  const [activeTab, setActiveTab] = useState<"history" | "held" | "queue">(initialTab);
   const [filters, setFilters] =
     useState<PosInvoiceHistoryFilters>(initialFilters);
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);

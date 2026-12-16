@@ -9,6 +9,8 @@ import { PosNavigationTab, PosOrderType } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
 
 type AppShellProps = PropsWithChildren<{
+  heldCount?: number;
+  onOpenHeld?: () => void;
 	stockProfile?: string;
 	shiftCashier?: string;
 	activeTab: PosNavigationTab;
@@ -24,6 +26,7 @@ type AppShellProps = PropsWithChildren<{
 }>;
 
 export function AppShell({
+  heldCount, onOpenHeld,
 	stockProfile,
 	shiftCashier,
 	activeTab,
@@ -46,6 +49,7 @@ export function AppShell({
 		<NavigationProvider>
 			<Screen style={{ backgroundColor: palette.background }}>
 				{showHeader && <PosTopBar
+          heldCount={heldCount} onOpenHeld={onOpenHeld}
 					showMenu={showBottomNavigation}
 					shiftCashier={shiftCashier}
 					settingsVisible={settingsVisible}

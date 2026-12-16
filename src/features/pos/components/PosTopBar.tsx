@@ -2,7 +2,7 @@ import { NavigationMenuButton } from "@/features/shell/components/NavigationMenu
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useState } from "react";
 import { Menu } from "react-native-paper";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { BrandMark } from "@/components/brand/BrandMark";
 
 import { WorkspaceSettingsSheet } from "@/features/shell/components/WorkspaceSettingsSheet";
@@ -12,6 +12,8 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 import { radii, spacing } from "@/theme/tokens";
 
 type PosTopBarProps = {
+  heldCount?: number;
+  onOpenHeld?: () => void;
   shiftCashier?: string;
   showMenu?:boolean;
   settingsVisible:boolean;
@@ -24,6 +26,7 @@ type PosTopBarProps = {
 
 export function PosTopBar({
   shiftCashier, showMenu,
+  heldCount, onOpenHeld,
   settingsVisible,setSettingsVisible,
   orderType,
   onLocalDataCleared,
@@ -32,6 +35,7 @@ export function PosTopBar({
 }: PosTopBarProps) {
   const { clearLocalPosData, signOut } = useAppSession();
   const { palette } = useAppearance();
+  const { width } = useWindowDimensions();
   const [orderMenuVisible, setOrderMenuVisible] = useState(false);
 
   function selectOrderType(nextOrderType: PosOrderType) {
@@ -52,10 +56,20 @@ export function PosTopBar({
       ]}
     >
       {showMenu && <NavigationMenuButton/>}
-      <View accessible accessibilityRole="image" accessibilityLabel="VunaPOS">
+      {width >= 600 && <View accessible accessibilityRole="image" accessibilityLabel="VunaPOS">
         <BrandMark size="small" />
-      </View>
+      </View>}
       <View style={{ flex: 1 }} />
+      {showMenu && onOpenHeld ? <Pressable accessibilityRole="button"
+        accessibilityLabel={`Held invoices: ${heldCount === undefined ? "loading" : heldCount >= 20 ? "20 or more" : heldCount}`}
+        onPress={onOpenHeld}
+        style={[styles.orderType, { borderColor: palette.border }]}>
+        <MaterialCommunityIcons name="pause-circle-outline" size={18} color={palette.onSurface} />
+        {width >= 600 && <Text style={{ color: palette.onSurface, fontWeight: "600" }}>Held</Text>}
+        <Text style={{ color: palette.onSurface, backgroundColor: palette.surfaceContainer, borderRadius: radii.pill, paddingHorizontal: 6, fontSize: 12, fontVariant: ["tabular-nums"] }}>
+          {heldCount === undefined ? "—" : heldCount >= 20 ? "20+" : heldCount}
+        </Text>
+      </Pressable> : null}
       {showMenu ? <Menu
         visible={orderMenuVisible}
         onDismiss={() => setOrderMenuVisible(false)}

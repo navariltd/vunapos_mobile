@@ -1,4 +1,5 @@
 import {profileAccess,resolveNavigation} from "@/features/shell/navigation";
+import { usePosHeldInvoices } from "../hooks/usePosHeldInvoices";
 import { hasStockAccess, useSharedStockAccess } from "@/features/stock/StockLauncher";
 import { StockHistoryWorkspace } from "@/features/stock/StockHistoryWorkspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -184,6 +185,7 @@ export function PosWorkspaceScreen() {
   const choosePin = (pin:string)=>setPinChoice({scope:pinScope,pin});
   const [postSaleRefreshKey, setPostSaleRefreshKey] = useState(0);
   const [heldRefreshKey, setHeldRefreshKey] = useState(0);
+  const [openHeld, setOpenHeld] = useState(false);
   const customerShippingAddresses = usePosCustomerShippingAddresses(
     saleCustomer?.customer,
     posProfile,
@@ -271,6 +273,9 @@ export function PosWorkspaceScreen() {
   const stock = sharedStock?.profile === posProfile && !!sharedStock && hasStockAccess(sharedStock.access.cap);
   const nav = resolveNavigation({mode:"Retail", ...access, stock});
   const activeTab = nav.allowsTab(requestedTab) ? requestedTab : "Home";
+  const canOpenHeld = access.sales && sessionReady && !salespersonLocked &&
+    (posProfileConfig?.allow_order_type_change !== false || posProfileConfig?.default_order_type !== "Sales Order");
+  const held = usePosHeldInvoices({ enabled: canOpenHeld, posProfile, refreshKey: heldRefreshKey });
   if (requestedTab !== activeTab) setActiveTab(activeTab);
   if (!allowsCustomerManagement && selectedCustomer) setSelectedCustomer(null);
   if (!access.history && selectedPaymentEntry) setSelectedPaymentEntry(null);
@@ -385,6 +390,8 @@ export function PosWorkspaceScreen() {
 
   return (
     <AppShell
+      heldCount={held.data?.length}
+      onOpenHeld={canOpenHeld && activeTab === "Home" ? () => { setOpenHeld(true); changeTab("Invoices"); } : undefined}
       shiftCashier={sessionUnavailable && !preserveWorkspaceBehindSessionGate && posSession?.status === "OPENING_REQUIRED"
         ? posSession.cashier_full_name || "Cashier" : undefined}
       stockProfile={sessionReady && !salespersonLocked ? posProfile : undefined}
@@ -394,7 +401,7 @@ export function PosWorkspaceScreen() {
       onOrderTypeChange={(nextOrderType) => {
         setOrderTypeOverride({ posProfile, value: nextOrderType });
       }}
-      onTabChange={changeTab}
+      onTabChange={tab => { setOpenHeld(false); changeTab(tab); }}
       orderType={orderType}
       paymentsEnabled={allowsCustomerPayments}
       showBottomNavigation={sessionReady && !returnInvoiceName && !checkoutVisible && !cartVisible && !salespersonLocked}
@@ -795,6 +802,7 @@ export function PosWorkspaceScreen() {
         />
       ) : (
         <PosInvoicesScreen
+          initialTab={openHeld ? "held" : "history"}
           posProfile={posProfile}
           heldRefreshKey={heldRefreshKey}
           onOpenInvoice={setSelectedInvoice}

@@ -1,5 +1,11 @@
 import { fireEvent, render } from "@testing-library/react-native";
+import { useWindowDimensions } from "react-native";
 import { PosTopBar } from "@/features/pos/components/PosTopBar";
+
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: jest.fn(() => ({ width: 360, height: 800, scale: 1, fontScale: 1 })),
+}));
 
 jest.mock("@/features/auth/AppSessionProvider", () => ({ useAppSession: () => ({}) }));
 jest.mock("@/theme/AppearanceProvider", () => ({ useAppearance: () => ({ palette: {} }) }));
@@ -30,4 +36,30 @@ it("respects profiles that disallow changing order type", async () => {
     orderType="Invoice" allowOrderTypeChange={false} onOrderTypeChange={jest.fn()} onLocalDataCleared={jest.fn()} />);
   expect(screen.getByLabelText("Order type: Invoice")).toBeDisabled();
   expect(screen.queryByText("Order")).toBeNull();
+});
+
+it("opens held invoices from the header without changing the order type", async () => {
+  const held = jest.fn(), change = jest.fn();
+  const screen = await render(<PosTopBar showMenu settingsVisible={false} setSettingsVisible={jest.fn()}
+    heldCount={3} onOpenHeld={held} orderType="Invoice" onOrderTypeChange={change} onLocalDataCleared={jest.fn()} />);
+  await fireEvent.press(screen.getByLabelText("Held invoices: 3"));
+  expect(held).toHaveBeenCalledTimes(1);
+  expect(change).not.toHaveBeenCalled();
+});
+
+it("hides the logo on phones and retains it on wider screens", async () => {
+  const dimensions = jest.mocked(useWindowDimensions);
+  const props = { showMenu: true, settingsVisible: false, setSettingsVisible: jest.fn(),
+    orderType: "Invoice" as const, onOrderTypeChange: jest.fn(), onLocalDataCleared: jest.fn() };
+  try {
+    dimensions.mockReturnValue({ width: 360, height: 800, scale: 1, fontScale: 1 });
+    const screen = await render(<PosTopBar {...props} />);
+    expect(screen.queryByLabelText("VunaPOS")).toBeNull();
+    expect(screen.getByLabelText("Order type: Invoice")).toBeTruthy();
+    dimensions.mockReturnValue({ width: 800, height: 1024, scale: 1, fontScale: 1 });
+    await screen.rerender(<PosTopBar {...props} />);
+    expect(screen.getByLabelText("VunaPOS")).toBeTruthy();
+  } finally {
+    dimensions.mockReturnValue({ width: 360, height: 800, scale: 1, fontScale: 1 });
+  }
 });

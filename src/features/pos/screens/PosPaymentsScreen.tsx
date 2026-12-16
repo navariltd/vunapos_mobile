@@ -1,3 +1,4 @@
+import { MobileField } from "@/components/forms/MobileField";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,6 +12,7 @@ import {
   StyleSheet,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
 import { Text } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -44,7 +46,10 @@ import {
   totalToMinorUnits,
 } from "@/features/pos/paymentAllocation";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
+import { Sheet } from "@/features/restaurant/components/Sheet";
+import { GatewayDialogFrame } from "@/features/pos/components/GatewayDialogFrame";
+import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 type PaymentWorkspaceTab = "receive" | "reconcile" | "history";
@@ -86,11 +91,7 @@ function dateInputValue(value: Date) {
 }
 
 function formatDate(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  }).format(dateFromInput(value));
+  return value ? value.slice(0, 10).split("-").reverse().join("/") : "—";
 }
 
 function createGatewayIdempotencyKey(modeOfPayment: string) {
@@ -112,7 +113,8 @@ export function PosPaymentsScreen({
   paymentModes,
   posProfile,
 }: PosPaymentsScreenProps) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
+  const { width } = useWindowDimensions();
   const availableTabs = useMemo(
     () =>
       tabDefinitions.filter(({ value }) =>
@@ -163,7 +165,7 @@ export function PosPaymentsScreen({
   }
 
   return (
-    <ScrollView
+    <KeyboardAwareFormScroll
       contentContainerStyle={styles.content}
       onTouchStart={() => customerComboRef.current?.dismiss()}
       refreshControl={
@@ -179,16 +181,13 @@ export function PosPaymentsScreen({
       }
       style={{ backgroundColor: palette.background }}
     >
-      <View style={styles.headerRow}>
+      {width >= 768 && <View style={styles.headerRow}>
         <View style={styles.header}>
           <Text style={[styles.title, { color: palette.onSurface }]}>
             Payments
           </Text>
-          <Text style={[styles.description, { color: palette.onSurfaceMuted }]}>
-            Receive and reconcile customer payments.
-          </Text>
         </View>
-      </View>
+      </View>}
 
       <View
         accessibilityRole="tablist"
@@ -220,17 +219,20 @@ export function PosPaymentsScreen({
         })}
       </View>
 
-      {activeTab === "receive" ? (
-        <ReceivePaymentContext
-          currency={currency}
-          currencyPrecision={currencyPrecision}
-          initialCustomer={initialReceiveCustomer}
-          initialInvoice={initialReceiveInvoice}
-          paymentModes={paymentModes}
-          posProfile={posProfile}
-          customerComboRef={customerComboRef}
-        />
-      ) : activeTab === "reconcile" ? (
+      {allowReceive && (
+        <View style={activeTab !== "receive" ? { display: "none" } : undefined}>
+          <ReceivePaymentContext
+            currency={currency}
+            currencyPrecision={currencyPrecision}
+            initialCustomer={initialReceiveCustomer}
+            initialInvoice={initialReceiveInvoice}
+            paymentModes={paymentModes}
+            posProfile={posProfile}
+            customerComboRef={customerComboRef}
+          />
+        </View>
+      )}
+      {activeTab === "reconcile" ? (
         <ReconcilePaymentContext
           key={posProfile}
           currency={currency}
@@ -238,7 +240,7 @@ export function PosPaymentsScreen({
           posProfile={posProfile}
           customerComboRef={customerComboRef}
         />
-      ) : (
+      ) : activeTab === "history" ? (
         <PaymentHistoryContext
           currency={currency}
           currencyPrecision={currencyPrecision}
@@ -248,8 +250,8 @@ export function PosPaymentsScreen({
             paymentHistoryRefresh.current = refresh;
           }}
         />
-      )}
-    </ScrollView>
+      ) : null}
+    </KeyboardAwareFormScroll>
   );
 }
 
@@ -267,7 +269,8 @@ function PaymentHistoryContext({
   onRefreshReady: (refresh: () => void | Promise<void>) => void;
 }) {
   const { connectionStatus } = useNetworkStatus();
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [customer, setCustomer] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -329,190 +332,228 @@ function PaymentHistoryContext({
         { backgroundColor: palette.surface, borderColor: palette.border },
       ]}
     >
-      <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
-        Payment history
-      </Text>
-      <Text style={[styles.description, { color: palette.onSurfaceMuted }]}>
-        Payments received through this POS Profile.
-      </Text>
-      <View
-        style={[
-          styles.historyFilters,
-          {
-            backgroundColor: palette.surfaceContainer,
-            borderColor: palette.border,
-          },
-        ]}
-      >
-        <TextInput
-          accessibilityLabel="Filter payment history by customer ID"
-          editable
-          onChangeText={setCustomer}
-          placeholder="Customer ID"
-          placeholderTextColor={palette.onSurfaceMuted}
-          style={[
-            styles.input,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-              color: palette.onSurface,
-            },
-          ]}
-          value={customer}
-        />
-        <View style={styles.historyDateFilters}>
-          <Pressable
-            accessibilityLabel="Choose payment history from date"
-            accessibilityRole="button"
-            onPress={() => setActiveDatePicker("from")}
+      <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+        <View style={{ flex: 1 }}>
+          <TextInput
+            accessibilityLabel="Filter payment history by customer ID"
+            editable
+            onChangeText={setCustomer}
+            placeholder="Customer ID"
+            placeholderTextColor={palette.onSurfaceMuted}
             style={[
-              styles.historyDateButton,
+              styles.input,
               {
                 backgroundColor: palette.surface,
                 borderColor: palette.border,
+                color: palette.onSurface,
               },
             ]}
-          >
-            <MaterialCommunityIcons
-              color={palette.onSurfaceMuted}
-              name="calendar-month-outline"
-              size={18}
-            />
-            <Text
-              style={[
-                styles.historyDateButtonLabel,
-                { color: palette.onSurface },
-              ]}
-            >
-              {fromDate ? formatDate(fromDate) : "From date"}
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Choose payment history to date"
-            accessibilityRole="button"
-            onPress={() => setActiveDatePicker("to")}
-            style={[
-              styles.historyDateButton,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <MaterialCommunityIcons
-              color={palette.onSurfaceMuted}
-              name="calendar-month-outline"
-              size={18}
-            />
-            <Text
-              style={[
-                styles.historyDateButtonLabel,
-                { color: palette.onSurface },
-              ]}
-            >
-              {toDate ? formatDate(toDate) : "To date"}
-            </Text>
-          </Pressable>
+            value={customer}
+          />
         </View>
-        <View style={styles.historyDateFilters}>
-          <Pressable
-            accessibilityLabel="Choose payment history mode"
-            accessibilityRole="button"
-            onPress={() => setActivePicker("mode")}
-            style={[
-              styles.historyDateButton,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.historyDateButtonLabel,
-                { color: palette.onSurface },
-              ]}
-            >
-              {modeOfPayment || "All payment modes"}
-            </Text>
-            <MaterialCommunityIcons
-              color={palette.onSurfaceMuted}
-              name="chevron-down"
-              size={20}
-            />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Choose payment history status"
-            accessibilityRole="button"
-            onPress={() => setActivePicker("status")}
-            style={[
-              styles.historyDateButton,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.historyDateButtonLabel,
-                { color: palette.onSurface },
-              ]}
-            >
-              {status || "All statuses"}
-            </Text>
-            <MaterialCommunityIcons
-              color={palette.onSurfaceMuted}
-              name="chevron-down"
-              size={20}
-            />
-          </Pressable>
-        </View>
-        <TextInput
-          accessibilityLabel="Filter payment history by external reference"
-          editable
-          onChangeText={setReference}
-          placeholder="External reference"
-          placeholderTextColor={palette.onSurfaceMuted}
-          style={[
-            styles.input,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-              color: palette.onSurface,
-            },
-          ]}
-          value={reference}
-        />
-        <TextInput
-          accessibilityLabel="Filter payment history by cashier email"
-          autoCapitalize="none"
-          editable
-          inputMode="email"
-          onChangeText={setCashier}
-          placeholder="Cashier email"
-          placeholderTextColor={palette.onSurfaceMuted}
-          style={[
-            styles.input,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-              color: palette.onSurface,
-            },
-          ]}
-          value={cashier}
-        />
         <Pressable
-          accessibilityLabel="Clear payment history filters"
+          accessibilityLabel="Payment history filters"
           accessibilityRole="button"
-          onPress={clearFilters}
-          style={[styles.textButton, { borderColor: palette.border }]}
+          onPress={() => setFiltersOpen(true)}
+          style={{
+            minHeight: 44,
+            minWidth: 44,
+            alignItems: "center",
+            justifyContent: "center",
+            borderWidth: 1,
+            borderColor: palette.border,
+            borderRadius: radii.md,
+          }}
         >
-          <Text style={[styles.textButtonLabel, { color: palette.onSurface }]}>
-            Clear filters
-          </Text>
+          <MaterialCommunityIcons
+            name="tune"
+            size={20}
+            color={palette.onSurface}
+          />
         </Pressable>
       </View>
+      <Sheet
+        visible={filtersOpen}
+        title="Filters"
+        onClose={() => setFiltersOpen(false)}
+        footer={
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setFiltersOpen(false)}
+            style={[
+              styles.submitButton,
+              { backgroundColor: palette.primary, flex: 1 },
+            ]}
+          >
+            <Text style={{ color: palette.onPrimary }}>Done</Text>
+          </Pressable>
+        }
+      >
+        <View
+          style={[
+            styles.historyFilters,
+            {
+              backgroundColor: palette.surfaceContainer,
+              borderColor: palette.border,
+            },
+          ]}
+        >
+          <View style={styles.historyDateFilters}>
+            <Pressable
+              accessibilityLabel="Choose payment history from date"
+              accessibilityRole="button"
+              onPress={() => setActiveDatePicker("from")}
+              style={[
+                styles.historyDateButton,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <MaterialCommunityIcons
+                color={palette.onSurfaceMuted}
+                name="calendar-month-outline"
+                size={18}
+              />
+              <Text
+                style={[
+                  styles.historyDateButtonLabel,
+                  { color: palette.onSurface },
+                ]}
+              >
+                {fromDate ? formatDate(fromDate) : "From date"}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Choose payment history to date"
+              accessibilityRole="button"
+              onPress={() => setActiveDatePicker("to")}
+              style={[
+                styles.historyDateButton,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <MaterialCommunityIcons
+                color={palette.onSurfaceMuted}
+                name="calendar-month-outline"
+                size={18}
+              />
+              <Text
+                style={[
+                  styles.historyDateButtonLabel,
+                  { color: palette.onSurface },
+                ]}
+              >
+                {toDate ? formatDate(toDate) : "To date"}
+              </Text>
+            </Pressable>
+          </View>
+          <View style={styles.historyDateFilters}>
+            <Pressable
+              accessibilityLabel="Choose payment history mode"
+              accessibilityRole="button"
+              onPress={() => setActivePicker("mode")}
+              style={[
+                styles.historyDateButton,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.historyDateButtonLabel,
+                  { color: palette.onSurface },
+                ]}
+              >
+                {modeOfPayment || "All payment modes"}
+              </Text>
+              <MaterialCommunityIcons
+                color={palette.onSurfaceMuted}
+                name="chevron-down"
+                size={20}
+              />
+            </Pressable>
+            <Pressable
+              accessibilityLabel="Choose payment history status"
+              accessibilityRole="button"
+              onPress={() => setActivePicker("status")}
+              style={[
+                styles.historyDateButton,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.historyDateButtonLabel,
+                  { color: palette.onSurface },
+                ]}
+              >
+                {status || "All statuses"}
+              </Text>
+              <MaterialCommunityIcons
+                color={palette.onSurfaceMuted}
+                name="chevron-down"
+                size={20}
+              />
+            </Pressable>
+          </View>
+          <TextInput
+            accessibilityLabel="Filter payment history by external reference"
+            editable
+            onChangeText={setReference}
+            placeholder="External reference"
+            placeholderTextColor={palette.onSurfaceMuted}
+            style={[
+              styles.input,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                color: palette.onSurface,
+              },
+            ]}
+            value={reference}
+          />
+          <TextInput
+            accessibilityLabel="Filter payment history by cashier email"
+            autoCapitalize="none"
+            editable
+            inputMode="email"
+            onChangeText={setCashier}
+            placeholder="Cashier email"
+            placeholderTextColor={palette.onSurfaceMuted}
+            style={[
+              styles.input,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                color: palette.onSurface,
+              },
+            ]}
+            value={cashier}
+          />
+          <Pressable
+            accessibilityLabel="Clear payment history filters"
+            accessibilityRole="button"
+            onPress={clearFilters}
+            style={[styles.textButton, { borderColor: palette.border }]}
+          >
+            <Text
+              style={[styles.textButtonLabel, { color: palette.onSurface }]}
+            >
+              Clear filters
+            </Text>
+          </Pressable>
+        </View>
+      </Sheet>
       <HistoryFilterPicker
         onClose={() => setActivePicker(null)}
         onSelect={(value) => {
@@ -636,7 +677,7 @@ function HistoryFilterPicker({
   title: string;
   visible: boolean;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const insets = useSafeAreaInsets();
 
   if (!visible) return null;
@@ -717,126 +758,222 @@ function PaymentHistoryRowCard({
   currencyPrecision: number;
   payment: PosPaymentHistoryRow;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
+  const [open, setOpen] = useState(false);
   const cancelled = payment.status === "Cancelled";
 
   return (
-    <View
-      style={[
-        styles.paymentHistoryRow,
-        {
-          backgroundColor: palette.surfaceContainer,
+    <>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`View payment ${payment.name}`}
+        onPress={() => setOpen(true)}
+        style={{
+          paddingVertical: 16,
+          gap: 8,
+          borderBottomWidth: StyleSheet.hairlineWidth,
           borderColor: palette.border,
-        },
-      ]}
-    >
-      <View style={styles.historyHeader}>
-        <View style={styles.reconciliationRowDetails}>
-          <HistoryRecordLink doctype="Payment Entry" name={payment.name} />
-          <Text
-            style={[styles.customerMeta, { color: palette.onSurfaceMuted }]}
-          >
-            {payment.reference_no || "No external reference"}
-          </Text>
-        </View>
-        <Text
-          style={[
-            styles.historyStatus,
-            { color: cancelled ? palette.error : palette.success },
-          ]}
+        }}
+      >
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
         >
-          {payment.status}
-        </Text>
-      </View>
-      {payment.closing_entry ? (
-        <Text
-          style={[styles.historyShiftClosed, { color: palette.onSurfaceMuted }]}
-        >
-          Shift closed
-        </Text>
-      ) : null}
-      <View style={styles.historyDetails}>
-        <View style={styles.historyDetail}>
           <Text
-            style={[
-              styles.historyDetailLabel,
-              { color: palette.onSurfaceMuted },
-            ]}
+            style={{
+              flex: 1,
+              color: palette.onSurface,
+              fontFamily: typography.fontFamily.semibold,
+            }}
           >
-            Customer
-          </Text>
-          <Text style={[styles.customerMeta, { color: palette.onSurface }]}>
             {payment.customer_name || payment.customer}
           </Text>
           <Text
-            style={[styles.customerMeta, { color: palette.onSurfaceMuted }]}
+            style={{
+              color: palette.onSurface,
+              fontFamily: typography.fontFamily.semibold,
+              fontVariant: ["tabular-nums"],
+            }}
           >
-            Cashier: {payment.cashier || "-"}
+            {formatPosCurrency(
+              payment.received_amount,
+              currency,
+              currencyPrecision,
+            )}
           </Text>
         </View>
-        <View style={styles.historyDetail}>
+        <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>
+          {payment.name}
+        </Text>
+        <View
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
           <Text
-            style={[
-              styles.historyDetailLabel,
-              { color: palette.onSurfaceMuted },
-            ]}
+            style={{ color: palette.onSurfaceMuted, fontSize: 12, flex: 1 }}
           >
-            Date / mode
-          </Text>
-          <Text style={[styles.customerMeta, { color: palette.onSurface }]}>
             {formatDate(payment.posting_date)} ·{" "}
-            {payment.mode_of_payment || "-"}
+            {payment.mode_of_payment || "—"}
+          </Text>
+          <Text
+            style={{
+              color: cancelled ? palette.error : palette.success,
+              fontSize: 12,
+            }}
+          >
+            {payment.status}
           </Text>
         </View>
-      </View>
-      <View style={styles.historyAmounts}>
-        <HistoryAmount
-          amount={payment.received_amount}
-          currency={currency}
-          currencyPrecision={currencyPrecision}
-          label="Received"
-        />
-        <HistoryAmount
-          amount={payment.allocated_amount}
-          currency={currency}
-          currencyPrecision={currencyPrecision}
-          label="Allocated"
-        />
-        <HistoryAmount
-          amount={payment.unallocated_amount}
-          currency={currency}
-          currencyPrecision={currencyPrecision}
-          label="Unallocated"
-        />
-      </View>
-      {payment.references.length ? (
-        <HistoryAssociatedRows
-          currency={currency}
-          currencyPrecision={currencyPrecision}
-          rows={payment.references.map((reference) => ({
-            amount: reference.allocated_amount,
-            doctype: reference.reference_doctype,
-            label: reference.reference_name,
-            meta: reference.reference_doctype,
-          }))}
-          title="Invoice allocations"
-        />
-      ) : null}
-      {payment.gateway_links?.length ? (
-        <HistoryAssociatedRows
-          currency={currency}
-          currencyPrecision={currencyPrecision}
-          rows={payment.gateway_links.map((gatewayLink) => ({
-            amount: undefined,
-            doctype: "VunaPOS Gateway Payment Link",
-            label: gatewayLink.transaction_reference || gatewayLink.source_name,
-            meta: `${gatewayLink.source_doctype} · ${gatewayLink.status}`,
-            recordName: gatewayLink.name,
-          }))}
-          title="Gateway payments"
-        />
-      ) : null}
-    </View>
+      </Pressable>
+      <Sheet visible={open} title={payment.name} onClose={() => setOpen(false)}>
+        <View
+          style={[
+            styles.paymentHistoryRow,
+            {
+              backgroundColor: palette.surfaceContainer,
+              borderColor: palette.border,
+            },
+          ]}
+        >
+          <View style={styles.historyHeader}>
+            <View style={styles.reconciliationRowDetails}>
+              <HistoryRecordLink doctype="Payment Entry" name={payment.name} />
+              <Text
+                style={[styles.customerMeta, { color: palette.onSurfaceMuted }]}
+              >
+                {payment.reference_no || "No external reference"}
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.historyStatus,
+                { color: cancelled ? palette.error : palette.success },
+              ]}
+            >
+              {payment.status}
+            </Text>
+          </View>
+          {payment.closing_entry ? (
+            <Text
+              style={[
+                styles.historyShiftClosed,
+                { color: palette.onSurfaceMuted },
+              ]}
+            >
+              Shift closed
+            </Text>
+          ) : null}
+          <View style={styles.historyDetails}>
+            <View style={styles.historyDetail}>
+              <Text
+                style={[
+                  styles.historyDetailLabel,
+                  { color: palette.onSurfaceMuted },
+                ]}
+              >
+                Customer
+              </Text>
+              <Text style={[styles.customerMeta, { color: palette.onSurface }]}>
+                {payment.customer_name || payment.customer}
+              </Text>
+              <Text
+                style={[styles.customerMeta, { color: palette.onSurfaceMuted }]}
+              >
+                Cashier: {payment.cashier || "-"}
+              </Text>
+            </View>
+            <View style={styles.historyDetail}>
+              <Text
+                style={[
+                  styles.historyDetailLabel,
+                  { color: palette.onSurfaceMuted },
+                ]}
+              >
+                Date / mode
+              </Text>
+              <Text style={[styles.customerMeta, { color: palette.onSurface }]}>
+                {formatDate(payment.posting_date)} ·{" "}
+                {payment.mode_of_payment || "-"}
+              </Text>
+            </View>
+          </View>
+          <View
+            style={{
+              backgroundColor: palette.surfaceContainer,
+              borderRadius: radii.md,
+              padding: 16,
+              gap: 12,
+            }}
+          >
+            <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>
+              Received
+            </Text>
+            <Text
+              style={{
+                color: palette.onSurface,
+                fontSize: 24,
+                fontFamily: typography.fontFamily.semibold,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {formatPosCurrency(
+                payment.received_amount,
+                currency,
+                currencyPrecision,
+              )}
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+              <HistoryAmount
+                amount={payment.allocated_amount}
+                currency={currency}
+                currencyPrecision={currencyPrecision}
+                label="Allocated"
+              />
+              <HistoryAmount
+                amount={payment.unallocated_amount}
+                currency={currency}
+                currencyPrecision={currencyPrecision}
+                label="Unallocated"
+              />
+            </View>
+          </View>
+          {payment.references.length ? (
+            <HistoryAssociatedRows
+              currency={currency}
+              currencyPrecision={currencyPrecision}
+              rows={payment.references.map((reference) => ({
+                amount: reference.allocated_amount,
+                doctype: reference.reference_doctype,
+                label: reference.reference_name,
+                meta: reference.reference_doctype,
+              }))}
+              title="Invoice allocations"
+            />
+          ) : null}
+          {payment.gateway_links?.length ? (
+            <HistoryAssociatedRows
+              currency={currency}
+              currencyPrecision={currencyPrecision}
+              rows={payment.gateway_links.map((gatewayLink) => ({
+                amount: undefined,
+                doctype: "VunaPOS Gateway Payment Link",
+                label:
+                  gatewayLink.transaction_reference || gatewayLink.source_name,
+                meta: `${gatewayLink.source_doctype} · ${gatewayLink.status}`,
+                recordName: gatewayLink.name,
+              }))}
+              title="Gateway payments"
+            />
+          ) : null}
+        </View>
+      </Sheet>
+    </>
   );
 }
 
@@ -857,7 +994,7 @@ function HistoryAssociatedRows({
   }[];
   title: string;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
 
   return (
     <View
@@ -909,7 +1046,7 @@ function HistoryRecordLink({
   name: string;
 }) {
   const { error, isOpening, openRecord } = useErpNextRecord();
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const toast = useToast();
   useEffect(() => {
     if (error) {
@@ -966,7 +1103,7 @@ function HistoryAmount({
   currencyPrecision: number;
   label: string;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
 
   return (
     <View style={styles.historyAmount}>
@@ -1000,12 +1137,17 @@ function ReceivePaymentContext({
   customerComboRef: RefObject<PosCustomerComboBoxHandle | null>;
 }) {
   const toast = useToast();
-  const { palette } = useAppearance();
+  const [gatewayVisible, setGatewayVisible] = useState(false);
+  const { width } = useWindowDimensions();
+  const [remarksOpen, setRemarksOpen] = useState(false);
+  const palette = useSellingPalette();
   const [selectedCustomer, setSelectedCustomer] =
     useState<PosCustomerSearchResult | null>(initialCustomer ?? null);
   const [selectedInvoice, setSelectedInvoice] = useState<string | null>(
     initialInvoice ?? null,
   );
+  const [paymentFor, setPaymentFor] = useState<"customer" | "invoice">(initialInvoice ? "invoice" : "customer");
+  const [paymentForOpen, setPaymentForOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [hasEditedAmount, setHasEditedAmount] = useState(false);
   const defaultMode =
@@ -1069,7 +1211,8 @@ function ReceivePaymentContext({
     }
   }, [customerDetails.error, toast]);
   useEffect(() => {
-    const message = validationError || receivePayment.error || gatewayPayment.error;
+    const message =
+      validationError || receivePayment.error || gatewayPayment.error;
     if (message) {
       toast.error(message, {
         dedupeKey: `receive-payment-error:${message}`,
@@ -1079,8 +1222,17 @@ function ReceivePaymentContext({
   }, [gatewayPayment.error, receivePayment.error, toast, validationError]);
   const hasRequiredReference =
     !requiresReference || Boolean(referenceNo.trim() && referenceDate);
+  const gatewayLocked = Boolean(
+    gatewayPayment.isWorking ||
+    (gatewayLink && !["Failed", "Cancelled"].includes(gatewayLink.status)),
+  );
+  const gatewayPending = Boolean(
+    gatewayLink &&
+    !["Paid", "Failed", "Cancelled"].includes(gatewayLink.status),
+  );
   const isGatewayVerified = gatewayLink?.status === "Paid";
   const canSubmit = Boolean(
+    (paymentFor !== "invoice" || selectedInvoice) &&
     !receivePayment.isSubmitting &&
     selectedCustomer &&
     posProfile &&
@@ -1118,6 +1270,7 @@ function ReceivePaymentContext({
   }, [gatewayLink, gatewayPayment]);
 
   function selectCustomer(customer: PosCustomerSearchResult) {
+    if (gatewayLocked || receivePayment.isSubmitting) return;
     setSelectedCustomer(customer);
     setSelectedInvoice(null);
     setAmount("");
@@ -1130,20 +1283,25 @@ function ReceivePaymentContext({
     name: string;
     outstanding_amount: number;
   }) {
+    if (gatewayLocked || receivePayment.isSubmitting) return;
     setSelectedInvoice(invoice.name);
+    setPaymentFor("invoice");
     setAmount(String(invoice.outstanding_amount));
     setHasEditedAmount(true);
     clearGatewayState();
   }
 
   function selectAdvance() {
+    if (gatewayLocked || receivePayment.isSubmitting) return;
     setSelectedInvoice(null);
+    setPaymentFor("customer");
     setAmount("");
     setHasEditedAmount(true);
     clearGatewayState();
   }
 
   function changeMode(nextMode: string) {
+    if (gatewayLocked || receivePayment.isSubmitting) return;
     setMode(nextMode);
     setReferenceNo("");
     setReferenceDate(today());
@@ -1151,6 +1309,7 @@ function ReceivePaymentContext({
   }
 
   function changeAmount(nextAmount: string) {
+    if (gatewayLocked || receivePayment.isSubmitting) return;
     setAmount(nextAmount);
     setHasEditedAmount(true);
     clearGatewayState();
@@ -1258,6 +1417,10 @@ function ReceivePaymentContext({
 
   async function submitPayment() {
     setValidationError(null);
+    if (paymentFor === "invoice" && !selectedInvoice) {
+      setValidationError("Select an invoice before receiving payment.");
+      return;
+    }
     const paymentAmount = Number(paymentAmountInput);
     if (!selectedCustomer || !posProfile) {
       setValidationError("Select a customer before receiving a payment.");
@@ -1317,78 +1480,71 @@ function ReceivePaymentContext({
     <View
       style={[
         styles.receiveCard,
+        { width: "100%", maxWidth: 640, alignSelf: "center" },
         { backgroundColor: palette.surface, borderColor: palette.border },
       ]}
     >
-      <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
+      {width >= 768 && <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
         Receive payment
-      </Text>
-      <Text style={[styles.description, { color: palette.onSurfaceMuted }]}>
-        Choose the customer and where their payment should be applied.
-      </Text>
+      </Text>}
 
-      <Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
+      {width >= 768 && <Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
         Customer
-      </Text>
+      </Text>}
+      <PosCustomerComboBox
+        accessibilityLabel="Search payment customers"
+        allowCustomerCreation={false}
+        floatingOptions
+        selectedCustomer={selectedCustomer}
+        disabled={gatewayLocked || receivePayment.isSubmitting}
+        onSelect={selectCustomer}
+        optionAccessibilityPrefix="Select payment customer"
+        placeholder="Search customer, phone, or email"
+        posProfile={posProfile}
+        ref={customerComboRef}
+      />
+
       {selectedCustomer ? (
-        <View
-          style={[
-            styles.selectedCustomer,
-            {
-              backgroundColor: palette.surfaceContainer,
-              borderColor: palette.border,
-            },
-          ]}
-        >
-          <View style={styles.customerSummary}>
-            <Text style={[styles.customerName, { color: palette.onSurface }]}>
-              {selectedCustomer.customerName}
-            </Text>
-            <Text
-              style={[styles.customerMeta, { color: palette.onSurfaceMuted }]}
-            >
-              {selectedCustomer.mobile ||
-                selectedCustomer.email ||
-                selectedCustomer.customer}
-            </Text>
-          </View>
+        <>
           <Pressable
-            accessibilityLabel="Change payment customer"
             accessibilityRole="button"
-            disabled={false}
+            accessibilityLabel="Clear payment customer"
+            disabled={gatewayLocked || receivePayment.isSubmitting}
             onPress={() => {
               setSelectedCustomer(null);
               setSelectedInvoice(null);
               setAmount("");
               clearGatewayState();
             }}
-            style={[styles.textButton, { borderColor: palette.border }]}
+            style={{
+              minHeight: 44,
+              alignSelf: "flex-end",
+              justifyContent: "center",
+            }}
           >
-            <Text
-              style={[styles.textButtonLabel, { color: palette.onSurface }]}
-            >
-              Change
+            <Text style={{ color: palette.onSurfaceMuted }}>
+              Clear customer
             </Text>
           </Pressable>
-        </View>
-      ) : (
-        <PosCustomerComboBox
-          accessibilityLabel="Search payment customers"
-          allowCustomerCreation={false}
-          floatingOptions
-          onSelect={selectCustomer}
-          optionAccessibilityPrefix="Select payment customer"
-          placeholder="Search customer, phone, or email"
-          posProfile={posProfile}
-          ref={customerComboRef}
-        />
-      )}
-
-      {selectedCustomer ? (
-        <>
-          <Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
-            Apply payment to
-          </Text>
+          <View style={{ marginTop: spacing.sm }}>
+            <Text style={{ position: "absolute", top: -8, left: 12, zIndex: 1, paddingHorizontal: 4, backgroundColor: palette.surface, color: palette.onSurfaceMuted, fontSize: typography.size.small }}>Payment for</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Payment for" disabled={gatewayLocked || receivePayment.isSubmitting}
+              onPress={() => setPaymentForOpen(true)}
+              style={[styles.input, { minHeight: 48, borderColor: palette.border, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }]}>
+              <Text style={{ color: palette.onSurface }}>{paymentFor === "customer" ? "Customer" : "Invoice"}</Text>
+              <MaterialCommunityIcons name="chevron-down" size={20} color={palette.onSurfaceMuted} />
+            </Pressable>
+          </View>
+          <HistoryFilterPicker title="Payment for" visible={paymentForOpen} selected={paymentFor}
+            options={[{ label: "Customer", value: "customer" }, { label: "Invoice", value: "invoice" }]}
+            onClose={() => setPaymentForOpen(false)}
+            onSelect={value => {
+              setPaymentForOpen(false);
+              if (gatewayLocked || receivePayment.isSubmitting || value === paymentFor) return;
+              if (value === "customer") selectAdvance();
+              else { setPaymentFor("invoice"); setSelectedInvoice(null); setAmount(""); setHasEditedAmount(true); clearGatewayState(); }
+            }} />
+          {paymentFor === "invoice" && <>
           {customerDetails.isLoading ? (
             <Text style={[styles.stateText, { color: palette.onSurfaceMuted }]}>
               Loading outstanding invoices…
@@ -1404,38 +1560,6 @@ function ReceivePaymentContext({
           ) : null}
           {!customerDetails.isLoading && !customerDetails.error ? (
             <View style={styles.invoiceOptions}>
-              <Pressable
-                accessibilityLabel="Apply as customer advance"
-                accessibilityRole="button"
-                onPress={selectAdvance}
-                style={[
-                  styles.invoiceOption,
-                  {
-                    backgroundColor:
-                      selectedInvoice === null
-                        ? palette.surfaceContainerHigh
-                        : palette.surface,
-                    borderColor:
-                      selectedInvoice === null
-                        ? palette.primary
-                        : palette.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.invoiceTitle, { color: palette.onSurface }]}
-                >
-                  Customer advance
-                </Text>
-                <Text
-                  style={[
-                    styles.customerMeta,
-                    { color: palette.onSurfaceMuted },
-                  ]}
-                >
-                  Leave this payment unallocated.
-                </Text>
-              </Pressable>
               {outstandingInvoices.map((invoice) => {
                 const active = selectedInvoice === invoice.name;
                 const invoiceCurrency = invoice.currency || currency;
@@ -1444,6 +1568,7 @@ function ReceivePaymentContext({
                     accessibilityLabel={`Apply payment to ${invoice.name}`}
                     accessibilityRole="button"
                     key={invoice.name}
+                    disabled={gatewayLocked || receivePayment.isSubmitting}
                     onPress={() => selectInvoice(invoice)}
                     style={[
                       styles.invoiceOption,
@@ -1497,12 +1622,13 @@ function ReceivePaymentContext({
               ) : null}
             </View>
           ) : null}
-
-          <Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
-            Amount
-          </Text>
-          <TextInput
+          </>}
+          <MobileField label={<Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
+            Amount to receive ({currency})
+          </Text>}>
+<TextInput
             accessibilityLabel="Receive payment amount"
+            editable={!gatewayLocked && !receivePayment.isSubmitting}
             inputMode="decimal"
             keyboardType="decimal-pad"
             onChangeText={changeAmount}
@@ -1510,6 +1636,7 @@ function ReceivePaymentContext({
             placeholderTextColor={palette.onSurfaceMuted}
             style={[
               styles.input,
+              { fontSize: 22, fontVariant: ["tabular-nums"], minHeight: 56 },
               {
                 backgroundColor: palette.surfaceContainer,
                 borderColor: palette.border,
@@ -1518,6 +1645,7 @@ function ReceivePaymentContext({
             ]}
             value={paymentAmountInput}
           />
+</MobileField>
           {hasInvalidAmount ? (
             <Text
               accessibilityRole="alert"
@@ -1540,6 +1668,7 @@ function ReceivePaymentContext({
                     accessibilityRole="radio"
                     accessibilityState={{ selected: active }}
                     key={paymentMode.mode_of_payment}
+                    disabled={gatewayLocked || receivePayment.isSubmitting}
                     onPress={() => changeMode(paymentMode.mode_of_payment)}
                     style={[
                       styles.paymentModeOption,
@@ -1584,10 +1713,10 @@ function ReceivePaymentContext({
 
           {!isGatewayMode ? (
             <>
-              <Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
+              <MobileField label={<Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
                 Reference number{requiresReference ? " *" : ""}
-              </Text>
-              <TextInput
+              </Text>}>
+<TextInput
                 accessibilityLabel="Payment reference number"
                 onChangeText={setReferenceNo}
                 placeholder={
@@ -1606,14 +1735,15 @@ function ReceivePaymentContext({
                 ]}
                 value={referenceNo}
               />
+</MobileField>
               {requiresReference || referenceNo ? (
                 <>
-                  <Text
+                  <MobileField label={<Text
                     style={[styles.fieldLabel, { color: palette.onSurface }]}
                   >
                     Reference date{requiresReference ? " *" : ""}
-                  </Text>
-                  <Pressable
+                  </Text>}>
+<Pressable
                     accessibilityLabel="Choose payment reference date"
                     accessibilityRole="button"
                     onPress={() => setDatePickerVisible(true)}
@@ -1639,6 +1769,7 @@ function ReceivePaymentContext({
                       {formatDate(referenceDate)}
                     </Text>
                   </Pressable>
+</MobileField>
                   {datePickerVisible ? (
                     <DateTimePicker
                       mode="date"
@@ -1657,371 +1788,477 @@ function ReceivePaymentContext({
             </>
           ) : null}
           {isGatewayMode ? (
-            <View
-              style={[
-                styles.gatewayPanel,
-                {
-                  backgroundColor: palette.surfaceContainer,
-                  borderColor: palette.border,
-                },
-              ]}
-            >
-              <View style={styles.gatewayHeader}>
-                <View style={styles.gatewayHeading}>
-                  <Text
-                    style={[styles.invoiceTitle, { color: palette.onSurface }]}
-                  >
-                    {selectedMode?.mode_of_payment} gateway payment
-                  </Text>
-                  <Text
-                    style={[
-                      styles.customerMeta,
-                      { color: palette.onSurfaceMuted },
-                    ]}
-                  >
-                    Verify this payment before submitting the Payment Entry.
-                  </Text>
-                </View>
+            <>
+              <View
+                style={[
+                  styles.gatewayPanel,
+                  {
+                    backgroundColor: palette.surfaceContainer,
+                    borderColor: palette.border,
+                  },
+                ]}
+              >
                 <Text
-                  style={[
-                    styles.gatewayStatus,
-                    {
-                      color: isGatewayVerified
-                        ? palette.success
-                        : palette.onSurfaceMuted,
-                    },
-                  ]}
+                  style={[styles.sectionTitle, { color: palette.onSurface }]}
+                >
+                  Gateway payment
+                </Text>
+                <Text style={{ color: palette.onSurfaceMuted }}>
+                  {activeMode} ·{" "}
+                  {formatPosCurrency(
+                    Number(paymentAmountInput) || 0,
+                    currency,
+                    currencyPrecision,
+                  )}
+                </Text>
+                <Text
+                  style={{
+                    color: isGatewayVerified
+                      ? palette.success
+                      : palette.onSurface,
+                  }}
                 >
                   {isGatewayVerified
-                    ? "Paid"
-                    : gatewayLink
-                      ? gatewayLink.status
-                      : "Not started"}
+                    ? "Payment verified"
+                    : gatewayLink?.status || "Not verified"}
+                  {gatewayLink?.transaction_reference
+                    ? " · " + gatewayLink.transaction_reference
+                    : ""}
                 </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Verify payment"
+                  disabled={paymentFor === "invoice" && !selectedInvoice}
+                  onPress={() => setGatewayVisible(true)}
+                  style={[styles.textButton, { borderColor: palette.border }]}
+                >
+                  <Text style={{ color: palette.primary }}>
+                    {isGatewayVerified
+                      ? "View verification"
+                      : gatewayPending
+                        ? "Check payment"
+                        : "Verify payment"}
+                  </Text>
+                </Pressable>
               </View>
-              <View style={styles.gatewayMethodOptions}>
-                {(["STK", "C2B"] as const).map((method) => {
-                  const active = gatewayMethod === method;
-                  return (
-                    <Pressable
-                      accessibilityLabel={
-                        method === "STK" ? "Use STK Push" : "Find C2B payment"
-                      }
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: active }}
-                      key={method}
-                      onPress={() => {
-                        gatewayPayment.clearError();
-                        setGatewayMethod(method);
-                      }}
+              <GatewayDialogFrame
+                visible={gatewayVisible}
+                channel={activeMode}
+                locked={gatewayPayment.isWorking || gatewayPending}
+                onClose={() => setGatewayVisible(false)}
+              >
+                <Text style={{ color: palette.onSurface }}>
+                  Amount ({currency})
+                </Text>
+                <TextInput
+                  accessibilityLabel="Gateway payment amount"
+                  value={paymentAmountInput}
+                  editable={!gatewayLocked}
+                  onChangeText={changeAmount}
+                  keyboardType="decimal-pad"
+                  style={[
+                    styles.input,
+                    {
+                      color: palette.onSurface,
+                      borderColor: palette.border,
+                      fontSize: 22,
+                      fontVariant: ["tabular-nums"],
+                    },
+                  ]}
+                />
+                {gatewayLocked ? (
+                  <>
+                    <Text
                       style={[
-                        styles.gatewayMethodOption,
-                        {
-                          backgroundColor: active
-                            ? palette.surfaceContainerHigh
-                            : palette.surface,
-                          borderColor: active
-                            ? palette.primary
-                            : palette.border,
-                        },
+                        styles.sectionTitle,
+                        { color: palette.onSurface },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.textButtonLabel,
-                          { color: palette.onSurface },
-                        ]}
-                      >
-                        {method === "STK" ? "STK Push" : "Find C2B payment"}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              {gatewayMethod === "STK" ? (
-                <>
-                  <Text
-                    style={[styles.fieldLabel, { color: palette.onSurface }]}
-                  >
-                    Customer phone number
-                  </Text>
-                  <TextInput
-                    accessibilityLabel="Gateway customer phone number"
-                    inputMode="tel"
-                    keyboardType="phone-pad"
-                    onChangeText={setGatewayPhone}
-                    placeholder="Phone number"
-                    placeholderTextColor={palette.onSurfaceMuted}
-                    style={[
-                      styles.input,
-                      {
-                        backgroundColor: palette.surface,
-                        borderColor: palette.border,
-                        color: palette.onSurface,
-                      },
-                    ]}
-                    value={gatewayPhone}
-                  />
-                  <Pressable
-                    accessibilityLabel="Send STK payment request"
-                    accessibilityRole="button"
-                    disabled={
-                      gatewayPayment.isWorking ||
-                      !gatewayPhone.trim() ||
-                      hasInvalidAmount ||
-                      !paymentAmountInput.trim() ||
-                      isGatewayVerified
-                    }
-                    onPress={() => void initiateStkPayment()}
-                    style={[
-                      styles.gatewayActionButton,
-                      {
-                        backgroundColor: palette.primary,
-                        opacity:
-                          gatewayPayment.isWorking ||
-                          !gatewayPhone.trim() ||
-                          hasInvalidAmount ||
-                          !paymentAmountInput.trim() ||
-                          isGatewayVerified
-                            ? 0.5
-                            : 1,
-                      },
-                    ]}
-                  >
-                    {gatewayPayment.isWorking ? (
-                      <ActivityIndicator
-                        color={palette.onPrimary}
-                        size="small"
-                      />
-                    ) : (
-                      <Text
-                        style={[
-                          styles.submitButtonLabel,
-                          { color: palette.onPrimary },
-                        ]}
-                      >
-                        {gatewayLink ? "Retry STK request" : "Send STK request"}
-                      </Text>
-                    )}
-                  </Pressable>
-                </>
-              ) : (
-                <>
-                  <Text
-                    style={[styles.fieldLabel, { color: palette.onSurface }]}
-                  >
-                    Transaction reference or payer
-                  </Text>
-                  <View style={styles.c2bSearchRow}>
-                    <TextInput
-                      accessibilityLabel="Search C2B payments"
-                      autoCapitalize="characters"
-                      onChangeText={(nextQuery) => {
-                        setC2bQuery(nextQuery);
-                        setHasC2bSearched(false);
-                      }}
-                      placeholder="Search incoming payment"
-                      placeholderTextColor={palette.onSurfaceMuted}
-                      style={[
-                        styles.input,
-                        styles.c2bSearchInput,
-                        {
-                          backgroundColor: palette.surface,
-                          borderColor: palette.border,
-                          color: palette.onSurface,
-                        },
-                      ]}
-                      value={c2bQuery}
-                    />
-                    <Pressable
-                      accessibilityLabel="Search incoming C2B payments"
-                      accessibilityRole="button"
-                      disabled={
-                        isC2bSearching ||
-                        gatewayPayment.isWorking ||
-                        c2bQuery.trim().length < 3
-                      }
-                      onPress={() => void searchC2BGatewayPayments()}
-                      style={[
-                        styles.textButton,
-                        {
-                          borderColor: palette.border,
-                          opacity:
-                            isC2bSearching ||
-                            gatewayPayment.isWorking ||
-                            c2bQuery.trim().length < 3
-                              ? 0.5
-                              : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.textButtonLabel,
-                          { color: palette.onSurface },
-                        ]}
-                      >
-                        {isC2bSearching ? "Searching…" : "Search"}
-                      </Text>
-                    </Pressable>
-                  </View>
-                  {c2bResults.map((payment) => {
-                    const amountMatches =
-                      parsePaymentAmount(
-                        paymentAmountInput,
-                        currencyPrecision,
-                      ) ===
-                      totalToMinorUnits(payment.amount, currencyPrecision);
-                    return (
-                      <Pressable
-                        accessibilityLabel={`Attach C2B payment ${payment.transaction_id}`}
-                        accessibilityRole="button"
-                        disabled={
-                          gatewayPayment.isWorking ||
-                          !amountMatches ||
-                          isGatewayVerified
-                        }
-                        key={payment.name}
-                        onPress={() => void attachC2BGatewayPayment(payment)}
-                        style={[
-                          styles.c2bPayment,
-                          {
-                            backgroundColor: palette.surface,
-                            borderColor: palette.border,
-                            opacity:
-                              gatewayPayment.isWorking ||
-                              !amountMatches ||
-                              isGatewayVerified
-                                ? 0.5
-                                : 1,
-                          },
-                        ]}
-                      >
-                        <View style={styles.gatewayHeading}>
-                          <Text
+                      {isGatewayVerified
+                        ? "Payment verified"
+                        : "Awaiting payment confirmation"}
+                    </Text>
+                    <Text style={{ color: palette.onSurfaceMuted }}>
+                      {gatewayLink?.transaction_reference ||
+                        "Check the payment status before trying again."}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <View style={styles.gatewayMethodOptions}>
+                      {(["STK", "C2B"] as const).map((method) => {
+                        const active = gatewayMethod === method;
+                        return (
+                          <Pressable
+                            accessibilityLabel={
+                              method === "STK"
+                                ? "Use STK Push"
+                                : "Find C2B payment"
+                            }
+                            accessibilityRole="radio"
+                            accessibilityState={{ selected: active }}
+                            key={method}
+                            onPress={() => {
+                              gatewayPayment.clearError();
+                              setGatewayMethod(method);
+                            }}
                             style={[
-                              styles.invoiceTitle,
-                              { color: palette.onSurface },
+                              styles.gatewayMethodOption,
+                              {
+                                backgroundColor: active
+                                  ? palette.surfaceContainerHigh
+                                  : palette.surface,
+                                borderColor: active
+                                  ? palette.primary
+                                  : palette.border,
+                              },
                             ]}
                           >
-                            {payment.party_name ||
-                              payment.party_phone ||
-                              "Incoming payment"}
-                          </Text>
+                            <Text
+                              style={[
+                                styles.textButtonLabel,
+                                { color: palette.onSurface },
+                              ]}
+                            >
+                              {method === "STK"
+                                ? "STK Push"
+                                : "Find C2B payment"}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    {gatewayMethod === "STK" ? (
+                      <>
+                        <MobileField label={<Text
+                          style={[
+                            styles.fieldLabel,
+                            { color: palette.onSurface },
+                          ]}
+                        >
+                          Customer phone number
+                        </Text>}>
+<TextInput
+                          accessibilityLabel="Gateway customer phone number"
+                          inputMode="tel"
+                          keyboardType="phone-pad"
+                          onChangeText={setGatewayPhone}
+                          placeholder="Phone number"
+                          placeholderTextColor={palette.onSurfaceMuted}
+                          style={[
+                            styles.input,
+                            {
+                              backgroundColor: palette.surface,
+                              borderColor: palette.border,
+                              color: palette.onSurface,
+                            },
+                          ]}
+                          value={gatewayPhone}
+                        />
+</MobileField>
+                        <Pressable
+                          accessibilityLabel="Send STK payment request"
+                          accessibilityRole="button"
+                          disabled={
+                            gatewayPayment.isWorking ||
+                            !gatewayPhone.trim() ||
+                            hasInvalidAmount ||
+                            !paymentAmountInput.trim() ||
+                            isGatewayVerified
+                          }
+                          onPress={() => void initiateStkPayment()}
+                          style={[
+                            styles.gatewayActionButton,
+                            {
+                              backgroundColor: palette.primary,
+                              opacity:
+                                gatewayPayment.isWorking ||
+                                !gatewayPhone.trim() ||
+                                hasInvalidAmount ||
+                                !paymentAmountInput.trim() ||
+                                isGatewayVerified
+                                  ? 0.5
+                                  : 1,
+                            },
+                          ]}
+                        >
+                          {gatewayPayment.isWorking ? (
+                            <ActivityIndicator
+                              color={palette.onPrimary}
+                              size="small"
+                            />
+                          ) : (
+                            <Text
+                              style={[
+                                styles.submitButtonLabel,
+                                { color: palette.onPrimary },
+                              ]}
+                            >
+                              {gatewayLink
+                                ? "Retry STK request"
+                                : "Send STK request"}
+                            </Text>
+                          )}
+                        </Pressable>
+                      </>
+                    ) : (
+                      <>
+                        <MobileField label={<Text
+                          style={[
+                            styles.fieldLabel,
+                            { color: palette.onSurface },
+                          ]}
+                        >
+                          Transaction reference or payer
+                        </Text>}>
+<View style={styles.c2bSearchRow}>
+                          <TextInput
+                            accessibilityLabel="Search C2B payments"
+                            autoCapitalize="characters"
+                            onChangeText={(nextQuery) => {
+                              setC2bQuery(nextQuery);
+                              setHasC2bSearched(false);
+                            }}
+                            placeholder="Search incoming payment"
+                            placeholderTextColor={palette.onSurfaceMuted}
+                            style={[
+                              styles.input,
+                              styles.c2bSearchInput,
+                              {
+                                backgroundColor: palette.surface,
+                                borderColor: palette.border,
+                                color: palette.onSurface,
+                              },
+                            ]}
+                            value={c2bQuery}
+                          />
+                          <Pressable
+                            accessibilityLabel="Search incoming C2B payments"
+                            accessibilityRole="button"
+                            disabled={
+                              isC2bSearching ||
+                              gatewayPayment.isWorking ||
+                              c2bQuery.trim().length < 3
+                            }
+                            onPress={() => void searchC2BGatewayPayments()}
+                            style={[
+                              styles.textButton,
+                              {
+                                borderColor: palette.border,
+                                opacity:
+                                  isC2bSearching ||
+                                  gatewayPayment.isWorking ||
+                                  c2bQuery.trim().length < 3
+                                    ? 0.5
+                                    : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.textButtonLabel,
+                                { color: palette.onSurface },
+                              ]}
+                            >
+                              {isC2bSearching ? "Searching…" : "Search"}
+                            </Text>
+                          </Pressable>
+                        </View>
+</MobileField>
+                        {c2bResults.map((payment) => {
+                          const amountMatches =
+                            parsePaymentAmount(
+                              paymentAmountInput,
+                              currencyPrecision,
+                            ) ===
+                            totalToMinorUnits(
+                              payment.amount,
+                              currencyPrecision,
+                            );
+                          return (
+                            <Pressable
+                              accessibilityLabel={`Attach C2B payment ${payment.transaction_id}`}
+                              accessibilityRole="button"
+                              disabled={
+                                gatewayPayment.isWorking ||
+                                !amountMatches ||
+                                isGatewayVerified
+                              }
+                              key={payment.name}
+                              onPress={() =>
+                                void attachC2BGatewayPayment(payment)
+                              }
+                              style={[
+                                styles.c2bPayment,
+                                {
+                                  backgroundColor: palette.surface,
+                                  borderColor: palette.border,
+                                  opacity:
+                                    gatewayPayment.isWorking ||
+                                    !amountMatches ||
+                                    isGatewayVerified
+                                      ? 0.5
+                                      : 1,
+                                },
+                              ]}
+                            >
+                              <View style={styles.gatewayHeading}>
+                                <Text
+                                  style={[
+                                    styles.invoiceTitle,
+                                    { color: palette.onSurface },
+                                  ]}
+                                >
+                                  {payment.party_name ||
+                                    payment.party_phone ||
+                                    "Incoming payment"}
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.customerMeta,
+                                    { color: palette.onSurfaceMuted },
+                                  ]}
+                                >
+                                  {payment.transaction_id}
+                                </Text>
+                              </View>
+                              <View style={styles.c2bAmount}>
+                                <Text
+                                  style={[
+                                    styles.invoiceAmount,
+                                    { color: palette.onSurface },
+                                  ]}
+                                >
+                                  {formatPosCurrency(
+                                    payment.amount,
+                                    payment.currency || currency,
+                                    currencyPrecision,
+                                  )}
+                                </Text>
+                                {!amountMatches ? (
+                                  <Text
+                                    style={[
+                                      styles.errorText,
+                                      { color: palette.error },
+                                    ]}
+                                  >
+                                    Amount does not match
+                                  </Text>
+                                ) : null}
+                              </View>
+                            </Pressable>
+                          );
+                        })}
+                        {hasC2bSearched &&
+                        !isC2bSearching &&
+                        !c2bResults.length ? (
                           <Text
                             style={[
-                              styles.customerMeta,
+                              styles.stateText,
                               { color: palette.onSurfaceMuted },
                             ]}
                           >
-                            {payment.transaction_id}
+                            No verified incoming payments found.
                           </Text>
-                        </View>
-                        <View style={styles.c2bAmount}>
-                          <Text
-                            style={[
-                              styles.invoiceAmount,
-                              { color: palette.onSurface },
-                            ]}
-                          >
-                            {formatPosCurrency(
-                              payment.amount,
-                              payment.currency || currency,
-                              currencyPrecision,
-                            )}
-                          </Text>
-                          {!amountMatches ? (
-                            <Text
-                              style={[
-                                styles.errorText,
-                                { color: palette.error },
-                              ]}
-                            >
-                              Amount does not match
-                            </Text>
-                          ) : null}
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                  {hasC2bSearched && !isC2bSearching && !c2bResults.length ? (
-                    <Text
-                      style={[
-                        styles.stateText,
-                        { color: palette.onSurfaceMuted },
-                      ]}
-                    >
-                      No verified incoming payments found.
-                    </Text>
-                  ) : null}
-                </>
-              )}
-              {gatewayPayment.error ? (
-                <Text
-                  accessibilityRole="alert"
-                  style={[styles.errorText, { color: palette.error }]}
-                >
-                  {gatewayPayment.error}
-                </Text>
-              ) : null}
-              {gatewayLink ? (
-                <View style={styles.gatewayActions}>
-                  <Pressable
-                    accessibilityLabel="Check gateway payment status"
-                    accessibilityRole="button"
-                    disabled={gatewayPayment.isWorking}
-                    onPress={() => void refreshGatewayPayment()}
-                    style={[styles.textButton, { borderColor: palette.border }]}
+                        ) : null}
+                      </>
+                    )}
+                  </>
+                )}
+                {gatewayPayment.error ? (
+                  <Text
+                    accessibilityRole="alert"
+                    style={[styles.errorText, { color: palette.error }]}
                   >
-                    <Text
+                    {gatewayPayment.error}
+                  </Text>
+                ) : null}
+                {gatewayLink ? (
+                  <View style={styles.gatewayActions}>
+                    <Pressable
+                      accessibilityLabel="Check gateway payment status"
+                      accessibilityRole="button"
+                      disabled={gatewayPayment.isWorking}
+                      onPress={() => void refreshGatewayPayment()}
                       style={[
-                        styles.textButtonLabel,
-                        { color: palette.onSurface },
+                        styles.textButton,
+                        { borderColor: palette.border },
                       ]}
                     >
-                      Check status
+                      <Text
+                        style={[
+                          styles.textButtonLabel,
+                          { color: palette.onSurface },
+                        ]}
+                      >
+                        Check status
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityLabel="Cancel gateway payment"
+                      accessibilityRole="button"
+                      disabled={gatewayPayment.isWorking || isGatewayVerified}
+                      onPress={() => void cancelGatewayPayment()}
+                      style={[
+                        styles.textButton,
+                        { borderColor: palette.border },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.textButtonLabel,
+                          { color: palette.onSurface },
+                        ]}
+                      >
+                        Cancel payment
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+                {isGatewayVerified && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setGatewayVisible(false)}
+                    style={[
+                      styles.submitButton,
+                      { backgroundColor: palette.primary },
+                    ]}
+                  >
+                    <Text style={{ color: palette.onPrimary }}>
+                      Back to payment
                     </Text>
                   </Pressable>
-                  <Pressable
-                    accessibilityLabel="Cancel gateway payment"
-                    accessibilityRole="button"
-                    disabled={gatewayPayment.isWorking || isGatewayVerified}
-                    onPress={() => void cancelGatewayPayment()}
-                    style={[styles.textButton, { borderColor: palette.border }]}
-                  >
-                    <Text
-                      style={[
-                        styles.textButtonLabel,
-                        { color: palette.onSurface },
-                      ]}
-                    >
-                      Cancel payment
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : null}
-            </View>
+                )}
+              </GatewayDialogFrame>
+            </>
           ) : null}
 
-          <Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
-            Remarks
-          </Text>
-          <TextInput
-            accessibilityLabel="Payment remarks"
-            multiline
-            onChangeText={setRemarks}
-            placeholder="Optional payment note"
-            placeholderTextColor={palette.onSurfaceMuted}
-            style={[
-              styles.remarksInput,
-              {
-                backgroundColor: palette.surfaceContainer,
-                borderColor: palette.border,
-                color: palette.onSurface,
-              },
-            ]}
-            value={remarks}
-          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: remarksOpen }}
+            onPress={() => setRemarksOpen(!remarksOpen)}
+            style={{ minHeight: 44, justifyContent: "center" }}
+          >
+            <Text style={{ color: palette.onSurface }}>Add remarks</Text>
+          </Pressable>
+          <View style={!remarksOpen ? { display: "none" } : undefined}>
+            <TextInput
+              accessibilityLabel="Payment remarks"
+              multiline
+              onChangeText={setRemarks}
+              placeholder="Optional payment note"
+              placeholderTextColor={palette.onSurfaceMuted}
+              style={[
+                styles.remarksInput,
+                {
+                  backgroundColor: palette.surfaceContainer,
+                  borderColor: palette.border,
+                  color: palette.onSurface,
+                },
+              ]}
+              value={remarks}
+            />
+          </View>
           {validationError || receivePayment.error ? (
             <Text
               accessibilityRole="alert"
@@ -2049,9 +2286,7 @@ function ReceivePaymentContext({
             >
               {receivePayment.isSubmitting
                 ? "Receiving payment…"
-                : selectedInvoice
-                  ? "Receive and allocate payment"
-                  : "Receive customer advance"}
+                : "Receive"}
             </Text>
           </Pressable>
         </>
@@ -2072,7 +2307,8 @@ function ReconcilePaymentContext({
   customerComboRef: RefObject<PosCustomerComboBoxHandle | null>;
 }) {
   const toast = useToast();
-  const { palette } = useAppearance();
+  const { width } = useWindowDimensions();
+  const palette = useSellingPalette();
   const [selectedCustomer, setSelectedCustomer] =
     useState<PosCustomerSearchResult | null>(null);
   const [selectedPayments, setSelectedPayments] = useState<string[]>([]);
@@ -2125,14 +2361,17 @@ function ReconcilePaymentContext({
     setAllocationPreview([]);
     allocation.clearError();
     reconciliation.clearError();
-    (invoices ? setSelectedInvoices : setSelectedPayments)(current => {
+    (invoices ? setSelectedInvoices : setSelectedPayments)((current) => {
       const matches = new Set(names);
-      return names.every(name => current.includes(name)) ? current.filter(name => !matches.has(name)) : [...new Set([...current,...names])];
+      return names.every((name) => current.includes(name))
+        ? current.filter((name) => !matches.has(name))
+        : [...new Set([...current, ...names])];
     });
   }
 
   const canAllocate = Boolean(
     !allocation.isAllocating &&
+    !reconciliation.isReconciling &&
     posProfile &&
     selectedCustomer &&
     selectedPayments.length &&
@@ -2157,7 +2396,8 @@ function ReconcilePaymentContext({
       paymentEntries: selectedPayments,
       posProfile,
     });
-    if (preview && selectionVersion.current === version) setAllocationPreview(preview);
+    if (preview && selectionVersion.current === version)
+      setAllocationPreview(preview);
   }
 
   async function submitReconciliation() {
@@ -2195,25 +2435,22 @@ function ReconcilePaymentContext({
       <Text style={[styles.sectionTitle, { color: palette.onSurface }]}>
         Reconcile payments
       </Text>
-      <Text style={[styles.description, { color: palette.onSurfaceMuted }]}>
-        Match a customer’s available payments with their outstanding invoices.
-      </Text>
 
       <Text style={[styles.fieldLabel, { color: palette.onSurface }]}>
         Customer
       </Text>
-        <PosCustomerComboBox
-          accessibilityLabel="Search reconciliation customers"
-          allowCustomerCreation={false}
-          floatingOptions
-          selectedCustomer={selectedCustomer}
-          disabled={reconciliation.isReconciling}
-          onSelect={selectCustomer}
-          optionAccessibilityPrefix="Select reconciliation customer"
-          placeholder="Search customer, phone, or email"
-          posProfile={posProfile}
-          ref={customerComboRef}
-        />
+      <PosCustomerComboBox
+        accessibilityLabel="Search reconciliation customers"
+        allowCustomerCreation={false}
+        floatingOptions
+        selectedCustomer={selectedCustomer}
+        disabled={reconciliation.isReconciling}
+        onSelect={selectCustomer}
+        optionAccessibilityPrefix="Select reconciliation customer"
+        placeholder="Search customer, phone, or email"
+        posProfile={posProfile}
+        ref={customerComboRef}
+      />
 
       {selectedCustomer ? (
         <>
@@ -2236,15 +2473,23 @@ function ReconcilePaymentContext({
             </Text>
           ) : null}
           {!candidates.isLoading && !candidates.error ? (
-            <View style={styles.reconciliationLists}>
+            <View
+              style={[
+                styles.reconciliationLists,
+                width >= 900 && {
+                  flexDirection: "row",
+                  alignItems: "flex-start",
+                },
+              ]}
+            >
               <ReconciliationCandidateList
                 candidates={candidates.data?.payments || []}
                 currency={currency}
                 currencyPrecision={currencyPrecision}
                 emptyMessage="No unallocated payments for this customer."
-                onToggle={names=>selectMatches(names,false)}
+                onToggle={(names) => selectMatches(names, false)}
                 disabled={reconciliation.isReconciling}
-                key={selectedCustomer.customer+":payments"}
+                key={selectedCustomer.customer + ":payments"}
                 selectedNames={selectedPayments}
                 title="Unallocated payments"
               />
@@ -2253,9 +2498,9 @@ function ReconcilePaymentContext({
                 currency={currency}
                 currencyPrecision={currencyPrecision}
                 emptyMessage="No outstanding invoices for this customer."
-                onToggle={names=>selectMatches(names,true)}
+                onToggle={(names) => selectMatches(names, true)}
                 disabled={reconciliation.isReconciling}
-                key={selectedCustomer.customer+":invoices"}
+                key={selectedCustomer.customer + ":invoices"}
                 outstanding
                 selectedNames={selectedInvoices}
                 title="Outstanding invoices"
@@ -2295,13 +2540,32 @@ function ReconcilePaymentContext({
                       { color: palette.onPrimary },
                     ]}
                   >
-                    Allocate
+                    Preview allocation
                   </Text>
                 )}
               </Pressable>
               {allocationPreview.length ? (
                 <>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={reconciliation.isReconciling}
+                    onPress={() => setAllocationPreview([])}
+                    style={{ minHeight: 44, justifyContent: "center" }}
+                  >
+                    <Text style={{ color: palette.primary }}>
+                      Change selection
+                    </Text>
+                  </Pressable>
                   <AllocationPreview
+                    selectedPaymentAmount={(candidates.data?.payments || [])
+                      .filter((row) => selectedPayments.includes(row.name))
+                      .reduce((sum, row) => sum + row.amount, 0)}
+                    selectedInvoiceAmount={(candidates.data?.invoices || [])
+                      .filter((row) => selectedInvoices.includes(row.name))
+                      .reduce(
+                        (sum, row) => sum + (row.outstanding_amount || 0),
+                        0,
+                      )}
                     invoices={candidates.data?.invoices ?? []}
                     allocations={allocationPreview}
                     currency={currency}
@@ -2333,7 +2597,15 @@ function ReconcilePaymentContext({
                           { color: palette.onPrimary },
                         ]}
                       >
-                        Reconcile
+                        Reconcile{" "}
+                        {formatPosCurrency(
+                          allocationPreview.reduce(
+                            (sum, row) => sum + row.allocated_amount,
+                            0,
+                          ),
+                          currency,
+                          currencyPrecision,
+                        )}
                       </Text>
                     )}
                   </Pressable>
@@ -2349,17 +2621,35 @@ function ReconcilePaymentContext({
 
 function AllocationPreview({
   invoices,
+  selectedPaymentAmount,
+  selectedInvoiceAmount,
   allocations,
   currency,
   currencyPrecision,
 }: {
   invoices: PosPaymentReconciliationCandidate[];
+  selectedPaymentAmount: number;
+  selectedInvoiceAmount: number;
   allocations: PosPaymentReconciliationAllocation[];
   currency: string;
   currencyPrecision: number;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
+  const { width } = useWindowDimensions();
+  const allocated = allocations.reduce(
+    (sum, row) => sum + row.allocated_amount,
+    0,
+  );
 
+  const outstandingText = (row: PosPaymentReconciliationAllocation) => {
+    const amount =
+      row.outstanding_amount ??
+      invoices.find((invoice) => invoice.name === row.invoice)
+        ?.outstanding_amount;
+    return amount == null
+      ? "—"
+      : formatPosCurrency(amount, row.currency || currency, currencyPrecision);
+  };
   return (
     <View
       style={[
@@ -2375,20 +2665,147 @@ function AllocationPreview({
       >
         Allocation preview
       </Text>
-      <ScrollView horizontal accessibilityLabel="Allocation details">
-        <View>
-          <View style={{flexDirection:"row"}}>{["Reference Name","Invoice No.","Outstanding","Allocated"].map((label,i)=>
-            <Text key={label} variant="labelMedium" style={{width:i<2?160:115,textAlign:i<2?"left":"right",padding:6}}>{label}</Text>)}</View>
-          {allocations.map((row,i)=>{
-            const outstanding=row.outstanding_amount ?? invoices.find(invoice=>invoice.name===row.invoice)?.outstanding_amount;
-            return <View key={i} style={{flexDirection:"row",borderTopWidth:StyleSheet.hairlineWidth,borderColor:palette.border}}>
-              {[row.payment_entry,row.invoice,outstanding==null?"—":formatPosCurrency(outstanding,row.currency||currency,currencyPrecision),
-                formatPosCurrency(row.allocated_amount,row.currency||currency,currencyPrecision)].map((value,col)=>
-                <Text key={col} style={{width:col<2?160:115,textAlign:col<2?"left":"right",padding:6,color:palette.onSurface}}>{value}</Text>)}
-            </View>;
-          })}
+      <View style={{ gap: 8 }}>
+        {[
+          ["Selected payments", selectedPaymentAmount],
+          ["Preview allocation", allocated],
+          [
+            "Unallocated after preview",
+            Math.max(0, selectedPaymentAmount - allocated),
+          ],
+          [
+            "Outstanding after preview",
+            Math.max(0, selectedInvoiceAmount - allocated),
+          ],
+        ].map(([label, value]) => (
+          <View
+            key={String(label)}
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            <Text style={{ color: palette.onSurfaceMuted }}>{label}</Text>
+            <Text
+              style={{
+                color: palette.onSurface,
+                fontVariant: ["tabular-nums"],
+              }}
+            >
+              {formatPosCurrency(Number(value), currency, currencyPrecision)}
+            </Text>
+          </View>
+        ))}
+      </View>
+      {width < 700 ? (
+        <View accessibilityLabel="Allocation details">
+          {allocations.map((row, index) => (
+            <View
+              key={index}
+              style={{
+                gap: 8,
+                paddingVertical: 12,
+                borderTopWidth: StyleSheet.hairlineWidth,
+                borderColor: palette.border,
+              }}
+            >
+              <Text style={{ color: palette.onSurface }}>
+                {row.payment_entry} → {row.invoice}
+              </Text>
+              <Text style={{ color: palette.onSurfaceMuted }}>
+                Outstanding {outstandingText(row)}
+              </Text>
+              <Text
+                style={{
+                  color: palette.onSurface,
+                  textAlign: "right",
+                  fontVariant: ["tabular-nums"],
+                  fontFamily: typography.fontFamily.semibold,
+                }}
+              >
+                Allocated{" "}
+                {formatPosCurrency(
+                  row.allocated_amount,
+                  row.currency || currency,
+                  currencyPrecision,
+                )}
+              </Text>
+            </View>
+          ))}
         </View>
-      </ScrollView>
+      ) : (
+        <ScrollView horizontal accessibilityLabel="Allocation details">
+          <View>
+            <View style={{ flexDirection: "row" }}>
+              {[
+                "Reference Name",
+                "Invoice No.",
+                "Outstanding",
+                "Allocated",
+              ].map((label, i) => (
+                <Text
+                  key={label}
+                  variant="labelMedium"
+                  style={{
+                    width: i < 2 ? 160 : 115,
+                    textAlign: i < 2 ? "left" : "right",
+                    padding: 6,
+                  }}
+                >
+                  {label}
+                </Text>
+              ))}
+            </View>
+            {allocations.map((row, i) => {
+              const outstanding =
+                row.outstanding_amount ??
+                invoices.find((invoice) => invoice.name === row.invoice)
+                  ?.outstanding_amount;
+              return (
+                <View
+                  key={i}
+                  style={{
+                    flexDirection: "row",
+                    borderTopWidth: StyleSheet.hairlineWidth,
+                    borderColor: palette.border,
+                  }}
+                >
+                  {[
+                    row.payment_entry,
+                    row.invoice,
+                    outstanding == null
+                      ? "—"
+                      : formatPosCurrency(
+                          outstanding,
+                          row.currency || currency,
+                          currencyPrecision,
+                        ),
+                    formatPosCurrency(
+                      row.allocated_amount,
+                      row.currency || currency,
+                      currencyPrecision,
+                    ),
+                  ].map((value, col) => (
+                    <Text
+                      key={col}
+                      style={{
+                        width: col < 2 ? 160 : 115,
+                        textAlign: col < 2 ? "left" : "right",
+                        padding: 6,
+                        color: palette.onSurface,
+                      }}
+                    >
+                      {value}
+                    </Text>
+                  ))}
+                </View>
+              );
+            })}
+          </View>
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -2409,104 +2826,171 @@ function ReconciliationCandidateList({
   currencyPrecision: number;
   emptyMessage: string;
   onToggle: (names: string[]) => void;
-  disabled:boolean;
+  disabled: boolean;
   outstanding?: boolean;
   selectedNames: string[];
   title: string;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
+  const { width } = useWindowDimensions();
+  const [expanded, setExpanded] = useState(true);
+  const selectedAmount = candidates
+    .filter((row) => selectedNames.includes(row.name))
+    .reduce(
+      (sum, row) =>
+        sum + (outstanding ? row.outstanding_amount || 0 : row.amount),
+      0,
+    );
 
-  const [search,setSearch]=useState("");
-  const matches=candidates.filter(row=>row.name.toLowerCase().includes(search.trim().toLowerCase()));
-  const checked=matches.filter(row=>selectedNames.includes(row.name)).length;
-  const label=outstanding?"invoices":"payments";
+  const [search, setSearch] = useState("");
+  const matches = candidates.filter((row) =>
+    row.name.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const checked = matches.filter((row) =>
+    selectedNames.includes(row.name),
+  ).length;
+  const label = outstanding ? "invoices" : "payments";
   return (
     <View
       style={[
         styles.reconciliationList,
+        { flex: 1 },
         {
           backgroundColor: palette.surfaceContainer,
           borderColor: palette.border,
         },
       ]}
     >
-      <Text
-        style={[styles.reconciliationListTitle, { color: palette.onSurface }]}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        accessibilityState={{ expanded: expanded || width >= 900 }}
+        onPress={() => setExpanded(!expanded)}
+        style={{ minHeight: 44, justifyContent: "center", gap: 4 }}
       >
-        {title}
-      </Text>
-      <TextInput accessibilityLabel={`Search ${label}`} placeholder={`Search ${label}`} value={search} onChangeText={setSearch}
-        placeholderTextColor={palette.onSurfaceMuted} style={{minHeight:44,color:palette.onSurface}}/>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel={`Select all matching ${label}`}
-        accessibilityState={{checked:checked>0 && checked===matches.length ? true : checked ? "mixed":false}}
-        disabled={disabled || !matches.length} onPress={()=>onToggle(matches.map(row=>row.name))}
-        style={{minHeight:44,flexDirection:"row",alignItems:"center",gap:8}}>
-        <MaterialCommunityIcons size={22} color={palette.primary} name={checked && checked===matches.length ? "checkbox-marked" : checked ? "minus-box":"checkbox-blank-outline"}/>
-        <Text>Select all matching · {selectedNames.length} selected</Text>
-      </Pressable>
-      {matches.length ? (
-        matches.map((candidate) => {
-          const selected = selectedNames.includes(candidate.name);
-          const amount = outstanding
-            ? candidate.outstanding_amount || 0
-            : candidate.amount;
-          return (
-            <Pressable
-              accessibilityLabel={`Select ${outstanding ? "invoice" : "payment"} ${candidate.name}`}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: selected }}
-              key={candidate.name}
-              disabled={disabled}
-              onPress={() => onToggle([candidate.name])}
-              style={[
-                styles.reconciliationRow,
-                {
-                  backgroundColor: selected
-                    ? palette.surfaceContainerHigh
-                    : undefined,
-                  borderColor: selected
-                    ? palette.primary
-                    : palette.borderSubtle,
-                },
-              ]}
-            >
-              <MaterialCommunityIcons
-                color={selected ? palette.primary : palette.onSurfaceMuted}
-                name={selected ? "checkbox-marked" : "checkbox-blank-outline"}
-                size={22}
-              />
-              <View style={styles.reconciliationRowDetails}>
-                <Text
-                  style={[styles.invoiceTitle, { color: palette.onSurface }]}
-                >
-                  {candidate.name}
-                </Text>
-                <Text
-                  style={[
-                    styles.customerMeta,
-                    { color: palette.onSurfaceMuted },
-                  ]}
-                >
-                  {formatDate(candidate.posting_date)}
-                </Text>
-              </View>
-              <Text
-                style={[styles.invoiceAmount, { color: palette.onSurface }]}
-              >
-                {formatPosCurrency(
-                  amount,
-                  candidate.currency || currency,
-                  currencyPrecision,
-                )}
-              </Text>
-            </Pressable>
-          );
-        })
-      ) : (
-        <Text style={[styles.stateText, { color: palette.onSurfaceMuted }]}>
-          {candidates.length ? "No matches." : emptyMessage}
+        <Text
+          style={[styles.reconciliationListTitle, { color: palette.onSurface }]}
+        >
+          {title}
         </Text>
-      )}
+        <Text
+          style={{
+            color: palette.onSurfaceMuted,
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {selectedNames.length} selected ·{" "}
+          {formatPosCurrency(selectedAmount, currency, currencyPrecision)}
+        </Text>
+      </Pressable>
+      <View style={!expanded && width < 900 ? { display: "none" } : undefined}>
+        <TextInput
+          accessibilityLabel={`Search ${label}`}
+          placeholder={`Search ${label}`}
+          value={search}
+          onChangeText={setSearch}
+          placeholderTextColor={palette.onSurfaceMuted}
+          style={{ minHeight: 44, color: palette.onSurface }}
+        />
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={`Select all matching ${label}`}
+          accessibilityState={{
+            checked:
+              checked > 0 && checked === matches.length
+                ? true
+                : checked
+                  ? "mixed"
+                  : false,
+          }}
+          disabled={disabled || !matches.length}
+          onPress={() => onToggle(matches.map((row) => row.name))}
+          style={{
+            minHeight: 44,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <MaterialCommunityIcons
+            size={22}
+            color={palette.primary}
+            name={
+              checked && checked === matches.length
+                ? "checkbox-marked"
+                : checked
+                  ? "minus-box"
+                  : "checkbox-blank-outline"
+            }
+          />
+          <Text>Select all matching · {selectedNames.length} selected</Text>
+        </Pressable>
+        <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{maxHeight:320}}>
+        {matches.length ? (
+          matches.map((candidate) => {
+            const selected = selectedNames.includes(candidate.name);
+            const amount = outstanding
+              ? candidate.outstanding_amount || 0
+              : candidate.amount;
+            return (
+              <Pressable
+                accessibilityLabel={`Select ${outstanding ? "invoice" : "payment"} ${candidate.name}`}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: selected }}
+                key={candidate.name}
+                disabled={disabled}
+                onPress={() => onToggle([candidate.name])}
+                style={[
+                  styles.reconciliationRow,
+                  {
+                    backgroundColor: selected
+                      ? palette.surfaceContainerHigh
+                      : undefined,
+                    borderColor: selected
+                      ? palette.primary
+                      : palette.borderSubtle,
+                  },
+                ]}
+              >
+                <MaterialCommunityIcons
+                  color={selected ? palette.primary : palette.onSurfaceMuted}
+                  name={selected ? "checkbox-marked" : "checkbox-blank-outline"}
+                  size={22}
+                />
+                <View style={styles.reconciliationRowDetails}>
+                  <Text
+                    style={[styles.invoiceTitle, { color: palette.onSurface }]}
+                  >
+                    {candidate.name}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.customerMeta,
+                      { color: palette.onSurfaceMuted },
+                    ]}
+                  >
+                    {formatDate(candidate.posting_date)}
+                  </Text>
+                </View>
+                <Text
+                  style={[styles.invoiceAmount, { color: palette.onSurface }]}
+                >
+                  {formatPosCurrency(
+                    amount,
+                    candidate.currency || currency,
+                    currencyPrecision,
+                  )}
+                </Text>
+              </Pressable>
+            );
+          })
+        ) : (
+          <Text style={[styles.stateText, { color: palette.onSurfaceMuted }]}>
+            {candidates.length ? "No matches." : emptyMessage}
+          </Text>
+        )}
+        </ScrollView>
+      </View>
     </View>
   );
 }
@@ -2785,8 +3269,6 @@ const styles = StyleSheet.create({
   },
   paymentHistoryList: { gap: spacing.sm },
   paymentHistoryRow: {
-    borderRadius: radii.md,
-    borderWidth: 1,
     gap: spacing.sm,
     padding: spacing.sm,
   },
@@ -2801,8 +3283,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   receiveCard: {
-    borderRadius: radii.lg,
-    borderWidth: 1,
     gap: spacing.sm,
     padding: spacing.md,
   },

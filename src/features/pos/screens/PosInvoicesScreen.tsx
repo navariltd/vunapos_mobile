@@ -305,6 +305,7 @@ export function PosInvoicesScreen({
       ? "history"
       : activeTab;
   const history = usePosInvoiceHistory({
+    enabled: visibleActiveTab === "history",
     filters: historyFilters,
     posProfile: bootstrap.data?.pos_profile.name,
     start,

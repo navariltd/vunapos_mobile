@@ -59,6 +59,14 @@ describe("usePosInvoiceHistory", () => {
     await cleanup();
   });
 
+  it("does not fetch history while its tab is inactive", async () => {
+    const hook = await renderHook(() =>
+      usePosInvoiceHistory({ filters, posProfile: "POS-001", start: 0, enabled: false }),
+    );
+    await waitFor(() => expect(hook.result.current.isLoading).toBe(false));
+    expect(getVunaMethod).not.toHaveBeenCalled();
+  });
+
   it("sends every filter and page offset to the profile-scoped history endpoint", async () => {
     jest
       .mocked(getVunaMethod)

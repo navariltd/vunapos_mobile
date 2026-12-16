@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, View } from "react-native";
+import type { ReactNode } from "react";
 import { Text } from "react-native-paper";
 
 import { formatPosCurrency } from "@/features/pos/currency";
@@ -14,6 +15,7 @@ type PosInvoiceListItemProps = {
   currencyPrecision?: number;
   invoice: PosInvoiceListRow;
   onPress: () => void;
+  actions?: ReactNode;
 };
 
 function createStatusStyles(
@@ -63,6 +65,7 @@ export function PosInvoiceListItem({
   currencyPrecision = 2,
   invoice,
   onPress,
+  actions,
 }: PosInvoiceListItemProps) {
   const { palette: legacyPalette } = useAppearance();
   const sellingPalette = useSellingPalette();
@@ -79,18 +82,27 @@ export function PosInvoiceListItem({
     formatPosCurrency(amount, currency, currencyPrecision);
 
   if (compactInvoice) {
-    return <Pressable accessibilityRole="button" accessibilityLabel={`Open ${invoice.invoiceNumber}`} onPress={onPress}
-      style={({ pressed }) => ({ paddingVertical: spacing.md, gap: spacing.xs, borderBottomWidth: 1, borderBottomColor: palette.border, backgroundColor: pressed ? palette.surfaceContainer : palette.surface })}>
+    return <View style={{ paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: palette.border }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${invoice.invoiceNumber}`} onPress={onPress}
+      style={({ pressed }) => ({ paddingVertical: spacing.xs, gap: spacing.xs, backgroundColor: pressed ? palette.surfaceContainer : palette.surface })}>
       <View style={{ flexDirection: "row", gap: spacing.sm, alignItems: "flex-start" }}>
         <Text style={{ flex: 1, color: palette.onSurface, fontSize: 14 }}>{invoice.customerName}</Text>
         <Text style={{ maxWidth: "50%", textAlign: "right", color: palette.onSurface, fontSize: 14, fontFamily: typography.fontFamily.semibold, fontVariant: ["tabular-nums"] }}>{formatCurrency(invoice.total)}</Text>
       </View>
-      <Text style={styles.metadata}>{invoice.invoiceNumber}</Text>
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: spacing.sm }}>
+        <Text style={[styles.metadata, { flex: 1 }]}>{invoice.invoiceNumber}</Text>
+        {actions ? <View style={[styles.status, statusStyle]}><Text style={[styles.statusLabel, { color: statusStyle.color }]}>{status.label}</Text></View> : null}
+      </View>
+      {!actions ? <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: spacing.sm }}>
         <Text style={styles.metadata}>{invoice.postedAt}</Text>
         <View style={[styles.status, statusStyle]}><Text style={[styles.statusLabel, { color: statusStyle.color }]}>{status.label}</Text></View>
-      </View>
-    </Pressable>;
+      </View> : null}
+    </Pressable>
+    {actions ? <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: spacing.xs }}>
+      <Text style={styles.metadata}>{invoice.postedAt}</Text>
+      {actions}
+    </View> : null}
+    </View>;
   }
   if (compactSalesOrder) {
     return (

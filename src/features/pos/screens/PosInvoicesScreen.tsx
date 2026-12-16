@@ -471,6 +471,19 @@ export function PosInvoicesScreen({
     setTabLayouts(current => current[label]?.x === layout.x && current[label]?.width === layout.width ? current : { ...current, [label]: { x: layout.x, width: layout.width } });
   }, []);
   const selectedTabLabel = visibleActiveTab === "queue" ? "Checkout Queue" : visibleActiveTab === "held" ? "Draft Invoices" : historyFilters.documentType === "Order" ? "Sales Orders" : historyFilters.documentType === "Draft Order" ? "Draft Orders" : "Sales Invoices";
+  const [searchVisibility, setSearchVisibility] = useState({ tab: "", visible: true });
+  const [searchHeight, setSearchHeight] = useState(52);
+  const searchFocused = useRef(false);
+  const lastListScroll = useRef({ tab: "", y: 0 });
+  const trackListScroll = (event: { nativeEvent: { contentOffset: { y: number } } }) => {
+    const y = Math.max(0, event.nativeEvent.contentOffset.y);
+    const previous = lastListScroll.current.tab === selectedTabLabel ? lastListScroll.current.y : 0;
+    if (Math.abs(y - previous) < 8 && y > 16) return;
+    const visible = y < 64 || y < previous || searchFocused.current;
+    lastListScroll.current = { tab: selectedTabLabel, y };
+    setSearchVisibility(current => current.tab === selectedTabLabel && current.visible === visible ? current : { tab: selectedTabLabel, visible });
+  };
+  const showSearch = width >= 768 || filterSheetVisible || searchVisibility.tab !== selectedTabLabel || searchVisibility.visible;
   useEffect(() => {
     const layout = tabLayouts[selectedTabLabel];
     if (!layout || !tabWidth || !tabContentWidth) return;
@@ -507,6 +520,18 @@ export function PosInvoicesScreen({
     </View>
   );
 
+  const searchControls = <View testID="sales-search-controls"
+    onLayout={event => { if (event.nativeEvent.layout.height > 0) setSearchHeight(event.nativeEvent.layout.height); }}
+    style={[styles.filterActionRow, { position: "absolute", top: 0, left: 0, right: 0, zIndex: 2, backgroundColor: palette.surface, paddingHorizontal: spacing.md, paddingBottom: spacing.xs, display: showSearch ? "flex" : "none" }]}>
+    <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.xs, borderWidth: 1, borderColor: palette.border, borderRadius: radii.sm, paddingHorizontal: spacing.sm }}>
+      <MaterialCommunityIcons name="magnify" size={18} color={palette.onSurfaceMuted}/>
+      <TextInput accessibilityLabel="Search transactions" placeholder={visibleActiveTab === "held" || historyFilters.documentType === "Invoice" ? "Invoice or customer…" : "Order or customer…"} placeholderTextColor={palette.onSurfaceMuted} value={search} onChangeText={setSearch}
+        onFocus={() => { searchFocused.current = true; }} onBlur={() => { searchFocused.current = false; }}
+        style={{ flex: 1, minWidth: 0, minHeight: 44, color: palette.onSurface, fontSize: 14 }} returnKeyType="search"/>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel="Open invoice filters" accessibilityHint={activeFilterCount + " active filters"} onPress={openFilterSheet} style={[styles.filtersButton, { minHeight: 44, flexDirection: "row", gap: spacing.xs }]}><MaterialCommunityIcons name="tune-variant" size={18} color={palette.onSurface}/>{activeFilterCount ? <Text style={{color: palette.primary, fontSize:12}}>{activeFilterCount}</Text> : null}</Pressable>
+  </View>;
+
   if (visibleActiveTab === "queue") {
     return <View style={{flex:1,padding:spacing.md}}>
       {tabs}
@@ -521,8 +546,15 @@ export function PosInvoicesScreen({
       return [item.name, item.customer, item.customer_name].some(value => (value || "").toLowerCase().includes(search.trim().toLowerCase())) && (!heldFilters.fromDate || date >= heldFilters.fromDate) && (!heldFilters.toDate || date <= heldFilters.toDate);
     });
     return (
-      <View style={{ flex: 1, backgroundColor: palette.surface }}><FlatList
-        contentContainerStyle={styles.content}
+      <View style={{ flex: 1, backgroundColor: palette.surface }}>
+      <View style={{ paddingHorizontal: spacing.md }}>{tabs}</View>
+      <View style={{ flex: 1 }}>
+      {searchControls}
+      <FlatList
+        testID="sales-drafts-list"
+        onScroll={trackListScroll}
+        scrollEventThrottle={32}
+        contentContainerStyle={[styles.content, { paddingTop: searchHeight + spacing.xs }]}
         data={filteredHeld}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         keyExtractor={(invoice) => `${invoice.doctype}-${invoice.name}`}
@@ -555,14 +587,6 @@ export function PosInvoicesScreen({
               </Text>
 
             </View> : null}
-            {tabs}
-            <View style={styles.filterActionRow}>
-              <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.xs, borderWidth: 1, borderColor: palette.border, borderRadius: radii.sm, paddingHorizontal: spacing.sm }}>
-                <MaterialCommunityIcons name="magnify" size={18} color={palette.onSurfaceMuted}/>
-                <TextInput accessibilityLabel="Search transactions" placeholder={"Invoice or customer…"} placeholderTextColor={palette.onSurfaceMuted} value={search} onChangeText={setSearch} style={{ flex: 1, minWidth: 0, minHeight: 44, color: palette.onSurface, fontSize: 14 }} returnKeyType="search"/>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Open invoice filters" accessibilityHint={activeFilterCount + " active filters"} onPress={openFilterSheet} style={[styles.filtersButton, { minHeight: 44, flexDirection: "row", gap: spacing.xs }]}><MaterialCommunityIcons name="tune-variant" size={18} color={palette.onSurface}/>{activeFilterCount ? <Text style={{color: palette.primary, fontSize:12}}>{activeFilterCount}</Text> : null}</Pressable>
-            </View>
 
             <View style={styles.heldSummaryRow}>
               <Text style={styles.filterSummary}>
@@ -602,8 +626,8 @@ export function PosInvoicesScreen({
                 postedAt: (item.modified || "").slice(0, 10).split("-").reverse().join("/") + " · " + ((item.modified || "").split(" ")[1] || "").slice(0, 5),
                 total: Number(item.total ?? item.rounded_total ?? item.grand_total ?? 0), currency: item.currency || currency,
                 status: "Draft", creditSale: false, itemCount: 0, outstandingAmount: 0, payments: [], paymentMode: "" }}
-              onPress={() => onOpenInvoice({ doctype: item.doctype, name: item.name })}/>
-              <View style={styles.draftActions}>
+              onPress={() => onOpenInvoice({ doctype: item.doctype, name: item.name })}
+              actions={<View style={styles.draftActions}>
                 <Pressable
                   accessibilityLabel={`Edit ${item.name}`}
                   disabled={Boolean(restoringName)}
@@ -616,9 +640,9 @@ export function PosInvoicesScreen({
                     restoringName && styles.paginationButtonDisabled,
                   ]}
                 >
-                  <Text style={styles.restoreButtonLabel}>
+                  {width < 768 && restoringName !== item.name ? <MaterialCommunityIcons name="pencil-outline" size={18} color={palette.onSurface}/> : <Text style={styles.restoreButtonLabel}>
                     {restoringName === item.name ? "Opening…" : "Edit"}
-                  </Text>
+                  </Text>}
                 </Pressable>
                 {onCheckoutHeld ? (
                   <Pressable
@@ -630,10 +654,10 @@ export function PosInvoicesScreen({
                     }}
                     style={styles.checkoutDraftButton}
                   >
-                    <Text style={styles.checkoutDraftButtonLabel}>Checkout</Text>
+                    {width < 768 ? <MaterialCommunityIcons name="cart-outline" size={18} color={palette.primary}/> : <Text style={styles.checkoutDraftButtonLabel}>Checkout</Text>}
                   </Pressable>
                 ) : null}
-              </View>
+              </View>}/>
           </View>
         )}
         refreshControl={
@@ -646,6 +670,7 @@ export function PosInvoicesScreen({
         }
         showsVerticalScrollIndicator={false}
       />
+      </View>
       <PosInvoiceFiltersSheet draftInvoices filters={draftFilters} documentType="Invoice"
         onApply={applyFilters} onChange={updateDraftFilter} onClear={clearFilters}
         onDismiss={() => setFilterSheetVisible(false)} paymentModes={[]} visible={filterSheetVisible}/>
@@ -655,8 +680,13 @@ export function PosInvoicesScreen({
 
   return (
     <View style={[styles.historyPage, { backgroundColor: palette.surface }]}>
+      <View style={{ paddingHorizontal: spacing.md }}>{tabs}</View>
+      <View style={{ flex: 1 }}>
+      {searchControls}
       <FlatList
-        contentContainerStyle={[styles.content, styles.historyContent]}
+        onScroll={trackListScroll}
+        scrollEventThrottle={32}
+        contentContainerStyle={[styles.content, styles.historyContent, { paddingTop: searchHeight + spacing.xs }]}
         data={invoiceRows}
         testID="sales-history-list"
         onEndReachedThreshold={0.25}
@@ -707,15 +737,6 @@ export function PosInvoicesScreen({
                   : "Review completed sales from this POS workspace."}
               </Text> : null}
             </View> : null}
-            {tabs}
-
-            <View style={styles.filterActionRow}>
-              <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.xs, borderWidth: 1, borderColor: palette.border, borderRadius: radii.sm, paddingHorizontal: spacing.sm }}>
-                <MaterialCommunityIcons name="magnify" size={18} color={palette.onSurfaceMuted}/>
-                <TextInput accessibilityLabel="Search transactions" placeholder={historyFilters.documentType === "Invoice" ? "Invoice or customer…" : "Order or customer…"} placeholderTextColor={palette.onSurfaceMuted} value={search} onChangeText={setSearch} style={{ flex: 1, minWidth: 0, minHeight: 44, color: palette.onSurface, fontSize: 14 }} returnKeyType="search"/>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Open invoice filters" accessibilityHint={activeFilterCount + " active filters"} onPress={openFilterSheet} style={[styles.filtersButton, { minHeight: 44, flexDirection: "row", gap: spacing.xs }]}><MaterialCommunityIcons name="tune-variant" size={18} color={palette.onSurface}/>{activeFilterCount ? <Text style={{color: palette.primary, fontSize:12}}>{activeFilterCount}</Text> : null}</Pressable>
-            </View>
             {history.data ? <View style={styles.filterActionRow}>
               <Text style={styles.filterSummary}>{history.data.summary.invoice_count} {summaryDocumentLabel.toLowerCase()}</Text>
               {canViewSummary ? <Pressable accessibilityLabel="View sales summary" onPress={() => setSummaryVisible(true)} style={{ flexDirection: "row", gap: spacing.xs, alignItems: "center", minHeight: 44, maxWidth: "70%" }}><Text style={{ color: palette.onSurface, fontFamily: typography.fontFamily.medium, fontVariant: ["tabular-nums"], flexShrink: 1 }}>{formatCurrency(history.data.summary.gross_sales)}</Text><MaterialCommunityIcons name="chevron-down" size={16} color={palette.onSurfaceMuted}/></Pressable> : null}
@@ -760,6 +781,7 @@ export function PosInvoicesScreen({
         }
         showsVerticalScrollIndicator={false}
       />
+      </View>
       <PosInvoiceFiltersSheet
         documentType={historyFilters.documentType}
         filters={draftFilters}
@@ -871,15 +893,20 @@ function createStyles(palette: AppPalette) {
     draftActions: {
       flexDirection: "row",
       gap: spacing.xs,
+      justifyContent: "flex-end",
     },
     checkoutDraftButton: {
-      backgroundColor: palette.primary,
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: palette.navSelected,
       borderRadius: radii.sm,
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
     },
     checkoutDraftButtonLabel: {
-      color: palette.onPrimary,
+      color: palette.primary,
       fontFamily: typography.fontFamily.semibold,
       fontSize: typography.size.tiny,
     },
@@ -954,13 +981,16 @@ function createStyles(palette: AppPalette) {
       fontSize: typography.size.tiny,
     },
     restoreButton: {
-      backgroundColor: palette.primary,
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
       borderRadius: radii.sm,
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
     },
     restoreButtonLabel: {
-      color: palette.onPrimary,
+      color: palette.onSurface,
       fontFamily: typography.fontFamily.semibold,
       fontSize: typography.size.tiny,
     },

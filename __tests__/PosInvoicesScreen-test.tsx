@@ -32,10 +32,11 @@ jest.mock("react-native/Libraries/Lists/FlatList", () => {
       renderItem: ({ item, index }: { item: unknown; index: number }) => unknown;
       testID?: string;
       onEndReached?: () => void;
+      onScroll?: unknown;
     }) =>
       React.createElement(
         View,
-        { testID: rest.testID, onEndReached: rest.onEndReached },
+        { testID: rest.testID, onEndReached: rest.onEndReached, onScroll: rest.onScroll },
         ListHeaderComponent,
         data.length
           ? data.map((item, index) =>
@@ -72,13 +73,16 @@ jest.mock("@/features/pos/components/PosInvoiceListItem", () => ({
     compactSalesOrder,
     invoice,
     onPress,
+    actions,
   }: {
     compactSalesOrder?: boolean;
     invoice: { invoiceNumber: string; postedAt: string };
     onPress: () => void;
+    actions?: import("react").ReactNode;
   }) => {
-    const { Pressable, Text } = require("react-native");
+    const { Pressable, Text, View } = require("react-native");
     return (
+      <View>
       <Pressable
         accessibilityLabel={`Open ${invoice.invoiceNumber}`}
         onPress={onPress}
@@ -90,6 +94,8 @@ jest.mock("@/features/pos/components/PosInvoiceListItem", () => ({
           {invoice.postedAt}
         </Text>
       </Pressable>
+      {actions}
+      </View>
     );
   },
 }));
@@ -223,6 +229,7 @@ describe("PosInvoicesScreen", () => {
   });
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(useWindowDimensions).mockReturnValue({ width: 1024, height: 768, scale: 1, fontScale: 1 });
     mockUsePosBootstrap.mockReturnValue({
       data: {
         payment_modes: [{ mode_of_payment: "Cash" }],
@@ -260,6 +267,17 @@ describe("PosInvoicesScreen", () => {
       />,
     );
   }
+
+  it("keeps tabs available and reveals search when phone scrolling reverses", async () => {
+    jest.mocked(useWindowDimensions).mockReturnValue({ width: 360, height: 720, scale: 1, fontScale: 1 });
+    const screen = await renderScreen();
+    const list = screen.getByTestId("sales-history-list");
+    await fireEvent.scroll(list, { nativeEvent: { contentOffset: { y: 160 } } });
+    expect(screen.getByTestId("sales-search-controls", { includeHiddenElements: true })).toHaveStyle({ display: "none" });
+    expect(screen.getByTestId("sales-document-tabs")).toBeTruthy();
+    await fireEvent.scroll(list, { nativeEvent: { contentOffset: { y: 130 } } });
+    expect(screen.getByTestId("sales-search-controls")).toHaveStyle({ display: "flex" });
+  });
 
   it("starts with the current-shift invoice history and opens a selected invoice", async () => {
     const screen = await renderScreen();

@@ -191,7 +191,7 @@ export function PosCustomersScreen({
                 Customers
               </Text>
             </View>
-            {allowCustomerCreation && <Pressable accessibilityRole="button" onPress={() => setCreateOpen(true)} style={[styles.filtersButton, { minHeight: 44, backgroundColor: palette.primary, borderColor: palette.primary }]}><Text style={{ color: palette.onPrimary }}>New customer</Text></Pressable>}
+            {allowCustomerCreation && <Pressable accessibilityRole="button" onPress={() => setCreateOpen(true)} style={[styles.filtersButton, { minHeight: 44, flexDirection: "row", gap: 8, backgroundColor: palette.primary, borderColor: palette.primary }]}><MaterialCommunityIcons name="plus" size={18} color={palette.onPrimary} /><Text style={{ color: palette.onPrimary }}>New customer</Text></Pressable>}
           </View>
           <View style={styles.filterActionRow}>
           <TextInput

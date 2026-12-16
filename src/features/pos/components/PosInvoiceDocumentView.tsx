@@ -201,7 +201,13 @@ export function PosInvoiceDocumentView({
 	const editLock = useRef(false);
 	const [editError, setEditError] = useState<string | null>(null);
 	useEffect(() => {
-		const subscription = BackHandler.addEventListener("hardwareBackPress", () => { onBack(); return true; });
+		const subscription = BackHandler.addEventListener(
+			"hardwareBackPress",
+			() => {
+				onBack();
+				return true;
+			},
+		);
 		return () => subscription.remove();
 	}, [onBack]);
 	const receipt = useInvoiceReceipt();
@@ -212,6 +218,7 @@ export function PosInvoiceDocumentView({
 	};
 	const money = (amount: number) =>
 		formatPosCurrency(amount, currency, precision);
+	const isOrder = invoice.doctype === "Sales Order";
 	const total = invoice.totals.rounded_total || invoice.totals.grand_total || 0;
 	const outstanding = invoice.totals.outstanding_amount || 0;
 	const status = getPosStatusPresentation({
@@ -252,7 +259,9 @@ export function PosInvoiceDocumentView({
 		}
 	}
 	const primaryLabel = onEdit
-		? "Resume sale"
+		? isOrder
+			? "Resume order"
+			: "Resume sale"
 		: onReceive
 			? "Receive payment"
 			: "Print receipt";
@@ -280,7 +289,19 @@ export function PosInvoiceDocumentView({
 				disabled && styles.disabled,
 			]}
 		>
-			{["Print receipt", "Return items", "Share"].includes(label) && <MaterialCommunityIcons name={label === "Print receipt" ? "printer-outline" : label === "Return items" ? "restore" : "share-variant-outline"} size={18} color={primaryButton ? palette.onPrimary : palette.onSurface}/>}
+			{["Print receipt", "Return items", "Share"].includes(label) && (
+				<MaterialCommunityIcons
+					name={
+						label === "Print receipt"
+							? "printer-outline"
+							: label === "Return items"
+								? "restore"
+								: "share-variant-outline"
+					}
+					size={18}
+					color={primaryButton ? palette.onPrimary : palette.onSurface}
+				/>
+			)}
 			{loading ? (
 				<ActivityIndicator
 					testID={
@@ -302,13 +323,18 @@ export function PosInvoiceDocumentView({
 			<Text style={styles.meta}>Grand total</Text>
 			<Text style={styles.grandTotal}>{money(total)}</Text>
 			<View style={styles.summaryValues}>
-				<Value label="Paid" value={money(invoice.totals.paid_amount || 0)} />
 				<Value
-					label="Outstanding"
-					value={money(outstanding)}
-					emphasis={outstanding > 0}
+					label={isOrder ? "Advance paid" : "Paid"}
+					value={money(invoice.totals.paid_amount || 0)}
 				/>
-				{invoice.due_date && (
+				{!isOrder && (
+					<Value
+						label="Outstanding"
+						value={money(outstanding)}
+						emphasis={outstanding > 0}
+					/>
+				)}
+				{!isOrder && invoice.due_date && (
 					<Value label="Payment due" value={date(invoice.due_date)} />
 				)}
 			</View>
@@ -358,9 +384,13 @@ export function PosInvoiceDocumentView({
 				invoice.payments.map((p, i) => (
 					<View key={i}>
 						<Value label={p.mode_of_payment} value={money(p.amount)} />
-						{(p.transaction_reference || p.reference_no || p.ke_payment_request) && (
+						{(p.transaction_reference ||
+							p.reference_no ||
+							p.ke_payment_request) && (
 							<Text style={styles.meta}>
-								{p.transaction_reference || p.reference_no || p.ke_payment_request}
+								{p.transaction_reference ||
+									p.reference_no ||
+									p.ke_payment_request}
 								{p.transaction_date ? ` · ${date(p.transaction_date)}` : ""}
 							</Text>
 						)}
@@ -411,9 +441,21 @@ export function PosInvoiceDocumentView({
 					value={money(t.tax_amount || 0)}
 				/>
 			))}
-			{total !== invoice.totals.grand_total && <Value label="Grand total before rounding" value={money(invoice.totals.grand_total || 0)}/>}
-			{invoice.totals.total_taxes_and_charges != null && <Value label="Taxes" value={money(invoice.totals.total_taxes_and_charges)}/>}
-			{!!invoice.totals.change_amount && <Value label="Change" value={money(invoice.totals.change_amount)}/>}
+			{total !== invoice.totals.grand_total && (
+				<Value
+					label="Grand total before rounding"
+					value={money(invoice.totals.grand_total || 0)}
+				/>
+			)}
+			{invoice.totals.total_taxes_and_charges != null && (
+				<Value
+					label="Taxes"
+					value={money(invoice.totals.total_taxes_and_charges)}
+				/>
+			)}
+			{!!invoice.totals.change_amount && (
+				<Value label="Change" value={money(invoice.totals.change_amount)} />
+			)}
 			{!!invoice.loyalty_amount && (
 				<Value
 					label="Loyalty redemption"
@@ -489,7 +531,13 @@ export function PosInvoiceDocumentView({
 			</View>
 			<Pressable
 				accessibilityRole="button"
-				accessibilityLabel={onEdit ? "Edit draft invoice" : primaryLabel}
+				accessibilityLabel={
+					onEdit
+						? isOrder
+							? "Edit draft order"
+							: "Edit draft invoice"
+						: primaryLabel
+				}
 				disabled={
 					editing || (primaryLabel === "Print receipt" && receipt.isWorking)
 				}
@@ -503,7 +551,17 @@ export function PosInvoiceDocumentView({
 						styles.disabled,
 				]}
 			>
-				<MaterialCommunityIcons name={primaryLabel === "Print receipt" ? "printer-outline" : primaryLabel === "Receive payment" ? "credit-card-outline" : "cart-outline"} size={18} color={palette.onPrimary}/>
+				<MaterialCommunityIcons
+					name={
+						primaryLabel === "Print receipt"
+							? "printer-outline"
+							: primaryLabel === "Receive payment"
+								? "credit-card-outline"
+								: "cart-outline"
+					}
+					size={18}
+					color={palette.onPrimary}
+				/>
 				{editing ||
 				(primaryLabel === "Print receipt" &&
 					receipt.activeAction === "print") ? (
@@ -542,13 +600,18 @@ export function PosInvoiceDocumentView({
 					<Text style={styles.title}>{invoice.name}</Text>
 					<View style={styles.badges}>
 						<Text style={[styles.badge, statusColors]}>{status.label}</Text>
-						{invoice.is_credit_sale && (
+						{!isOrder && invoice.is_credit_sale && (
 							<Text style={styles.badge}>Credit Sale</Text>
 						)}
 					</View>
 					<Text style={styles.meta}>
 						{date(invoice.posting_date)} ·{" "}
-						{invoice.posting_time?.split(".")[0]?.split(":").slice(0, 2).map(part => part.padStart(2, "0")).join(":") || "—"}
+						{invoice.posting_time
+							?.split(".")[0]
+							?.split(":")
+							.slice(0, 2)
+							.map((part) => part.padStart(2, "0"))
+							.join(":") || "—"}
 					</Text>
 				</View>
 				<Pressable
@@ -575,7 +638,7 @@ export function PosInvoiceDocumentView({
 							{customer}
 							{items}
 							{payments}
-							{returns}
+							{!isOrder && returns}
 						</View>
 						<View style={styles.aside}>
 							{summary}
@@ -590,7 +653,7 @@ export function PosInvoiceDocumentView({
 						{items}
 						{payments}
 						{taxes}
-						{returns}
+						{!isOrder && returns}
 						{audit}
 					</>
 				)}

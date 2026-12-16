@@ -312,7 +312,6 @@ export function BankDeposit({
 					keyboardAware
 					maxWidth={560}
 					title="Bank deposit"
-					description={`${safe} → ${bank}`}
 					onClose={close}
 					footer={
 						<>
@@ -339,7 +338,7 @@ export function BankDeposit({
 									}
 									onPress={review}
 								>
-									{pending ? "Retry same deposit" : "Review deposit"}
+									{pending ? "Retry same deposit" : "Continue"}
 								</Button>
 							) : null}
 						</>
@@ -411,7 +410,8 @@ export function BankDeposit({
 								activeOutlineColor={palette.primary}
 								outlineColor={palette.border}
 								style={{ backgroundColor: palette.surface }}
-								label="Bank slip reference"
+								label="Bank slip reference *"
+								accessibilityLabel="Bank slip reference, required"
 								value={pending?.command.reference ?? reference}
 								maxLength={140}
 								disabled={!!pending || busy}

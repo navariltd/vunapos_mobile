@@ -108,12 +108,12 @@ test("banks multiple cashiers’ handovers with one slip and reuses the original
 	await fireEvent.press(ui.getByRole("checkbox", { name: /DROP-B/ }));
 	await fireEvent.changeText(ui.getByDisplayValue(""), " SLIP-1 ");
 	expect(ui.getByText(/2 selected.*30.50/)).toBeTruthy();
-	await fireEvent.press(ui.getByText("Review deposit"));
+	await fireEvent.press(ui.getByText("Continue"));
 	expect(postFrappeJsonMethod).not.toHaveBeenCalled();
 	await fireEvent.press(ui.getByLabelText("Cancel cash movement confirmation"));
 	expect(postFrappeJsonMethod).not.toHaveBeenCalled();
 	expect(ui.getByDisplayValue(" SLIP-1 ")).toBeTruthy();
-	await fireEvent.press(ui.getByText("Review deposit"));
+	await fireEvent.press(ui.getByText("Continue"));
 	await fireEvent.press(ui.getByText("Confirm"));
 	expect(ui.getByText(/Deposit not confirmed/)).toBeTruthy();
 	const original = jest.mocked(postFrappeJsonMethod).mock.calls[0];

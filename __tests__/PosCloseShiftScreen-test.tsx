@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import * as ReactNative from "react-native";
 
 jest.mock("react-native-safe-area-context", () =>
   require("react-native-safe-area-context/jest/mock").default,
@@ -7,6 +7,10 @@ jest.mock("react-native-safe-area-context", () =>
 
 jest.mock("react-native-paper", () => ({
   Text: require("react-native").Text,
+  Button: ({ children, onPress, disabled, accessibilityLabel }: { children: React.ReactNode; onPress: () => void; disabled?: boolean; accessibilityLabel?: string }) => {
+    const { Pressable, Text } = require("react-native");
+    return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress}><Text>{children}</Text></Pressable>;
+  },
 }));
 
 const mockUseNetworkStatus = jest.fn();
@@ -90,7 +94,23 @@ describe("PosCloseShiftScreen", () => {
       isClosing: false,
     });
   });
-  afterEach(async () => cleanup());
+  afterEach(async () => { jest.restoreAllMocks(); await cleanup(); });
+
+  it.each([768, 1024])("shows the invoice table without a disclosure at width %i", async width => {
+    jest.spyOn(ReactNative.Dimensions, "get").mockReturnValue({ width, height: 900, scale: 1, fontScale: 1 });
+    mockUsePosClosingPreview.mockReturnValue(previewWithSales(2));
+    const screen = await render(<PosCloseShiftScreen posProfile="POS-001" status="OPEN" />);
+    expect(screen.getByText("Active")).toBeTruthy();
+    expect(screen.getByText("ACC-SINV-00001")).toBeTruthy();
+    expect(screen.getByText("Date & time")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sales in this shift" })).toBeNull();
+  });
+
+  it("keeps missing activity unavailable instead of displaying zero", async () => {
+    mockUsePosClosingPreview.mockReturnValue(previewWithSales(0));
+    const screen = await render(<PosCloseShiftScreen posProfile="POS-001" />);
+    expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
+  });
 
   it("waits for the active POS Profile before preparing shift closing", async () => {
     const screen = await render(
@@ -143,7 +163,7 @@ describe("PosCloseShiftScreen", () => {
     );
 
     expect(mockUsePosClosingPreview).toHaveBeenCalledWith("POS-001");
-    expect(screen.getByText("2")).toBeTruthy();
+    expect(screen.getAllByText("2")[0]).toBeTruthy();
     expect(screen.getByText("KES 500.00")).toBeTruthy();
     expect(screen.getByText("KES 580.00")).toBeTruthy();
 
@@ -187,10 +207,12 @@ describe("PosCloseShiftScreen", () => {
       />,
     );
 
-    expect(screen.getByText("Shift payment activity")).toBeTruthy();
+    expect(screen.getByText("Payment activity")).toBeTruthy();
+    expect(screen.queryByText("Credit sales")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Credit activity" }));
     expect(
       screen.getByText(
-        "Credit sales are reported as sales, but only their deposits are included in cash received. Reconciled credits are allocations only.",
+        "Credit sales count as sales; only deposits count as collections. Reconciled credits are allocations, not new receipts.",
       ),
     ).toBeTruthy();
     expect(screen.getByText("Checkout collections")).toBeTruthy();
@@ -250,31 +272,27 @@ describe("PosCloseShiftScreen", () => {
     );
 
     expect(screen.getByText("Sales in this shift")).toBeTruthy();
-    expect(screen.getByText("2 total")).toBeTruthy();
+    expect(screen.queryByText("ACC-SINV-00001")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Sales in this shift" }));
     expect(screen.getByText("ACC-SINV-00001")).toBeTruthy();
     expect(screen.getByText("ABC Corp")).toBeTruthy();
     expect(screen.getByText("13/09/2026 · 10:30")).toBeTruthy();
     expect(screen.getByText("KES 500.00")).toBeTruthy();
-    expect(screen.getByText("ACC-SINV-00002")).toBeTruthy();
-    expect(screen.getByText("Return")).toBeTruthy();
-    expect(screen.getByText("-")).toBeTruthy();
+    expect(screen.getByText("ACC-SINV-00002 · Return")).toBeTruthy();
+    expect(screen.getByText("—")).toBeTruthy();
     expect(screen.getByText("-KES 50.00")).toBeTruthy();
   });
 
   it.each([6, 100])(
-    "scrolls %i sales inside the card after the fifth row",
+    "keeps all %i sales available in the expandable section",
     async (count) => {
       mockUsePosClosingPreview.mockReturnValue(previewWithSales(count));
       const screen = await render(
         <PosCloseShiftScreen posProfile="POS-001" />,
       );
 
-      const scroll = screen.getByTestId("shift-sales-scroll");
-      expect(scroll.props.nestedScrollEnabled).toBe(true);
-      expect(StyleSheet.flatten(scroll.props.style)).toMatchObject({
-        maxHeight: 448,
-      });
-      expect(screen.getByText(`${count} total`)).toBeTruthy();
+      expect(screen.queryByText("ACC-SINV-00001")).toBeNull();
+      await fireEvent.press(screen.getByRole("button", { name: "Sales in this shift" }));
       expect(
         screen.getByText(`ACC-SINV-${String(count).padStart(5, "0")}`),
       ).toBeTruthy();
@@ -285,6 +303,7 @@ describe("PosCloseShiftScreen", () => {
     mockUsePosClosingPreview.mockReturnValue(previewWithSales(5));
     const screen = await render(<PosCloseShiftScreen posProfile="POS-001" />);
 
+    await fireEvent.press(screen.getByRole("button", { name: "Sales in this shift" }));
     expect(screen.queryByTestId("shift-sales-scroll")).toBeNull();
     expect(screen.getByText("ACC-SINV-00005")).toBeTruthy();
   });
@@ -311,9 +330,10 @@ describe("PosCloseShiftScreen", () => {
       <PosCloseShiftScreen onBackToPos={onBackToPos} posProfile="POS-001" />,
     );
 
+    await fireEvent.press(screen.getByRole("button", { name: "Sales in this shift" }));
     expect(
       screen.getByText(
-        "No submitted VunaPOS invoices belong to this opening session yet.",
+        "No submitted invoices in this shift yet.",
       ),
     ).toBeTruthy();
   });

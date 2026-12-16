@@ -795,6 +795,7 @@ export function PosWorkspaceScreen() {
         />
       ) : activeTab === "Close Shift" ? (
         <PosCloseShiftScreen
+          status={posSession?.status}
           currency={posProfileConfig?.currency}
           currencyPrecision={posProfileConfig?.currency_precision}
           onShiftClosed={(session) => {

@@ -60,6 +60,7 @@ export function AppShell({
 					allowOrderTypeChange={allowOrderTypeChange}
 					onOrderTypeChange={onOrderTypeChange}
 					orderType={orderType}
+          showOrderType={activeTab === "Home"}
 				/>}
 				<View
 					style={{ flex: 1, flexDirection: rail ? "row-reverse" : "column" }}

@@ -16,6 +16,7 @@ type PosTopBarProps = {
   onOpenHeld?: () => void;
   shiftCashier?: string;
   showMenu?:boolean;
+  showOrderType?: boolean;
   settingsVisible:boolean;
   setSettingsVisible:(visible:boolean)=>void;
   orderType: PosOrderType;
@@ -26,6 +27,7 @@ type PosTopBarProps = {
 
 export function PosTopBar({
   shiftCashier, showMenu,
+  showOrderType = true,
   heldCount, onOpenHeld,
   settingsVisible,setSettingsVisible,
   orderType,
@@ -70,7 +72,7 @@ export function PosTopBar({
           {heldCount === undefined ? "—" : heldCount >= 20 ? "20+" : heldCount}
         </Text>
       </Pressable> : null}
-      {showMenu ? <Menu
+      {showMenu && showOrderType ? <Menu
         visible={orderMenuVisible}
         onDismiss={() => setOrderMenuVisible(false)}
         anchor={<Pressable

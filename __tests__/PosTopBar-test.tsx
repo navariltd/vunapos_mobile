@@ -13,9 +13,10 @@ jest.mock("@/components/brand/BrandMark", () => ({ BrandMark: () => null }));
 jest.mock("@/features/shell/components/NavigationMenu", () => ({ NavigationMenuButton: () => null }));
 jest.mock("@/features/shell/components/WorkspaceSettingsSheet", () => ({ WorkspaceSettingsSheet: () => null }));
 jest.mock("react-native-paper", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { View, Text } = require("react-native");
   const Menu = ({ anchor, visible, children }: { anchor: React.ReactNode; visible: boolean; children: React.ReactNode }) => <View>{anchor}{visible ? children : null}</View>;
-  Menu.Item = ({ title, onPress }: { title: string; onPress: () => void }) => <Text onPress={onPress}>{title}</Text>;
+  Menu.Item = function MockMenuItem({ title, onPress }: { title: string; onPress: () => void }) { return <Text onPress={onPress}>{title}</Text>; };
   return { Menu };
 });
 
@@ -36,6 +37,19 @@ it("respects profiles that disallow changing order type", async () => {
     orderType="Invoice" allowOrderTypeChange={false} onOrderTypeChange={jest.fn()} onLocalDataCleared={jest.fn()} />);
   expect(screen.getByLabelText("Order type: Invoice")).toBeDisabled();
   expect(screen.queryByText("Order")).toBeNull();
+});
+
+it("hides the switcher outside selling without changing the selected order type", async () => {
+  const change = jest.fn();
+  const props = { showMenu: true, settingsVisible: false, setSettingsVisible: jest.fn(),
+    orderType: "Order" as const, onOrderTypeChange: change, onLocalDataCleared: jest.fn() };
+  const screen = await render(<PosTopBar {...props} showOrderType={false} />);
+  expect(screen.queryByLabelText("Order type: Order")).toBeNull();
+  expect(screen.getByLabelText("Open user profile")).toBeTruthy();
+  expect(change).not.toHaveBeenCalled();
+  await screen.rerender(<PosTopBar {...props} showOrderType />);
+  expect(screen.getByLabelText("Order type: Order")).toBeTruthy();
+  expect(change).not.toHaveBeenCalled();
 });
 
 it("opens held invoices from the header without changing the order type", async () => {

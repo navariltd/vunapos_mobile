@@ -635,8 +635,9 @@ export function PosInvoicesScreen({
                     event.stopPropagation();
                     void restoreHeld(item);
                   }}
-                  style={[
+                  style={({ pressed }) => [
                     styles.restoreButton,
+                    pressed && styles.restoreButtonPressed,
                     restoringName && styles.paginationButtonDisabled,
                   ]}
                 >
@@ -981,6 +982,9 @@ function createStyles(palette: AppPalette) {
       fontSize: typography.size.tiny,
     },
     restoreButton: {
+      backgroundColor: palette.surfaceContainer,
+      borderColor: palette.border,
+      borderWidth: 1,
       minWidth: 44,
       minHeight: 44,
       alignItems: "center",
@@ -988,6 +992,9 @@ function createStyles(palette: AppPalette) {
       borderRadius: radii.sm,
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
+    },
+    restoreButtonPressed: {
+      backgroundColor: palette.surfaceContainerHigh,
     },
     restoreButtonLabel: {
       color: palette.onSurface,

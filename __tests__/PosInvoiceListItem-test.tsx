@@ -35,6 +35,16 @@ function makeInvoice(
 }
 
 describe("PosInvoiceListItem", () => {
+  it("keeps submitted invoice rows compact and opens details", async () => {
+    const screen = await render(<PosInvoiceListItem compactInvoice invoice={makeInvoice()} onPress={onPress}/>);
+    expect(screen.getByText("Example customer")).toBeTruthy();
+    expect(screen.getByText("POS-INV-0001")).toBeTruthy();
+    expect(screen.getByText("12/09/2026 · 09:30")).toBeTruthy();
+    expect(screen.queryByText(/Cashier:/)).toBeNull();
+    expect(screen.queryByText(/Shift:/)).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Open POS-INV-0001"));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
   beforeEach(() => {
     jest.clearAllMocks();
   });

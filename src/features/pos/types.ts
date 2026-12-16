@@ -453,6 +453,7 @@ export type PosCheckoutResult = {
 };
 
 export type PosInvoiceHistoryFilters = {
+  search?: string;
   currentShift: boolean;
   customer: string;
   documentType: "Invoice" | "Order" | "Draft Order";

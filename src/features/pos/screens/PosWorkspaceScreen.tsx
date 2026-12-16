@@ -26,7 +26,7 @@ import {
 import { PosCustomerDetailsScreen } from "@/features/pos/screens/PosCustomerDetailsScreen";
 import { PosInvoiceDetailsScreen } from "@/features/pos/screens/PosInvoiceDetailsScreen";
 import { PosInvoiceReturnScreen } from "@/features/pos/screens/PosInvoiceReturnScreen";
-import { PosInvoicesScreen } from "@/features/pos/screens/PosInvoicesScreen";
+import { PosInvoicesScreen, type SalesHistoryViewState } from "@/features/pos/screens/PosInvoicesScreen";
 import { PosPaymentEntryDetailsScreen } from "@/features/pos/screens/PosPaymentEntryDetailsScreen";
 import { PosPaymentsScreen } from "@/features/pos/screens/PosPaymentsScreen";
 import { PosSessionGateScreen } from "@/features/pos/screens/PosSessionGateScreen";
@@ -88,6 +88,10 @@ export function PosWorkspaceScreen() {
   const bootstrap = workspaceConfig.data;
   const posProfileConfig = bootstrap?.pos_profile;
   const posProfile = posProfileConfig?.name;
+  const [salesHistoryView, setSalesHistoryView] = useState<{ profile?: string; state: SalesHistoryViewState } | null>(null);
+  const rememberSalesHistory = useCallback((state: SalesHistoryViewState) => {
+    setSalesHistoryView({ profile: posProfile, state });
+  }, [posProfile]);
   const paymentModes = bootstrap?.payment_modes ?? [];
   const defaultSaleCustomer = useMemo<PosSaleCustomer | null>(() => {
     const customer = bootstrap?.default_customer;
@@ -802,6 +806,8 @@ export function PosWorkspaceScreen() {
         />
       ) : (
         <PosInvoicesScreen
+          initialViewState={salesHistoryView?.profile === posProfile ? salesHistoryView?.state : undefined}
+          onViewStateChange={rememberSalesHistory}
           initialTab={openHeld ? "held" : "history"}
           posProfile={posProfile}
           heldRefreshKey={heldRefreshKey}

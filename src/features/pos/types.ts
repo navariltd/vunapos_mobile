@@ -384,6 +384,7 @@ export type PosPaymentMode = {
 };
 
 export type PosGatewayPaymentLink = {
+  transaction_reference?: string | null;
   consumed?: boolean;
   handover_required?: boolean;
   amount: number;

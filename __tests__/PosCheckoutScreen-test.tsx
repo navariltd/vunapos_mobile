@@ -1978,13 +1978,12 @@ describe("PosCheckoutScreen", () => {
         "Verify the selected gateway payment to continue. Checkout unlocks after confirmation.",
       ),
     ).toBeTruthy();
-    expect(
-      screen.getByLabelText("Send STK payment request").props.accessibilityState
-        .disabled,
-    ).toBe(true);
-    expect(
-      screen.getByLabelText("Gateway customer phone number").props.editable,
-    ).toBe(false);
+    expect(screen.queryByLabelText("Send STK payment request")).toBeNull();
+    expect(screen.queryByLabelText("Gateway customer phone number")).toBeNull();
+    expect(screen.queryByLabelText("Gateway payment amount")).toBeNull();
+    expect(screen.queryByLabelText("Find C2B payment")).toBeNull();
+    expect(screen.getByText("Awaiting payment")).toBeTruthy();
+    expect(screen.getByLabelText("Close gateway payment").props.accessibilityState.disabled).toBe(true);
     expect(
       screen.getByLabelText("Complete sale").props.accessibilityState.disabled,
     ).toBe(true);
@@ -2062,13 +2061,11 @@ describe("PosCheckoutScreen", () => {
     await fireEvent.press(screen.getByLabelText("Pay with M-Pesa STK"));
     await fireEvent.press(screen.getByLabelText("Send STK payment request"));
     await waitFor(() => expect(initiate).toHaveBeenCalledTimes(1));
-    expect(
-      screen.getByLabelText("Gateway customer phone number").props.editable,
-    ).toBe(false);
+    expect(screen.queryByLabelText("Gateway customer phone number")).toBeNull();
 
     await fireEvent.press(screen.getByLabelText("Check gateway payment status"));
     await waitFor(() => expect(getStatus).toHaveBeenCalledWith("GPL-001"));
-    expect(screen.getByText("Retry STK request")).toBeTruthy();
+    expect(screen.getByText("Send payment request")).toBeTruthy();
     expect(
       screen.getByLabelText("Gateway customer phone number").props.editable,
     ).toBe(true);
@@ -2184,16 +2181,16 @@ describe("PosCheckoutScreen", () => {
     ).toBe(false);
   });
 
-  it("auto-checks out after attaching the full matching C2B payment", async () => {
+  it.each([0, 16])("attaches matching C2B payments and preserves cash splits (%i)", async cash => {
     const attachC2B = jest.fn().mockResolvedValue({
-      amount: 116,
+      amount: 116 - cash,
       mode_of_payment: "M-Pesa STK",
       name: "GPL-C2B-001",
       status: "Paid",
     });
     const searchC2B = jest.fn().mockResolvedValue([
       {
-        amount: 116,
+        amount: 116 - cash,
         currency: "KES",
         name: "C2B-001",
         party_name: "ABC Corps",
@@ -2250,8 +2247,10 @@ describe("PosCheckoutScreen", () => {
       />,
     );
 
+    if (cash) await fireEvent.changeText(screen.getByLabelText("Cash amount"), String(cash));
     await fireEvent.press(screen.getByLabelText("Pay with M-Pesa STK"));
     await fireEvent.press(screen.getByLabelText("Find C2B payment"));
+    expect(Number(screen.getByLabelText("Gateway payment amount").props.value)).toBe(116 - cash);
     await fireEvent.changeText(
       screen.getByLabelText("Search C2B payments"),
       "TXN-001",
@@ -2273,7 +2272,7 @@ describe("PosCheckoutScreen", () => {
     await waitFor(() =>
       expect(attachC2B).toHaveBeenCalledWith(
         expect.objectContaining({
-          amount: 116,
+          amount: 116 - cash,
           customer: "CUST-001",
           modeOfPayment: "M-Pesa STK",
           posProfile: "POS-001",
@@ -2287,7 +2286,7 @@ describe("PosCheckoutScreen", () => {
           .disabled,
       ).toBe(false),
     );
-    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledTimes(cash ? 0 : 1);
   });
 
   it("disables completion when an electronic payment exceeds the invoice total", async () => {

@@ -23,6 +23,7 @@ import {
 } from "@/features/pos/components/PosCheckoutFieldsCard";
 import { PosFixedPageHeader } from "@/features/pos/components/PosFixedPageHeader";
 import { CheckoutSection } from "@/features/pos/components/CheckoutSection";
+import { GatewayDialogFrame } from "@/features/pos/components/GatewayDialogFrame";
 import { ClearCartConfirmationDialog } from "@/features/pos/components/ClearCartConfirmationDialog";
 import { ManagerPinApprovalDialog } from "@/features/pos/components/ManagerPinApprovalDialog";
 import { usePosCustomerLoyalty } from "@/features/pos/hooks/usePosCustomerLoyalty";
@@ -60,7 +61,7 @@ import {
   PosSaleCustomer,
   PosSalespersonSession,
 } from "@/features/pos/types";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSellingPalette } from "@/theme/useSellingPalette";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
@@ -2074,65 +2075,24 @@ export function PosCheckoutScreen({
         onDismiss={() => setClearApproval(false)}
         onApproved={token => { setClearApproval(false); void clearCheckout(token); }} />}
 
-      <Modal
-        animationType="slide"
-        onRequestClose={() => {
-          if (!startingGateway && !gatewayPayment.isWorking) setActiveGatewayMode(null);
-        }}
-        presentationStyle="pageSheet"
-        visible={Boolean(activeGatewayMode)}
-      >
+      <GatewayDialogFrame visible={Boolean(activeGatewayMode)} channel={activeGatewayMode?.mode_of_payment || ""}
+        locked={gatewayLocked} onClose={() => setActiveGatewayMode(null)}>
           {activeGatewayMode ? (
-            <SafeAreaView
-              edges={["top", "bottom"]}
-              style={styles.gatewayModalPage}
-            >
-              <KeyboardAwareFormScroll
-                contentContainerStyle={styles.gatewayModalContent}
-                showsVerticalScrollIndicator={false}
-                style={styles.scrollView}
-              >
-              <View style={styles.header}>
-                <View style={styles.heading}>
-                  <Text style={styles.title}>
-                    {activeGatewayMode.mode_of_payment}
-                  </Text>
-                  <Text style={styles.subtitle}>
-                    Verify{" "}
-                    {formatCurrency(
-                      (parsePaymentAmount(
-                        paymentAmounts[activeGatewayMode.mode_of_payment] || "",
-                        precision,
-                      ) || 0) / currencyScale(precision),
-                      currency,
-                      precision,
-                    )}{" "}
-                    through {activeGatewayMode.payment_gateway}.
-                  </Text>
+            <>
+              {startingGateway || isActiveGatewayPending || isActiveGatewayVerified ? <View style={{ gap: spacing.sm }} accessibilityLiveRegion="polite">
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+                  {isActiveGatewayVerified ? <MaterialCommunityIcons name="check-circle-outline" size={20} color={palette.success} /> : <ActivityIndicator size="small" color={palette.primary} />}
+                  <Text style={styles.cardTitle}>{isActiveGatewayVerified ? "Payment verified" : isActiveGatewayPending ? "Awaiting payment" : gatewayMethod === "STK" ? "Sending payment request" : "Verifying payment"}</Text>
                 </View>
-                <Pressable
-                  accessibilityLabel="Close gateway payment"
-                  disabled={startingGateway || gatewayPayment.isWorking}
-                  onPress={() => setActiveGatewayMode(null)}
-                  style={styles.backButton}
-                >
-                  <MaterialCommunityIcons
-                    color={palette.onSurface}
-                    name="close"
-                    size={22}
-                  />
-                </Pressable>
-              </View>
-              <Text style={styles.fieldLabel}>Amount ({currency})</Text>
-              <TextInput accessibilityLabel="Gateway payment amount" editable={!gatewayLocked}
-                inputMode="decimal" keyboardType="decimal-pad" style={styles.input}
-                value={paymentAmounts[activeGatewayMode.mode_of_payment] || ""}
-                onChangeText={amount => setPaymentAmounts(current => ({...current,[activeGatewayMode.mode_of_payment]:amount}))}/>
-              {!validGatewayAmount ? <Text style={styles.errorText}>Enter an amount above zero and no more than {formatCurrency(gatewayMaximum / currencyScale(precision),currency,precision)}.</Text> :
-                isInvoice && !isCreditSale && !activeWorkflow ? <Text style={styles.cardHint}>A confirmed full payment completes the sale if all checkout details are ready.</Text> : null}
+                <Text style={styles.gatewayAmount}>{formatCurrency(activeGatewayLink?.amount ?? (gatewayMinor || 0) / currencyScale(precision), currency, precision)}</Text>
+                {isActiveGatewayVerified && activeGatewayLink?.transaction_reference && <Text style={styles.cardHint}>{activeGatewayLink.transaction_reference}</Text>}
+                {isActiveGatewayPending && <Text style={styles.cardHint}>Ask the customer to confirm the prompt{gatewayPhone ? ` on •••• ${gatewayPhone.slice(-4)}` : ""}. Checking automatically.</Text>}
+              </View> : <>
               <View style={styles.gatewayMethodButtons}>
                 <Pressable
                   accessibilityLabel="Use STK Push"
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: gatewayMethod === "STK" }}
                   onPress={() => {
                     gatewayPayment.clearError();
                     setGatewayMethod("STK");
@@ -2154,6 +2114,8 @@ export function PosCheckoutScreen({
                 </Pressable>
                 <Pressable
                   accessibilityLabel="Find C2B payment"
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: gatewayMethod === "C2B" }}
                   onPress={() => {
                     gatewayPayment.clearError();
                     setGatewayMethod("C2B");
@@ -2170,24 +2132,28 @@ export function PosCheckoutScreen({
                         styles.gatewayMethodLabelActive,
                     ]}
                   >
-                    Find C2B payment
+                    C2B Payment
                   </Text>
                 </Pressable>
               </View>
-              <View style={styles.card}>
-                <Text style={styles.cardTitle}>
-                  {gatewayMethod === "STK"
-                    ? "STK Push"
-                    : "Incoming C2B payment"}
+              <View style={{ gap: spacing.xs }}>
+              <Text style={[styles.fieldLabel, { marginTop: 0 }]}>Amount ({currency})</Text>
+              <TextInput accessibilityLabel="Gateway payment amount" editable={!gatewayLocked}
+                inputMode="decimal" keyboardType="decimal-pad" style={[styles.input, { backgroundColor: palette.surface, fontVariant: ["tabular-nums"] }]}
+                value={paymentAmounts[activeGatewayMode.mode_of_payment] || ""}
+                onChangeText={amount => setPaymentAmounts(current => ({...current,[activeGatewayMode.mode_of_payment]:amount}))}/>
+              </View>
+              {!validGatewayAmount && <Text style={styles.errorText}>Enter an amount above zero and no more than {formatCurrency(gatewayMaximum / currencyScale(precision),currency,precision)}.</Text>}
+              {activeGatewayLink && <View style={{ gap: spacing.xs / 2 }} accessibilityLiveRegion="polite">
+                <Text style={[styles.cardTitle, activeGatewayLink.status === "Failed" && { color: palette.error }]}>
+                  {activeGatewayLink.status === "Failed" ? "Payment failed" : activeGatewayLink.status === "Expired" ? "Confirmation expired" : `Payment status: ${activeGatewayLink.status}`}
                 </Text>
-                <Text style={styles.cardHint}>
-                  {gatewayMethod === "STK"
-                    ? "Send a payment prompt to the customer, then wait for gateway confirmation."
-                    : "Find a verified incoming payment and attach the exact amount to this sale."}
-                </Text>
+                <Text style={styles.cardHint}>{activeGatewayLink.status === "Expired" ? "Check the payment outcome before retrying." : "You can retry or find an existing payment."}</Text>
+              </View>}
+              <View style={styles.gatewayInteraction}>
                 {gatewayMethod === "STK" ? (
                   <>
-                    <Text style={styles.fieldLabel}>Customer phone number</Text>
+                    <Text style={[styles.fieldLabel, { marginTop: 0 }]}>Customer phone number</Text>
                     <TextInput
                       accessibilityLabel="Gateway customer phone number"
                       editable={
@@ -2198,7 +2164,7 @@ export function PosCheckoutScreen({
                       onChangeText={setGatewayPhone}
                       placeholder="Phone number"
                       placeholderTextColor={palette.onSurfaceMuted}
-                      style={styles.input}
+                      style={[styles.input, { backgroundColor: palette.surface }]}
                       value={gatewayPhone}
                     />
                     {gatewayPhoneError ? (
@@ -2207,8 +2173,8 @@ export function PosCheckoutScreen({
                   </>
                 ) : (
                   <>
-                    <Text style={styles.fieldLabel}>
-                      Transaction reference or payer
+                    <Text style={[styles.fieldLabel, { marginTop: 0 }]}>
+                      Reference, name or phone
                     </Text>
                     <View style={styles.c2bSearchRow}>
                       <TextInput
@@ -2218,7 +2184,7 @@ export function PosCheckoutScreen({
                           setC2bQuery(query);
                           setHasC2bSearched(false);
                         }}
-                        placeholder="Search incoming payment"
+                        placeholder="Search payments"
                         placeholderTextColor={palette.onSurfaceMuted}
                         style={[styles.input, styles.c2bSearchInput]}
                         value={c2bQuery}
@@ -2229,6 +2195,7 @@ export function PosCheckoutScreen({
                         onPress={() => void searchC2BGatewayPayments()}
                         style={[
                           styles.secondaryButton,
+                          { flex: 0, minWidth: 44 },
                           (isC2bSearching || c2bQuery.trim().length < 3) &&
                             styles.secondaryButtonDisabled,
                         ]}
@@ -2239,12 +2206,11 @@ export function PosCheckoutScreen({
                             size="small"
                           />
                         ) : (
-                          <Text style={styles.secondaryButtonLabel}>
-                            Search
-                          </Text>
+                          <MaterialCommunityIcons name="magnify" size={20} color={palette.onSurface} />
                         )}
                       </Pressable>
                     </View>
+                    {!hasC2bSearched && c2bQuery.trim().length < 3 && <Text style={styles.cardHint}>Enter at least 3 characters.</Text>}
                     {c2bResults.length ? (
                       <View style={styles.c2bResults}>
                         {c2bResults.map((payment) => {
@@ -2273,13 +2239,12 @@ export function PosCheckoutScreen({
                             >
                               <View style={styles.gatewayModeText}>
                                 <Text style={styles.paymentModeLabel}>
-                                  {payment.party_name ||
-                                    payment.party_phone ||
-                                    "Incoming payment"}
-                                </Text>
-                                <Text style={styles.cardHint}>
                                   {payment.transaction_id}
                                 </Text>
+                                <Text style={styles.cardHint}>
+                                  {payment.party_name || "Unknown payer"}
+                                </Text>
+                                {payment.party_phone && <Text style={styles.cardHint}>{payment.party_phone}</Text>}
                               </View>
                               <View style={styles.c2bAmount}>
                                 <Text style={styles.paymentModeLabel}>
@@ -2289,11 +2254,11 @@ export function PosCheckoutScreen({
                                     precision,
                                   )}
                                 </Text>
-                                {!amountMatches ? (
+                                {amountMatches ? <Text style={styles.gatewayVerifiedText}>Amount matches · Use payment</Text> : (
                                   <Text style={styles.errorText}>
                                     Amount does not match
                                   </Text>
-                                ) : null}
+                                )}
                               </View>
                             </Pressable>
                           );
@@ -2302,32 +2267,11 @@ export function PosCheckoutScreen({
                     ) : null}
                     {hasC2bSearched && !isC2bSearching && !c2bResults.length ? (
                       <Text style={styles.cardHint}>
-                        No verified incoming payments found.
+                        No matching payments found.
                       </Text>
                     ) : null}
                   </>
                 )}
-                {gatewayPayment.error ? (
-                  <Text style={styles.errorText}>{gatewayPayment.error}</Text>
-                ) : null}
-                {gatewayMethod === "STK" &&
-                gatewayLinks[activeGatewayMode.mode_of_payment] ? (
-                  <Text
-                    style={
-                      isSuccessfulGatewayPayment(
-                        gatewayLinks[activeGatewayMode.mode_of_payment],
-                      )
-                        ? styles.gatewayVerifiedText
-                        : styles.cardHint
-                    }
-                  >
-                    {isSuccessfulGatewayPayment(
-                      gatewayLinks[activeGatewayMode.mode_of_payment],
-                    )
-                      ? `Payment verified${gatewayLinks[activeGatewayMode.mode_of_payment]?.status === "Authorized" ? " (authorized)" : ""}.`
-                      : `Payment status: ${gatewayLinks[activeGatewayMode.mode_of_payment]?.status}. Checking automatically…`}
-                  </Text>
-                ) : null}
                 {gatewayMethod === "STK" ? (
                   <Pressable
                     accessibilityLabel="Send STK payment request"
@@ -2343,6 +2287,7 @@ export function PosCheckoutScreen({
                     style={[
                       styles.submitButton,
                       (gatewayPayment.isWorking ||
+                        !validGatewayAmount ||
                         !gatewayPhone.trim() ||
                         isActiveGatewayPending ||
                         isActiveGatewayVerified) &&
@@ -2356,15 +2301,15 @@ export function PosCheckoutScreen({
                       />
                     ) : (
                       <Text style={styles.submitButtonLabel}>
-                        {gatewayPayment.error || activeGatewayLink
-                          ? "Retry STK request"
-                          : "Send STK request"}
+                        Send payment request
                       </Text>
                     )}
                   </Pressable>
                 ) : null}
-                {gatewayMethod === "STK" &&
-                gatewayLinks[activeGatewayMode.mode_of_payment] ? (
+              </View>
+              </>}
+                {gatewayPayment.error && <Text style={styles.errorText}>{gatewayPayment.error}</Text>}
+                {gatewayMethod === "STK" && activeGatewayLink ? (
                   <View style={styles.gatewayActions}>
                     <Pressable
                       accessibilityLabel="Check gateway payment status"
@@ -2388,16 +2333,17 @@ export function PosCheckoutScreen({
                       style={styles.secondaryButton}
                     >
                       <Text style={styles.secondaryButtonLabel}>
-                        Cancel payment
+                        Cancel request
                       </Text>
                     </Pressable>
                   </View>
                 ) : null}
-              </View>
-              </KeyboardAwareFormScroll>
-            </SafeAreaView>
+              <CheckoutSection title="Payment details">
+                <Text style={styles.cardHint}>{activeGatewayMode.payment_gateway}</Text>
+              </CheckoutSection>
+            </>
           ) : null}
-        </Modal>
+        </GatewayDialogFrame>
       <Modal
         animationType="fade"
         onRequestClose={() => undefined}
@@ -2487,12 +2433,11 @@ function createStyles(palette: AppPalette, wide = false, stackedPayments = false
       fontFamily: typography.fontFamily.semibold,
       fontSize: typography.size.body,
     },
-    c2bAmount: { alignItems: "flex-end", gap: 2 },
+    c2bAmount: { alignItems: "flex-end", gap: 2, maxWidth: "55%" },
     c2bPayment: {
       alignItems: "center",
       borderColor: palette.border,
-      borderRadius: radii.md,
-      borderWidth: 1,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
       gap: spacing.sm,
       justifyContent: "space-between",
@@ -2592,29 +2537,39 @@ function createStyles(palette: AppPalette, wide = false, stackedPayments = false
       marginTop: spacing.xs,
     },
     gatewayActions: { flexDirection: "row", gap: spacing.sm },
+    gatewayInteraction: {
+      gap: spacing.md,
+      padding: spacing.md,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: radii.lg,
+      backgroundColor: palette.surfaceContainer,
+    },
     gatewayMethodButton: {
       alignItems: "center",
-      backgroundColor: palette.surfaceContainer,
-      borderColor: palette.border,
-      borderRadius: radii.md,
+      backgroundColor: palette.surface,
+      borderColor: "transparent",
+      borderTopLeftRadius: radii.md,
+      borderTopRightRadius: radii.md,
       borderWidth: 1,
+      borderBottomWidth: 0,
       flex: 1,
       justifyContent: "center",
-      minHeight: 42,
+      minHeight: 48,
       paddingHorizontal: spacing.sm,
     },
     gatewayMethodButtonActive: {
-      backgroundColor: palette.primary,
-      borderColor: palette.primary,
+      backgroundColor: palette.surfaceContainer,
+      borderColor: palette.border,
     },
-    gatewayMethodButtons: { flexDirection: "row", gap: spacing.sm },
+    gatewayMethodButtons: { flexDirection: "row", borderBottomWidth: 1, borderBottomColor: palette.border },
     gatewayMethodLabel: {
       color: palette.onSurface,
       fontFamily: typography.fontFamily.semibold,
       fontSize: typography.size.small,
       textAlign: "center",
     },
-    gatewayMethodLabelActive: { color: palette.onPrimary },
+    gatewayMethodLabelActive: { color: palette.primary },
     gatewayModeButton: {
       alignItems: "center",
       backgroundColor: palette.surfaceContainer,
@@ -2630,15 +2585,7 @@ function createStyles(palette: AppPalette, wide = false, stackedPayments = false
     gatewayModeButtonVerified: { borderColor: palette.success },
     gatewayModeText: { flex: 1, gap: 2 },
     gatewayModes: { gap: spacing.xs },
-    gatewayModalPage: {
-      backgroundColor: palette.surface,
-      flex: 1,
-    },
-    gatewayModalContent: {
-      gap: spacing.md,
-      padding: spacing.md,
-      paddingBottom: spacing.xxl,
-    },
+    gatewayAmount: { color: palette.onSurface, backgroundColor: palette.surface, fontFamily: typography.fontFamily.semibold, fontSize: typography.size.heading, fontVariant: ["tabular-nums"] },
     gatewayVerifiedText: {
       color: palette.success,
       fontFamily: typography.fontFamily.medium,

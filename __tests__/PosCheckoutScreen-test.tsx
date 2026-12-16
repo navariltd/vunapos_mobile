@@ -407,7 +407,7 @@ describe("PosCheckoutScreen", () => {
     expect(screen.queryByText(/Confirm submission of sales order/)).toBeNull();
     expect(screen.queryByLabelText("Clear checkout")).toBeNull();
     expect(screen.queryByLabelText("Hold checkout")).toBeNull();
-    expect(screen.getByLabelText("Submit sales order").props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByLabelText("Complete Order").props.accessibilityState.disabled).toBe(true);
   });
 
   it("holds the active invoice from checkout and returns to the catalogue", async () => {
@@ -797,7 +797,7 @@ describe("PosCheckoutScreen", () => {
       screen.getByLabelText("Customer Tax ID"),
       "  A123456789Z  ",
     );
-    await fireEvent.press(screen.getByLabelText("Submit sales order"));
+    await fireEvent.press(screen.getByLabelText("Complete Order"));
 
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith(
@@ -1032,7 +1032,7 @@ describe("PosCheckoutScreen", () => {
 
     expect(screen.queryByLabelText("Choose shipping address")).toBeNull();
     expect(screen.queryByLabelText("Search shipping addresses")).toBeNull();
-    await fireEvent.press(screen.getByLabelText("Submit sales order"));
+    await fireEvent.press(screen.getByLabelText("Complete Order"));
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith(
         expect.objectContaining({ shippingAddressName: "ADDR-002" }),
@@ -2400,7 +2400,7 @@ describe("PosCheckoutScreen", () => {
         new Date(2026, 8, 12, 12),
       );
 
-      await fireEvent.press(screen.getByLabelText("Submit sales order"));
+      await fireEvent.press(screen.getByLabelText("Complete Order"));
       expect(screen.queryByText(/Confirm submission of sales order/)).toBeNull();
 
       await waitFor(() =>
@@ -2556,7 +2556,7 @@ describe("PosCheckoutScreen", () => {
         {},
         new Date(2026, 8, 12, 12),
       );
-      await fireEvent.press(screen.getByLabelText("Submit sales order"));
+      await fireEvent.press(screen.getByLabelText("Complete Order"));
       await waitFor(() =>
         expect(onComplete).toHaveBeenCalledWith({
           doctype: "Sales Order",
@@ -2622,7 +2622,7 @@ describe("PosCheckoutScreen", () => {
     await fireEvent.changeText(screen.getByLabelText("Cash amount"), "40");
     expect(screen.getByText("Advance payment")).toBeTruthy();
 
-    await fireEvent.press(screen.getByLabelText("Submit sales order"));
+    await fireEvent.press(screen.getByLabelText("Complete Order"));
     await waitFor(() =>
       expect(submit).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2674,7 +2674,7 @@ describe("PosCheckoutScreen", () => {
       screen.getByText("An advance cannot exceed the Sales Order total."),
     ).toBeTruthy();
     expect(
-      screen.getByLabelText("Submit sales order").props.accessibilityState
+      screen.getByLabelText("Complete Order").props.accessibilityState
         .disabled,
     ).toBe(true);
   });

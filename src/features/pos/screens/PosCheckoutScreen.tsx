@@ -1240,7 +1240,7 @@ export function PosCheckoutScreen({
     : sourceInvoice ? "Continue checkout" : isInvoice ? "Checkout" : "Submit order";
   const submissionActionLabel = isEditingWorkflowDraft
     ? `Save ${isInvoice ? "invoice" : "order"} changes`
-    : isInvoice ? "Complete sale" : "Submit sales order";
+    : isInvoice ? "Complete sale" : "Complete Order";
   const submissionProgressLabel = isEditingWorkflowDraft
     ? `Saving ${submissionLabel} changes…`
     : `Submitting ${submissionLabel}…`;
@@ -1633,10 +1633,8 @@ export function PosCheckoutScreen({
             <Text style={styles.cardTitle}>
               {isInvoice ? "Payment methods" : "Sales Order advance payment"}
             </Text>
-            {!isCreditSale && (wide || !isInvoice) && <Text style={styles.cardHint}>
-              {isInvoice
-                ? "Tap a payment mode to allocate the full balance, or enter amounts to split the payment."
-                : "Optionally collect an advance. It cannot exceed the Sales Order total and will be recorded against this order."}
+            {!isCreditSale && wide && isInvoice && <Text style={styles.cardHint}>
+              Tap a payment mode to allocate the full balance, or enter amounts to split the payment.
             </Text>}
             {manualModes.length ? (
               <View style={styles.paymentModes}>

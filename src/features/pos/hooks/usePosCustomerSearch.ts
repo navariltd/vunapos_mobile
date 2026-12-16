@@ -35,7 +35,7 @@ export function usePosCustomerSearch(
   const cacheKey =
     companyUrl && sessionId && posProfile
       ? {
-          query: { query: debouncedQuery },
+          query: { query: debouncedQuery, profileScoped: true },
           resource: "customer-search",
           scope: { companyUrl, posProfile, userId: sessionId },
         }
@@ -50,7 +50,7 @@ export function usePosCustomerSearch(
           companyUrl,
           sessionId,
           "vunapos.api.customer.search_customers",
-          { limit: 20, query: debouncedQuery },
+          { limit: 20, query: debouncedQuery, pos_profile: posProfile },
           signal,
         );
         return rows.map((row) => ({
@@ -70,7 +70,7 @@ export function usePosCustomerSearch(
         throw error;
       }
     },
-    [companyUrl, debouncedQuery, invalidateSession, sessionId],
+    [companyUrl, debouncedQuery, invalidateSession, sessionId, posProfile],
   );
   const resource = usePosCachedResource({
     cacheKey,
@@ -81,11 +81,12 @@ export function usePosCustomerSearch(
 
   return {
     error: sessionInvalid ? null : resource.error,
-    isLoading: resource.isLoading,
+    isLoading: enabled && (query !== debouncedQuery || resource.isLoading),
     isRefreshing: resource.isRefreshing,
     isStale: resource.isStale,
     lastUpdated: resource.lastUpdated,
     reload: resource.refresh,
-    rows: resource.data ?? [],
+    // Do not show a previous query's results during the debounce window.
+    rows: query === debouncedQuery ? resource.data ?? [] : [],
   };
 }

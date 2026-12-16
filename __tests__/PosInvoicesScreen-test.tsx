@@ -512,7 +512,7 @@ describe("PosInvoicesScreen", () => {
     ).toBeTruthy();
   });
 
-  it("applies draft filters, then clears active filters and closes the sheet without changing document type", async () => {
+  it("applies draft filters and waits for Apply after Clear without changing document type", async () => {
     const screen = await renderScreen();
 
     await fireEvent(screen.getByTestId("sales-history-list"), "endReached");
@@ -522,15 +522,15 @@ describe("PosInvoicesScreen", () => {
       ),
     );
 
-    fireEvent.press(screen.getByLabelText("Open invoice filters"));
+    await fireEvent.press(screen.getByLabelText("Open invoice filters"));
     await screen.findByLabelText("Set draft invoice");
-    fireEvent.press(screen.getByLabelText("Set draft invoice"));
+    await fireEvent.press(screen.getByLabelText("Set draft invoice"));
     await screen.findByText("Draft invoice: SINV-0002");
-    fireEvent.press(screen.getByLabelText("Disable current shift"));
+    await fireEvent.press(screen.getByLabelText("Disable current shift"));
     await waitFor(() =>
       expect(screen.getByText("Draft invoice: SINV-0002")).toBeTruthy(),
     );
-    fireEvent.press(screen.getByLabelText("Apply draft filters"));
+    await fireEvent.press(screen.getByLabelText("Apply draft filters"));
 
     await waitFor(() =>
       expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
@@ -545,9 +545,11 @@ describe("PosInvoicesScreen", () => {
     );
     expect(screen.getByLabelText("Open invoice filters").props.accessibilityHint).toBe("1 active filters");
 
-    fireEvent.press(screen.getByLabelText("Open invoice filters"));
+    await fireEvent.press(screen.getByLabelText("Open invoice filters"));
     await screen.findByLabelText("Clear draft filters");
-    fireEvent.press(screen.getByLabelText("Clear draft filters"));
+    await fireEvent.press(screen.getByLabelText("Clear draft filters"));
+    expect(screen.getByLabelText("Clear draft filters")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Apply draft filters"));
     await waitFor(() =>
       expect(screen.queryByLabelText("Clear draft filters")).toBeNull(),
     );
@@ -556,7 +558,7 @@ describe("PosInvoicesScreen", () => {
       expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
         expect.objectContaining({
           filters: expect.objectContaining({
-            currentShift: true,
+            currentShift: false,
             documentType: "Invoice",
             invoice: "",
           }),
@@ -577,6 +579,8 @@ describe("PosInvoicesScreen", () => {
     await fireEvent.press(screen.getByLabelText("Open invoice filters"));
     await screen.findByLabelText("Clear draft filters");
     await fireEvent.press(screen.getByLabelText("Clear draft filters"));
+    expect(screen.getByLabelText("Clear draft filters")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Apply draft filters"));
 
     expect(screen.queryByLabelText("Clear draft filters")).toBeNull();
     expect(screen.getByRole("tab", { name: "Sales Orders" }).props.accessibilityState).toEqual({

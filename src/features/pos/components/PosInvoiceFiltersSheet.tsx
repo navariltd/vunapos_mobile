@@ -370,7 +370,7 @@ export function PosInvoiceFiltersSheet({
                   Choose criteria, then apply them to sales history.
                 </Text> : null}
               </View>
-              {compact ? <Pressable accessibilityRole="button" onPress={clearDraftFilters} style={{ marginLeft: "auto", minHeight: 44, justifyContent: "center" }}><Text style={{ fontSize: 13, color: palette.onSurfaceMuted }}>Clear all</Text></Pressable> : null}
+              {compact ? <Pressable accessibilityRole="button" onPress={clearDraftFilters} style={{ marginLeft: "auto", minHeight: 44, justifyContent: "center" }}><Text style={{ fontSize: 13, color: palette.onSurfaceMuted }}>Clear</Text></Pressable> : null}
               <Pressable
                 accessibilityLabel="Close filters"
                 onPress={onDismiss}
@@ -550,10 +550,10 @@ export function PosInvoiceFiltersSheet({
               ]}
             >
               {!compact ? <Pressable onPress={onClear} style={styles.clearButton}>
-                <Text style={styles.clearButtonLabel}>Clear filters</Text>
+                <Text style={styles.clearButtonLabel}>Clear</Text>
               </Pressable> : null}
               <Pressable onPress={onApply} style={styles.applyButton}>
-                <Text style={styles.applyButtonLabel}>{compact ? "Done" : "Apply filters"}</Text>
+                <Text style={styles.applyButtonLabel}>Apply</Text>
               </Pressable>
             </View>
           </View>

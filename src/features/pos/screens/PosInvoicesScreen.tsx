@@ -386,19 +386,7 @@ export function PosInvoicesScreen({
   }
 
   function clearFilters() {
-    if (visibleActiveTab === "held") {
-      setHeldFilters({ ...initialFilters, currentShift: false });
-      setFilterSheetVisible(false);
-      return;
-    }
-    const clearedFilters = {
-      ...initialFilters,
-      documentType: historyFilters.documentType,
-    };
-    setDraftFilters(clearedFilters);
-    setFilters(clearedFilters);
-    setStart(0);
-    setFilterSheetVisible(false);
+    setDraftFilters({ ...initialFilters, currentShift: false, documentType: historyFilters.documentType });
   }
 
   async function restoreHeld(invoice: PosHeldInvoice) {

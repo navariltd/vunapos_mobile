@@ -46,9 +46,9 @@ describe("PosInvoiceFiltersSheet", () => {
     await fireEvent.press(screen.getByText("More filters"));
     expect(screen.getByLabelText("Filter by invoice number")).toBeTruthy();
     expect(screen.getByLabelText("Filter by customer ID")).toBeTruthy();
-    await fireEvent.press(screen.getByText("Done"));
+    await fireEvent.press(screen.getByText("Apply"));
     expect(props.onApply).toHaveBeenCalledTimes(1);
-    await fireEvent.press(screen.getByText("Clear all"));
+    await fireEvent.press(screen.getByText("Clear"));
     expect(onChange).toHaveBeenCalledWith("status", "");
     expect(onChange).toHaveBeenCalledWith("currentShift", false);
     expect(props.onDismiss).not.toHaveBeenCalled();

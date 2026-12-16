@@ -1,22 +1,23 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { useEffect } from "react";
+import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { useEffect, useState } from "react";
 import { Text } from "react-native-paper";
 
+import { getPosStatusPresentation } from "../status";
 import { usePosBootstrap } from "@/features/pos/hooks/usePosBootstrap";
 import { CustomerAddressBook } from "../components/CustomerAddressBook";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { usePosCustomerDetails } from "@/features/pos/hooks/usePosCustomerDetails";
-import { PosFixedPageHeader } from "@/features/pos/components/PosFixedPageHeader";
 import { formatPosCurrency } from "@/features/pos/currency";
 import {
+  PosInvoiceStatus,
   PosCustomerAddress,
   PosCustomerInvoice,
   PosCustomerPayment,
   PosSaleCustomer,
 } from "@/features/pos/types";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosCustomerDetailsScreenProps = {
@@ -66,7 +67,7 @@ function DetailCard({
   children: React.ReactNode;
   title: string;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
 
   return (
     <View
@@ -75,7 +76,7 @@ function DetailCard({
         { backgroundColor: palette.surface, borderColor: palette.border },
       ]}
     >
-      <Text style={[styles.cardTitle, { color: palette.onSurface }]}>{title}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>{(title === "Contact information" || title === "Recent invoices") && <MaterialCommunityIcons name={title === "Contact information" ? "account-outline" : "receipt-text-outline"} size={16} color={palette.onSurface} />}<Text style={[styles.cardTitle, { color: palette.onSurface }]}>{title}</Text></View>
       {children}
     </View>
   );
@@ -85,30 +86,30 @@ function SummaryValue({
   label,
   value,
   sub,
+  prominent = false,
 }: {
   label: string;
   value: string;
   sub?: string | null;
+  prominent?: boolean;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
 
   return (
     <View
-      style={[styles.summaryValue, { backgroundColor: palette.surfaceContainer }]}
+      style={styles.summaryValue}
     >
       <Text style={[styles.summaryLabel, { color: palette.onSurfaceMuted }]}>
         {label}
       </Text>
       <Text
-        numberOfLines={1}
-        style={[styles.summaryText, { color: palette.onSurface }]}
+        style={[styles.summaryText, { color: palette.onSurface }, prominent && { fontSize: 24 }]}
       >
         {value}
       </Text>
       {sub ? (
         <Text
-          numberOfLines={1}
-          style={[styles.summarySubtext, { color: palette.onSurfaceMuted }]}
+            style={[styles.summarySubtext, { color: palette.onSurfaceMuted }]}
         >
           {sub}
         </Text>
@@ -128,16 +129,10 @@ function CustomerInvoiceRow({
   invoice: PosCustomerInvoice;
   onPress?: () => void;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const status = invoice.status || "Unknown";
-  const statusColor =
-    status === "Paid"
-      ? palette.success
-      : status === "Partly Paid"
-        ? palette.primary
-        : status === "Unpaid" || status === "Overdue"
-          ? palette.error
-          : palette.onSurface;
+  const { tone } = getPosStatusPresentation({ status: status as PosInvoiceStatus });
+  const statusColor = tone === "success" ? palette.success : tone === "error" ? palette.error : tone === "warning" ? palette.warning : palette.onSurfaceMuted;
   const formatCurrency = (amount: number, amountCurrency = currency) =>
     formatPosCurrency(amount, amountCurrency, currencyPrecision);
 
@@ -150,7 +145,7 @@ function CustomerInvoiceRow({
       style={[
         styles.invoiceRow,
         {
-          backgroundColor: palette.surfaceContainer,
+          backgroundColor: palette.surface,
           borderColor: palette.borderSubtle,
         },
       ]}
@@ -164,40 +159,13 @@ function CustomerInvoiceRow({
             {formatDate(invoice.posting_date)}
           </Text>
         </View>
-        <Text style={[styles.invoiceStatus, { color: statusColor }]}>{status}</Text>
+        <View style={{ maxWidth: "50%", alignItems: "flex-end", gap: 4 }}>
+          <Text style={[styles.invoiceAmountValue, { color: palette.onSurface }]}>{formatCurrency(invoice.grand_total, invoice.currency || currency)}</Text>
+          <Text style={[styles.invoiceStatus, { color: statusColor, backgroundColor: tone === "success" ? palette.surfaceContainer : tone === "error" ? palette.errorSurface : tone === "warning" ? palette.warningSurface : palette.surfaceContainer, borderRadius: radii.pill, paddingHorizontal: 8, paddingVertical: 2 }]}>{status}</Text>
+        </View>
       </View>
-      <View style={styles.invoiceAmounts}>
-        <InvoiceAmount
-          label="Total"
-          value={formatCurrency(invoice.grand_total, invoice.currency || currency)}
-        />
-        <InvoiceAmount
-          label="Paid"
-          value={formatCurrency(invoice.paid_amount || 0, invoice.currency || currency)}
-        />
-        <InvoiceAmount
-          label="Outstanding"
-          value={formatCurrency(
-            invoice.outstanding_amount,
-            invoice.currency || currency,
-          )}
-        />
-      </View>
+      {invoice.outstanding_amount !== 0 && <Text style={[styles.invoiceDate, { color: palette.onSurfaceMuted, textAlign: "right", fontVariant: ["tabular-nums"] }]}>Outstanding {formatCurrency(invoice.outstanding_amount, invoice.currency || currency)}</Text>}
     </Pressable>
-  );
-}
-
-function InvoiceAmount({ label, value }: { label: string; value: string }) {
-  const { palette } = useAppearance();
-  return (
-    <View style={styles.invoiceAmount}>
-      <Text style={[styles.invoiceAmountLabel, { color: palette.onSurfaceMuted }]}>
-        {label}
-      </Text>
-      <Text style={[styles.invoiceAmountValue, { color: palette.onSurface }]}>
-        {value}
-      </Text>
-    </View>
   );
 }
 
@@ -212,7 +180,7 @@ function CustomerPaymentRow({
   onPress?: () => void;
   payment: PosCustomerPayment;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const formatCurrency = (amount: number) =>
     formatPosCurrency(amount, currency, currencyPrecision);
 
@@ -225,7 +193,7 @@ function CustomerPaymentRow({
       style={[
         styles.invoiceRow,
         {
-          backgroundColor: palette.surfaceContainer,
+          backgroundColor: palette.surface,
           borderColor: palette.borderSubtle,
         },
       ]}
@@ -236,22 +204,13 @@ function CustomerPaymentRow({
             {payment.name}
           </Text>
           <Text style={[styles.invoiceDate, { color: palette.onSurfaceMuted }]}>
-            {formatDate(payment.posting_date)}
+            {formatDate(payment.posting_date)} · {payment.mode_of_payment || "Unspecified"}
           </Text>
         </View>
-        <Text style={[styles.paymentMode, { color: palette.onSurfaceMuted }]}>
-          {payment.mode_of_payment || "Unspecified"}
-        </Text>
-      </View>
-      <View style={styles.invoiceAmounts}>
-        <InvoiceAmount
-          label="Received"
-          value={formatCurrency(payment.received_amount)}
-        />
-        <InvoiceAmount
-          label="Unallocated"
-          value={formatCurrency(payment.unallocated_amount)}
-        />
+        <View style={{ maxWidth: "50%", alignItems: "flex-end", gap: 4 }}>
+          <Text style={[styles.invoiceAmountValue, { color: palette.onSurface }]}>{formatCurrency(payment.received_amount)}</Text>
+          <Text style={[styles.invoiceDate, { color: palette.onSurfaceMuted, textAlign: "right" }]}>Unallocated {formatCurrency(payment.unallocated_amount)}</Text>
+        </View>
       </View>
     </Pressable>
   );
@@ -266,8 +225,12 @@ export function PosCustomerDetailsScreen({
   onStartSale,
 }: PosCustomerDetailsScreenProps) {
   const { connectionStatus } = useNetworkStatus();
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const toast = useToast();
+  const { width } = useWindowDimensions();
+  const [invoiceCount, setInvoiceCount] = useState(5);
+  const [paymentCount, setPaymentCount] = useState(5);
+  const [moreOpen, setMoreOpen] = useState(false);
   const isOffline = connectionStatus !== "online";
   const bootstrap = usePosBootstrap({
     manageFreshness: false,
@@ -292,7 +255,7 @@ export function PosCustomerDetailsScreen({
   );
   if ((bootstrap.isLoading || details.isLoading) && !hasUsableDetails) {
     return (
-      <View style={[styles.state, { backgroundColor: palette.background }]}>
+      <View style={[styles.state, { backgroundColor: palette.surface }]}>
         <Text style={[styles.stateText, { color: palette.onSurfaceMuted }]}>
           Loading customer details…
         </Text>
@@ -307,7 +270,7 @@ export function PosCustomerDetailsScreen({
         ? "Reconnect to the server to load this customer."
         : "Customer not found.";
     return (
-      <View style={[styles.state, { backgroundColor: palette.background }]}>
+      <View style={[styles.state, { backgroundColor: palette.surface }]}>
         <Text style={[styles.errorText, { color: palette.error }]}>{message}</Text>
         <Pressable
           accessibilityLabel="Retry customer details"
@@ -361,8 +324,8 @@ export function PosCustomerDetailsScreen({
     bootstrap.data?.pos_profile.allow_customer_payments !== false;
 
   return (
-    <View style={[styles.screen, { backgroundColor: palette.background }]}>
-      <PosFixedPageHeader>
+    <View style={[styles.screen, { backgroundColor: palette.surface }]}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
         <Pressable
           accessibilityLabel="Back to customers"
@@ -378,30 +341,21 @@ export function PosCustomerDetailsScreen({
         </Pressable>
         <View style={styles.heading}>
           <Text
-            numberOfLines={1}
-            style={[styles.title, { color: palette.onSurface }]}
+                style={[styles.title, { color: palette.onSurface }]}
           >
             {profile.customer_name}
           </Text>
           <Text style={[styles.subtitle, { color: palette.onSurfaceMuted }]}>
-            {profile.customer} · {profile.customer_group || "Uncategorized"}
+            {profile.customer}
           </Text>
         </View>
         </View>
-      </PosFixedPageHeader>
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
 
-      <View style={styles.summaryGrid}>
+      <View style={[styles.summaryGrid, { backgroundColor: palette.surfaceContainer, borderRadius: radii.md, padding: spacing.md }]}>
         <SummaryValue
           label="Current balance"
-          value={formatPosCurrency(
-            details.data.balance,
-            currency,
-            currencyPrecision,
-          )}
+          prominent
+          value={typeof details.data.balance === "number" && Number.isFinite(details.data.balance) ? formatPosCurrency(details.data.balance, currency, currencyPrecision) : "Unavailable"}
         />
         <SummaryValue
           label="Loyalty points"
@@ -412,18 +366,43 @@ export function PosCustomerDetailsScreen({
               : "Not enrolled"
           }
         />
-        <SummaryValue
-          label="Customer type"
-          sub={profile.territory}
-          value={profile.customer_type || "-"}
-        />
-        <SummaryValue
-          label="Last updated"
-          value={formatDateTime(details.data.as_of)}
-        />
       </View>
 
-      <DetailCard title="Contact information">
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+      {onStartSale && <Pressable
+        accessibilityLabel="Start new sale"
+        onPress={() => onStartSale(saleCustomer)}
+        style={[
+          styles.startSaleButton,
+          { backgroundColor: canReceivePayment && details.data.balance > 0 ? palette.surface : palette.primary, borderColor: palette.border, borderWidth: 1 },
+        ]}
+      >
+        <MaterialCommunityIcons name="cart-outline" size={16} color={canReceivePayment && details.data.balance > 0 ? palette.onSurface : palette.onPrimary} />
+        <Text style={[styles.startSaleButtonLabel, { color: canReceivePayment && details.data.balance > 0 ? palette.onSurface : palette.onPrimary }]}>
+          New sale
+        </Text>
+      </Pressable>}
+      {canReceivePayment ? (
+        <Pressable
+          accessibilityLabel="Receive payment"
+          onPress={() => onReceivePayment?.(saleCustomer)}
+          style={[
+            styles.receivePaymentButton,
+            { borderColor: palette.border, backgroundColor: details.data.balance > 0 ? palette.primary : palette.surface },
+          ]}
+        >
+          <MaterialCommunityIcons name="credit-card-outline" size={16} color={details.data.balance > 0 ? palette.onPrimary : palette.onSurface} />
+          <Text
+            style={[styles.receivePaymentButtonLabel, { color: details.data.balance > 0 ? palette.onPrimary : palette.onSurface }]}
+          >
+            Receive payment
+          </Text>
+        </Pressable>
+      ) : null}
+
+</View>
+      <View style={{ flexDirection: width >= 768 ? "row" : "column", gap: spacing.md }}>
+      <View style={{ flex: 1 }}><DetailCard title="Contact information">
         <Text style={[styles.detailText, { color: palette.onSurfaceMuted }]}>
           {phone || "No phone number"}
         </Text>
@@ -435,21 +414,21 @@ export function PosCustomerDetailsScreen({
             Tax ID: {profile.tax_id}
           </Text>
         ) : null}
-      </DetailCard>
+      </DetailCard></View>
 
-      {details.data.addresses && bootstrap.data ? <DetailCard title="Addresses">
+      <View style={{ flex: 1 }}>{details.data.addresses && bootstrap.data ? <DetailCard title="Addresses">
         <CustomerAddressBook key={JSON.stringify([customer, bootstrap.data.pos_profile.name])} details={details.data}
           profile={bootstrap.data.pos_profile.name} online={!isOffline} refresh={details.reload} />
       </DetailCard> : <DetailCard title="Primary address">
         <Text style={[styles.detailText, { color: palette.onSurfaceMuted }]}>
           {address || "No permitted primary address available."}
         </Text>
-      </DetailCard>}
+      </DetailCard>}</View></View>
 
       <DetailCard title="Recent invoices">
         {details.data.invoices?.length ? (
           <View style={styles.invoiceList}>
-            {details.data.invoices.map((invoice) => (
+            {details.data.invoices.slice(0, invoiceCount).map((invoice) => (
               <CustomerInvoiceRow
                 currency={currency}
                 currencyPrecision={currencyPrecision}
@@ -468,10 +447,11 @@ export function PosCustomerDetailsScreen({
         )}
       </DetailCard>
 
+      {(details.data.invoices?.length ?? 0) > 5 && <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: "center" }} onPress={() => setInvoiceCount(invoiceCount >= details.data!.invoices!.length ? 5 : invoiceCount + 5)}><Text style={{ color: palette.primary }}>{invoiceCount >= details.data.invoices!.length ? "Show fewer invoices" : "Show more invoices"}</Text></Pressable>}
       <DetailCard title="Recent payments">
         {details.data.payments?.length ? (
           <View style={styles.invoiceList}>
-            {details.data.payments.map((payment) => (
+            {details.data.payments.slice(0, paymentCount).map((payment) => (
               <CustomerPaymentRow
                 currency={currency}
                 currencyPrecision={currencyPrecision}
@@ -492,35 +472,18 @@ export function PosCustomerDetailsScreen({
         )}
       </DetailCard>
 
-      {canReceivePayment ? (
-        <Pressable
-          accessibilityLabel="Receive payment"
-          onPress={() => onReceivePayment?.(saleCustomer)}
-          style={[
-            styles.receivePaymentButton,
-            { borderColor: palette.border },
-          ]}
-        >
-          <Text
-            style={[styles.receivePaymentButtonLabel, { color: palette.onSurface }]}
-          >
-            Receive payment
-          </Text>
+      {(details.data.payments?.length ?? 0) > 5 && <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: "center" }} onPress={() => setPaymentCount(paymentCount >= details.data!.payments!.length ? 5 : paymentCount + 5)}><Text style={{ color: palette.primary }}>{paymentCount >= details.data.payments!.length ? "Show fewer payments" : "Show more payments"}</Text></Pressable>}
+      <View style={[styles.card, { borderColor: palette.border }]}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: moreOpen }} onPress={() => setMoreOpen(!moreOpen)} style={{ minHeight: 44, justifyContent: "center" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}><Text style={[styles.cardTitle, { color: palette.onSurface }]}>Additional customer information</Text><MaterialCommunityIcons name={moreOpen ? "chevron-up" : "chevron-down"} size={18} color={palette.onSurfaceMuted} /></View>
         </Pressable>
-      ) : null}
-
-      {onStartSale && <Pressable
-        accessibilityLabel="Start new sale"
-        onPress={() => onStartSale(saleCustomer)}
-        style={[
-          styles.startSaleButton,
-          { backgroundColor: palette.primary },
-        ]}
-      >
-        <Text style={[styles.startSaleButtonLabel, { color: palette.onPrimary }]}>
-          Start new sale
-        </Text>
-      </Pressable>}
+        {(moreOpen || width >= 768) && <>
+          <Text style={{ color: palette.onSurface }}>Customer group: {profile.customer_group || "—"}</Text>
+          <Text style={{ color: palette.onSurface }}>Customer type: {profile.customer_type || "—"}</Text>
+          <Text style={{ color: palette.onSurface }}>Territory: {profile.territory || "—"}</Text>
+          <Text style={{ color: palette.onSurface }}>Last updated: {formatDateTime(details.data.as_of)}</Text>
+        </>}
+      </View>
       {isOffline ? (
         <Text
           accessibilityRole="alert"
@@ -548,26 +511,24 @@ const styles = StyleSheet.create({
   },
   backIconButton: {
     alignItems: "center",
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    height: 40,
+    borderRadius: radii.md,
+    height: 44,
     justifyContent: "center",
-    width: 40,
+    width: 44,
   },
   card: {
-    borderRadius: radii.md,
-    borderWidth: 1,
+    borderTopWidth: 1,
     gap: spacing.sm,
-    padding: spacing.md,
+    paddingVertical: spacing.md,
   },
   cardTitle: {
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.body,
   },
-  content: { gap: spacing.md, padding: spacing.md, paddingBottom: spacing.xxl },
+  content: { gap: 20, padding: spacing.md, paddingBottom: spacing.xxl },
   detailText: {
     fontFamily: typography.fontFamily.regular,
-    fontSize: typography.size.small,
+    fontSize: 14,
     lineHeight: typography.lineHeight.body,
   },
   errorText: {
@@ -576,15 +537,21 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   receivePaymentButton: {
+    flexDirection: "row", gap: 8,
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: 44,
     alignItems: "center",
     borderRadius: radii.md,
     borderWidth: 1,
     justifyContent: "center",
-    padding: spacing.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   receivePaymentButtonLabel: {
+    flexShrink: 1, textAlign: "center",
     fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.body,
+    fontSize: 14,
   },
   header: { alignItems: "flex-start", flexDirection: "row", gap: spacing.sm },
   heading: { flex: 1, gap: 4 },
@@ -594,6 +561,8 @@ const styles = StyleSheet.create({
     fontSize: typography.size.tiny,
   },
   invoiceAmountValue: {
+    textAlign: "right",
+    fontVariant: ["tabular-nums"],
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.small,
   },
@@ -603,16 +572,15 @@ const styles = StyleSheet.create({
     fontSize: typography.size.tiny,
   },
   invoiceIdentity: { flex: 1, gap: 2 },
-  invoiceList: { gap: spacing.sm },
+  invoiceList: { gap: 0 },
   invoiceName: {
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.small,
   },
   invoiceRow: {
-    borderRadius: radii.sm,
-    borderWidth: 1,
+    borderBottomWidth: 1,
     gap: spacing.sm,
-    padding: spacing.sm,
+    paddingVertical: spacing.sm,
   },
   invoiceRowHeader: {
     alignItems: "flex-start",
@@ -644,21 +612,27 @@ const styles = StyleSheet.create({
     fontSize: typography.size.body,
   },
   startSaleButton: {
+    flexDirection: "row", gap: 8,
+    flexGrow: 1,
+    flexBasis: 0,
+    minHeight: 44,
     alignItems: "center",
     borderRadius: radii.md,
     justifyContent: "center",
-    padding: spacing.md,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   startSaleButtonLabel: {
+    flexShrink: 1, textAlign: "center",
     fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.body,
+    fontSize: 14,
   },
   screen: { flex: 1 },
   subtitle: {
     fontFamily: typography.fontFamily.regular,
-    fontSize: typography.size.small,
+    fontSize: 12,
   },
-  summaryGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  summaryGrid: { gap: 16 },
   summaryLabel: {
     fontFamily: typography.fontFamily.medium,
     fontSize: typography.size.tiny,
@@ -668,15 +642,13 @@ const styles = StyleSheet.create({
     fontSize: typography.size.tiny,
   },
   summaryText: {
+    fontVariant: ["tabular-nums"],
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.small,
   },
   summaryValue: {
     borderRadius: radii.md,
-    flexBasis: "47%",
-    flexGrow: 1,
     gap: 4,
-    padding: spacing.sm,
   },
   title: {
     fontFamily: typography.fontFamily.semibold,

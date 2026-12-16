@@ -1,5 +1,5 @@
 import { PropsWithChildren, ReactNode } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { IconButton, Text } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,6 +9,7 @@ import { radii, spacing, typography } from "@/theme/tokens";
 /** A bottom sheet for pickers and confirmations: title, scrolling body, fixed footer. */
 export function Sheet({
   visible,
+  maxWidth,
   title,
   description,
   footer,
@@ -16,18 +17,21 @@ export function Sheet({
   children,
 }: PropsWithChildren<{
   visible: boolean;
+  maxWidth?: number;
   title: string;
   description?: string;
   footer?: ReactNode;
   onClose: () => void;
 }>) {
   const { palette } = useAppearance();
+  const { width } = useWindowDimensions();
+  const centered = Boolean(maxWidth && width >= 768);
   const insets = useSafeAreaInsets();
   return (
     <Modal animationType="slide" onRequestClose={onClose} transparent visible={visible}>
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.fill}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.fill, centered && { justifyContent: "center", alignItems: "center" }]}>
         <Pressable accessibilityLabel="Close" onPress={onClose} style={[styles.scrim, { backgroundColor: palette.scrim }]} />
-        <View style={[styles.panel, { backgroundColor: palette.background, paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
+        <View style={[styles.panel, centered && { width: maxWidth, borderRadius: radii.lg }, { backgroundColor: palette.background, paddingBottom: Math.max(insets.bottom, spacing.md) }]}>
           <View style={styles.header}>
             <View style={styles.titles}>
               <Text style={[styles.title, { color: palette.onSurface }]}>{title}</Text>

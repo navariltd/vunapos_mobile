@@ -78,7 +78,9 @@ export function CustomerAddressBook({
 					</Text>
 					{online && row.can_edit && row.form && (
 						<Button
-							accessibilityLabel={`Edit ${row.name}`}
+							textColor={palette.onSurfaceMuted}
+              style={{ alignSelf: "flex-start" }}
+              accessibilityLabel={`Edit ${row.name}`}
 							onPress={() => edit({ form: row.form!, row })}
 						>
 							Edit address
@@ -92,7 +94,7 @@ export function CustomerAddressBook({
 				</Text>
 			)}
 			{online && details.can_add_address && details.new_address_form && (
-				<Button onPress={() => edit({ form: details.new_address_form! })}>
+				<Button textColor={palette.onSurfaceMuted} style={{ alignSelf: "flex-start" }} onPress={() => edit({ form: details.new_address_form! })}>
 					Add address
 				</Button>
 			)}

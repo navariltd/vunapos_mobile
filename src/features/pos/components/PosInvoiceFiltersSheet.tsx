@@ -1,3 +1,4 @@
+import { MobileField } from "@/components/forms/MobileField";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -406,8 +407,8 @@ export function PosInvoiceFiltersSheet({
                 {!draftInvoices ? <Pressable accessibilityRole="button" accessibilityState={{expanded:moreFilters}} onPress={() => setMoreFilters(value => !value)} style={{minHeight:44,justifyContent:"center"}}><Text style={{color:palette.onSurfaceMuted,fontSize:12}}>More filters{filters.invoice || filters.customer ? " · Active" : ""}</Text></Pressable> : null}
               </> : null}
               {!compact || moreFilters ? <>
-              <Text style={styles.label}>Invoice number</Text>
-              <TextInput
+              <MobileField label={<Text style={styles.label}>Invoice number</Text>}>
+<TextInput
                 accessibilityLabel="Filter by invoice number"
                 autoCapitalize="characters"
                 onChangeText={(value) => onChange("invoice", value)}
@@ -416,9 +417,10 @@ export function PosInvoiceFiltersSheet({
                 style={styles.input}
                 value={filters.invoice}
               />
+</MobileField>
 
-              <Text style={styles.label}>Customer ID</Text>
-              <TextInput
+              <MobileField label={<Text style={styles.label}>Customer ID</Text>}>
+<TextInput
                 accessibilityLabel="Filter by customer ID"
                 autoCapitalize="none"
                 onChangeText={(value) => onChange("customer", value)}
@@ -427,6 +429,7 @@ export function PosInvoiceFiltersSheet({
                 style={styles.input}
                 value={filters.customer}
               />
+</MobileField>
               </> : null}
               {!compact ? <>
               <Text style={styles.label}>Date range</Text>

@@ -1,3 +1,4 @@
+import { MobileField } from "@/components/forms/MobileField";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -1544,8 +1545,8 @@ export function PosCheckoutScreen({
                 </Text>
               </View>
             </View>
-            <Text style={styles.fieldLabel}>Points to redeem</Text>
-            <View style={styles.loyaltyInputRow}>
+            <MobileField label={<Text style={styles.fieldLabel}>Points to redeem</Text>}>
+<View style={styles.loyaltyInputRow}>
               <TextInput
                 accessibilityLabel="Loyalty points to redeem"
                 editable
@@ -1594,6 +1595,7 @@ export function PosCheckoutScreen({
                 )}
               </Pressable>
             </View>
+</MobileField>
             {loyaltyInputError ? (
               <Text style={styles.errorText}>
                 Enter between 1 and {maximumLoyaltyPoints.toLocaleString()}{" "}
@@ -1696,10 +1698,10 @@ export function PosCheckoutScreen({
                       </View>
                       {needsReference ? (
                         <View style={styles.paymentReference}>
-                          <Text style={styles.fieldLabel}>
+                          <MobileField label={<Text style={styles.fieldLabel}>
                             Transaction reference
-                          </Text>
-                          <TextInput
+                          </Text>}>
+<TextInput
                             accessibilityLabel={`${mode.mode_of_payment} transaction reference`}
                             autoCapitalize="characters"
                             onChangeText={(referenceNo) =>
@@ -1713,10 +1715,11 @@ export function PosCheckoutScreen({
                             style={styles.input}
                             value={reference?.referenceNo ?? ""}
                           />
-                          <Text style={styles.fieldLabel}>
+</MobileField>
+                          <MobileField label={<Text style={styles.fieldLabel}>
                             Transaction date
-                          </Text>
-                          <Pressable
+                          </Text>}>
+<Pressable
                             accessibilityLabel={`Choose ${mode.mode_of_payment} transaction date`}
                             onPress={() =>
                               setReferenceDateMode(mode.mode_of_payment)
@@ -1732,6 +1735,7 @@ export function PosCheckoutScreen({
                               {formatDate(reference?.referenceDate || today())}
                             </Text>
                           </Pressable>
+</MobileField>
                         </View>
                       ) : null}
                     </View>
@@ -1857,8 +1861,8 @@ export function PosCheckoutScreen({
                 </View>
                 {isCreditSale ? (
                   <>
-                    <Text style={styles.fieldLabel}>Payment due date</Text>
-                    <Pressable
+                    <MobileField label={<Text style={styles.fieldLabel}>Payment due date</Text>}>
+<Pressable
                       accessibilityLabel="Choose credit sale due date"
                       onPress={() => setIsDueDatePickerVisible(true)}
                       style={styles.datePickerButton}
@@ -1872,6 +1876,7 @@ export function PosCheckoutScreen({
                         {formatDate(dueDate)}
                       </Text>
                     </Pressable>
+</MobileField>
                     {isDueDatePickerVisible ? (
                       <DateTimePicker
                         minimumDate={dateFromInput(postingDate)}
@@ -1905,8 +1910,8 @@ export function PosCheckoutScreen({
               Optionally add the walk-in customer’s PIN or Tax ID to this
               transaction.
             </Text>
-            <Text style={styles.fieldLabel}>Customer Tax ID</Text>
-            <TextInput
+            <MobileField label={<Text style={styles.fieldLabel}>Customer Tax ID</Text>}>
+<TextInput
               accessibilityLabel="Customer Tax ID"
               autoCapitalize="characters"
               maxLength={140}
@@ -1918,6 +1923,7 @@ export function PosCheckoutScreen({
               style={styles.input}
               value={checkoutTaxId}
             />
+</MobileField>
           </View>
         ) : null}
 
@@ -2135,11 +2141,12 @@ export function PosCheckoutScreen({
                 </Pressable>
               </View>
               <View style={{ gap: spacing.xs }}>
-              <Text style={[styles.fieldLabel, { marginTop: 0 }]}>Amount ({currency})</Text>
-              <TextInput accessibilityLabel="Gateway payment amount" editable={!gatewayLocked}
+              <MobileField label={<Text style={[styles.fieldLabel, { marginTop: 0 }]}>Amount ({currency})</Text>}>
+<TextInput accessibilityLabel="Gateway payment amount" editable={!gatewayLocked}
                 inputMode="decimal" keyboardType="decimal-pad" style={[styles.input, { backgroundColor: palette.surface, fontVariant: ["tabular-nums"] }]}
                 value={paymentAmounts[activeGatewayMode.mode_of_payment] || ""}
                 onChangeText={amount => setPaymentAmounts(current => ({...current,[activeGatewayMode.mode_of_payment]:amount}))}/>
+</MobileField>
               </View>
               {!validGatewayAmount && <Text style={styles.errorText}>Enter an amount above zero and no more than {formatCurrency(gatewayMaximum / currencyScale(precision),currency,precision)}.</Text>}
               {activeGatewayLink && <View style={{ gap: spacing.xs / 2 }} accessibilityLiveRegion="polite">
@@ -2151,8 +2158,8 @@ export function PosCheckoutScreen({
               <View style={styles.gatewayInteraction}>
                 {gatewayMethod === "STK" ? (
                   <>
-                    <Text style={[styles.fieldLabel, { marginTop: 0 }]}>Customer phone number</Text>
-                    <TextInput
+                    <MobileField label={<Text style={[styles.fieldLabel, { marginTop: 0 }]}>Customer phone number</Text>}>
+<TextInput
                       accessibilityLabel="Gateway customer phone number"
                       editable={
                         !gatewayPayment.isWorking && !isActiveGatewayPending
@@ -2165,16 +2172,17 @@ export function PosCheckoutScreen({
                       style={[styles.input, { backgroundColor: palette.surface }]}
                       value={gatewayPhone}
                     />
+</MobileField>
                     {gatewayPhoneError ? (
                       <Text style={styles.errorText}>{gatewayPhoneError}</Text>
                     ) : null}
                   </>
                 ) : (
                   <>
-                    <Text style={[styles.fieldLabel, { marginTop: 0 }]}>
+                    <MobileField label={<Text style={[styles.fieldLabel, { marginTop: 0 }]}>
                       Reference, name or phone
-                    </Text>
-                    <View style={styles.c2bSearchRow}>
+                    </Text>}>
+<View style={styles.c2bSearchRow}>
                       <TextInput
                         accessibilityLabel="Search C2B payments"
                         autoCapitalize="characters"
@@ -2208,6 +2216,7 @@ export function PosCheckoutScreen({
                         )}
                       </Pressable>
                     </View>
+</MobileField>
                     {!hasC2bSearched && c2bQuery.trim().length < 3 && <Text style={styles.cardHint}>Enter at least 3 characters.</Text>}
                     {c2bResults.length ? (
                       <View style={styles.c2bResults}>

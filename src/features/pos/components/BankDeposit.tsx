@@ -1,9 +1,10 @@
+import { CashMovementConfirmation } from "./CashMovementConfirmation";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Modal } from "react-native";
+import { Keyboard, Pressable } from "react-native";
 import { Button, Checkbox, Text, TextInput } from "react-native-paper";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Sheet } from "@/features/restaurant/components/Sheet";
 import storage from "expo-sqlite/kv-store";
-import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { newId } from "@/features/restaurant/logic/ids";
 import {
@@ -11,8 +12,7 @@ import {
 	getFrappeMethod,
 	postFrappeJsonMethod,
 } from "@/services/frappeClient";
-import { useAppearance } from "@/theme/AppearanceProvider";
-import { spacing } from "@/theme/tokens";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { formatPosCurrency } from "../currency";
 import { currencyScale, totalToMinorUnits } from "../paymentAllocation";
 
@@ -91,7 +91,7 @@ export function BankDeposit({
 		profile,
 		cashier,
 	]);
-	const { palette } = useAppearance(),
+	const palette = useSellingPalette(),
 		toast = useToast();
 	const [initial] = useState(() => {
 		try {
@@ -100,6 +100,7 @@ export function BankDeposit({
 			return { attempt: null, broken: true };
 		}
 	});
+	const [confirmation, setConfirmation] = useState<Attempt | null>(null);
 	const [pending, savePending] = useState(initial.attempt);
 	const [open, setOpen] = useState(false),
 		[version, reload] = useState(0);
@@ -253,139 +254,206 @@ export function BankDeposit({
 			bank,
 			currency,
 		};
-		Alert.alert(
-			pending ? "Retry original deposit?" : "Record bank deposit?",
-			money(attempt.total) +
-				" · " +
-				attempt.command.drops.length +
-				" handover(s)\n" +
-				safe +
-				" → " +
-				bank +
-				"\nBank slip: " +
-				attempt.command.reference,
-			[
-				{ text: "Cancel", style: "cancel" },
-				{
-					text: pending ? "Retry" : "Record",
-					onPress: () => void send(attempt),
-				},
-			],
-		);
+		Keyboard.dismiss();
+		setConfirmation(attempt);
 	}
 	return (
 		<>
-			<Button
-				disabled={disabled || initial.broken || !!mismatch}
+			<Pressable
+				accessibilityRole="button"
+				accessibilityLabel={
+					pending ? "Review unconfirmed deposit" : "Bank deposit"
+				}
+				accessibilityState={{
+					disabled: !!(disabled || initial.broken || !!mismatch),
+				}}
+				disabled={!!(disabled || initial.broken || !!mismatch)}
 				onPress={() => setOpen(true)}
+				style={{
+					flex: 1,
+					minHeight: 44,
+					flexDirection: "row",
+					alignItems: "center",
+					justifyContent: "center",
+					gap: 8,
+					padding: 10,
+					borderWidth: 1,
+					borderColor: palette.navSelected,
+					backgroundColor: palette.navSelected,
+					borderRadius: 8,
+					opacity: disabled || initial.broken || !!mismatch ? 0.5 : 1,
+				}}
 			>
-				{pending ? "Review unconfirmed deposit" : "Record bank deposit"}
-			</Button>
+				<MaterialCommunityIcons
+					name="bank-outline"
+					size={18}
+					color={palette.primary}
+				/>
+				<Text
+					style={{
+						flexShrink: 1,
+						textAlign: "center",
+						fontSize: 14,
+						fontWeight: "600",
+						color: palette.primary,
+					}}
+				>
+					{pending ? "Review unconfirmed deposit" : "Bank deposit"}
+				</Text>
+			</Pressable>
 			{initial.broken || mismatch ? (
 				<Text>
 					Check the previous deposit in Desk before recording another.
 				</Text>
 			) : null}
 			{open ? (
-				<Modal visible animationType="slide" onRequestClose={close}>
-					<SafeAreaView
-						style={{ flex: 1, backgroundColor: palette.background }}
-					>
-						<KeyboardAwareFormScroll
-							contentContainerStyle={{ padding: spacing.md, gap: spacing.sm }}
-						>
-							<Text variant="headlineSmall">Bank deposit</Text>
-							<Text>
-								{safe} → {bank}
-							</Text>
-							{pending ? (
-								<>
-									<Text variant="titleMedium">Original handovers</Text>
-									<Text>{pending.command.drops.join(", ")}</Text>
-								</>
-							) : listError ? (
-								<>
-									<Text accessibilityRole="alert">{listError}</Text>
-									<Button disabled={disabled} onPress={refreshList}>
-										Refresh handovers
-									</Button>
-								</>
-							) : !rows ? (
-								<Text>
-									{disabled
-										? "Reconnect to load handovers."
-										: "Loading handovers…"}
-								</Text>
-							) : !rows.length ? (
-								<Text>
-									No handovers are waiting to be banked from this safe.
-								</Text>
-							) : (
-								<>
-									<Text variant="titleMedium">Select handovers</Text>
-									{rows.map((r) => (
-										<Checkbox.Item
-											key={r.name}
-											label={
-												r.name +
-												" · " +
-												money(Number(r.amount)) +
-												"\n" +
-												[r.cashier, r.pos_profile, r.bag_reference]
-													.filter(Boolean)
-													.join(" · ")
-											}
-											status={
-												selected.includes(r.name) ? "checked" : "unchecked"
-											}
-											disabled={disabled || busy}
-											onPress={() =>
-												select((old) =>
-													old.includes(r.name)
-														? old.filter((n) => n !== r.name)
-														: [...old, r.name],
-												)
-											}
-										/>
-									))}
-								</>
-							)}
-							{pending || rows?.length ? (
-								<>
-									<TextInput
-										mode="outlined"
-										label="Bank slip reference"
-										value={pending?.command.reference ?? reference}
-										maxLength={140}
-										disabled={!!pending || busy}
-										onChangeText={setReference}
-									/>
-									<Text variant="titleMedium">
-										{pending?.command.drops.length ?? selected.length} selected
-										· {money(total)}
-									</Text>
-									<Button
-										mode="contained"
-										loading={busy}
-										disabled={
-											busy ||
-											disabled ||
-											!!mismatch ||
-											(!pending && (!reference.trim() || !selected.length))
-										}
-										onPress={review}
-									>
-										{pending ? "Retry same deposit" : "Review deposit"}
-									</Button>
-								</>
-							) : null}
-							{notice ? <Text accessibilityRole="alert">{notice}</Text> : null}
-							<Button disabled={busy} onPress={close}>
-								Back
+				<Sheet
+					visible
+					keyboardAware
+					maxWidth={560}
+					title="Bank deposit"
+					description={`${safe} → ${bank}`}
+					onClose={close}
+					footer={
+						<>
+							<Button
+								disabled={busy}
+								textColor={palette.onSurface}
+								onPress={close}
+							>
+								Cancel
 							</Button>
-						</KeyboardAwareFormScroll>
-					</SafeAreaView>
-				</Modal>
+							{pending || rows?.length ? (
+								<Button
+									mode="contained"
+									buttonColor={palette.primary}
+									textColor={palette.onPrimary}
+									contentStyle={{ minHeight: 48 }}
+									style={{ borderRadius: 8, flex: 1 }}
+									loading={busy}
+									disabled={
+										busy ||
+										disabled ||
+										!!mismatch ||
+										(!pending && (!reference.trim() || !selected.length))
+									}
+									onPress={review}
+								>
+									{pending ? "Retry same deposit" : "Review deposit"}
+								</Button>
+							) : null}
+						</>
+					}
+				>
+					{pending ? (
+						<>
+							<Text variant="titleMedium">Original handovers</Text>
+							<Text>{pending.command.drops.join(", ")}</Text>
+						</>
+					) : listError ? (
+						<>
+							<Text accessibilityRole="alert" style={{ color: palette.error }}>
+								{listError}
+							</Text>
+							<Button disabled={disabled} onPress={refreshList}>
+								Refresh handovers
+							</Button>
+						</>
+					) : !rows ? (
+						<Text>
+							{disabled ? "Reconnect to load handovers." : "Loading handovers…"}
+						</Text>
+					) : !rows.length ? (
+						<Text>No handovers are waiting to be banked from this safe.</Text>
+					) : (
+						<>
+							<Text variant="titleMedium">Select handovers</Text>
+							{rows.map((r) => (
+								<Checkbox.Item
+									key={r.name}
+									position="leading"
+									color={palette.primary}
+									labelStyle={{ fontSize: 13, textAlign: "left" }}
+									style={{
+										borderBottomWidth: 1,
+										borderBottomColor: palette.border,
+										backgroundColor: selected.includes(r.name)
+											? palette.navSelected
+											: palette.surface,
+									}}
+									label={
+										r.name +
+										" · " +
+										money(Number(r.amount)) +
+										"\n" +
+										[r.cashier, r.pos_profile, r.bag_reference]
+											.filter(Boolean)
+											.join(" · ")
+									}
+									status={selected.includes(r.name) ? "checked" : "unchecked"}
+									disabled={disabled || busy}
+									onPress={() =>
+										select((old) =>
+											old.includes(r.name)
+												? old.filter((n) => n !== r.name)
+												: [...old, r.name],
+										)
+									}
+								/>
+							))}
+						</>
+					)}
+					{pending || rows?.length ? (
+						<>
+							<TextInput
+								mode="outlined"
+								dense
+								activeOutlineColor={palette.primary}
+								outlineColor={palette.border}
+								style={{ backgroundColor: palette.surface }}
+								label="Bank slip reference"
+								value={pending?.command.reference ?? reference}
+								maxLength={140}
+								disabled={!!pending || busy}
+								onChangeText={setReference}
+							/>
+							<Text
+								variant="titleMedium"
+								style={{ fontVariant: ["tabular-nums"], paddingVertical: 12 }}
+							>
+								{pending?.command.drops.length ?? selected.length} selected ·{" "}
+								{money(total)}
+							</Text>
+						</>
+					) : null}
+					{notice ? (
+						<Text accessibilityRole="alert" style={{ color: palette.error }}>
+							{notice}
+						</Text>
+					) : null}
+
+					{confirmation && (
+						<CashMovementConfirmation
+							title={pending ? "Retry bank deposit?" : "Confirm bank deposit"}
+							amount={money(confirmation.total)}
+							details={
+								confirmation.command.drops.length +
+								" handover(s)\n" +
+								confirmation.safe +
+								" → " +
+								confirmation.bank +
+								"\nBank slip: " +
+								confirmation.command.reference
+							}
+							retry={!!pending}
+							onCancel={() => setConfirmation(null)}
+							onConfirm={() => {
+								setConfirmation(null);
+								void send(confirmation);
+							}}
+						/>
+					)}
+				</Sheet>
 			) : null}
 		</>
 	);

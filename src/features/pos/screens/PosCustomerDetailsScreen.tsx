@@ -429,10 +429,10 @@ export function PosCustomerDetailsScreen({
         ) : null}
       </DetailCard></View>
 
-      <View style={{ flex: 1 }}>{details.data.addresses && bootstrap.data ? <DetailCard title="Addresses">
+      <View style={{ flex: 1 }}>{details.data.addresses && bootstrap.data ? <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
         <CustomerAddressBook key={JSON.stringify([customer, bootstrap.data.pos_profile.name])} details={details.data}
           profile={bootstrap.data.pos_profile.name} online={!isOffline} refresh={details.reload} />
-      </DetailCard> : <DetailCard title="Primary address">
+      </View> : <DetailCard title="Primary address">
         <Text style={[styles.detailText, { color: palette.onSurfaceMuted }]}>
           {address || "No permitted primary address available."}
         </Text>

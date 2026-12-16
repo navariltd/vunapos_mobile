@@ -408,8 +408,8 @@ export function PosWorkspaceScreen() {
       onTabChange={tab => { setOpenHeld(false); changeTab(tab); }}
       orderType={orderType}
       paymentsEnabled={allowsCustomerPayments}
-      showBottomNavigation={sessionReady && !returnInvoiceName && !checkoutVisible && !cartVisible && !salespersonLocked}
-      showHeader={!checkoutVisible}
+      showBottomNavigation={sessionReady && !(selectedInvoice && selectedInvoice.doctype !== "Sales Order") && !returnInvoiceName && !checkoutVisible && !cartVisible && !salespersonLocked}
+      showHeader={!checkoutVisible && !(selectedInvoice && selectedInvoice.doctype !== "Sales Order")}
     >
       {sessionUnavailable && !preserveWorkspaceBehindSessionGate ? (
         sessionGate

@@ -123,6 +123,10 @@ describe("PosInvoiceDetailsScreen", () => {
           },
         ],
         name: "POS-INV-0001",
+        cashier: "QA Cashier",
+        pos_profile: "POS-001",
+        opening_entry: "POS-OPE-001",
+        warehouse: "Depot Warehouse",
         payment_entries: [
           {
             allocated_amount: 150,
@@ -180,18 +184,45 @@ describe("PosInvoiceDetailsScreen", () => {
     expect(screen.getByText("ITEM-BATCHED")).toBeTruthy();
     expect(screen.getByText("3 Nos · KES 125.00")).toBeTruthy();
     expect(screen.getByText("KES 375.00")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Item details ITEM-BATCHED"));
+    await fireEvent.press(screen.getByLabelText("Item details ITEM-LEGACY"));
     expect(
       screen.getByText("Batch · BATCH-001 (2), BATCH-002 (1)"),
     ).toBeTruthy();
     expect(screen.getByText("Batch · LEGACY-BATCH")).toBeTruthy();
     expect(screen.queryByText("Batch ·")).toBeNull();
-    expect(screen.queryByText("POS audit")).toBeNull();
+    expect(screen.getByText("POS audit")).toBeTruthy();
     expect(screen.getByLabelText("Print receipt")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("More invoice actions"));
     expect(screen.getByLabelText("Share receipt")).toBeTruthy();
     expect(screen.getByLabelText("Open in Desk")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Close"));
     expect(screen.getByLabelText("Return items")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Return items"));
     expect(onStartReturn).toHaveBeenCalledWith("POS-INV-0001");
+  });
+
+  it("reveals the complete POS audit without truncating references", async () => {
+    const screen = await render(<PosInvoiceDetailsScreen invoiceName="POS-INV-0001" onBack={onBack} onOpenReturn={onOpenReturn}/>);
+    expect(screen.queryByText("POS-OPE-001")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("POS audit"));
+    expect(screen.getByText("POS-OPE-001")).toBeTruthy();
+    expect(screen.getByText("Depot Warehouse")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("POS audit"));
+    expect(screen.queryByText("POS-OPE-001")).toBeNull();
+  });
+
+  it("does not offer payment when the profile disallows it or the balance is paid", async () => {
+    const bootstrap = mockUsePosBootstrap();
+    mockUsePosBootstrap.mockReturnValue({...bootstrap,data:{...bootstrap.data!,pos_profile:{...bootstrap.data!.pos_profile,allow_customer_payments:false}}});
+    const screen = await render(<PosInvoiceDetailsScreen invoiceName="POS-INV-0001" onBack={onBack} onOpenReturn={onOpenReturn} onReceivePayment={onReceivePayment}/>);
+    expect(screen.queryByLabelText("Receive payment")).toBeNull();
+    expect(screen.getByLabelText("Print receipt")).toBeTruthy();
+    mockUsePosBootstrap.mockReturnValue(bootstrap);
+    const state = mockUsePosInvoiceDetails({invoiceName:"POS-INV-0001",posProfile:"POS-001"});
+    mockUsePosInvoiceDetails.mockReturnValue({...state,data:{...state.data!,totals:{grand_total:625,paid_amount:625,outstanding_amount:0}}});
+    await screen.rerender(<PosInvoiceDetailsScreen invoiceName="POS-INV-0001" onBack={onBack} onOpenReturn={onOpenReturn} onReceivePayment={onReceivePayment}/>);
+    expect(screen.queryByLabelText("Receive payment")).toBeNull();
   });
 
   it("uses the current POS Profile format for print and share actions", async () => {
@@ -228,6 +259,7 @@ describe("PosInvoiceDetailsScreen", () => {
     );
 
     await fireEvent.press(screen.getByLabelText("Print receipt"));
+    await fireEvent.press(screen.getByLabelText("More invoice actions"));
     await fireEvent.press(screen.getByLabelText("Share receipt"));
 
     expect(printReceipt).toHaveBeenCalledWith({
@@ -354,10 +386,11 @@ describe("PosInvoiceDetailsScreen", () => {
       />,
     );
 
-    expect(screen.getByText("Share")).toBeTruthy();
     expect(screen.getByTestId("receipt-print-loading")).toBeTruthy();
-    expect(screen.getByTestId("erp-next-opening")).toBeTruthy();
     expect(screen.queryByText("Print receipt")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("More invoice actions"));
+    expect(screen.getByText("Share")).toBeTruthy();
+    expect(screen.getByTestId("erp-next-opening")).toBeTruthy();
     expect(screen.queryByText("Open in Desk")).toBeNull();
   });
 
@@ -468,6 +501,7 @@ describe("PosInvoiceDetailsScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByLabelText("More invoice actions"));
     await fireEvent.press(screen.getByLabelText("View customer"));
 
     expect(onOpenCustomer).toHaveBeenCalledWith("CUST-001");
@@ -486,6 +520,7 @@ describe("PosInvoiceDetailsScreen", () => {
       />,
     );
 
+    await fireEvent.press(screen.getByLabelText("More invoice actions"));
     await fireEvent.press(screen.getByLabelText("Start new sale"));
 
     expect(onStartSale).toHaveBeenCalledWith({

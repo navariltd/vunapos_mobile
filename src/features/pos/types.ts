@@ -466,6 +466,8 @@ export type PosInvoiceHistoryFilters = {
 };
 
 export type PosInvoiceHistoryPayment = {
+  reference_no?: string;
+  transaction_date?: string;
   amount: number;
   ke_payment_request?: string;
   mode_of_payment: string;
@@ -521,6 +523,8 @@ export type PosInvoiceDetail = {
   selling_price_list?: string | null;
   taxes?: PosInvoiceDetailTax[];
   totals: {
+    total_taxes_and_charges?: number;
+    change_amount?: number;
     grand_total?: number;
     net_total?: number;
     outstanding_amount?: number;
@@ -564,6 +568,11 @@ export type PosCreatedInvoiceReturn = {
 };
 
 export type PosInvoiceDetailItem = {
+  serial_allocations?: { serial_no: string; batch_no?: string | null }[];
+  warehouse?: string;
+  discount_amount?: number;
+  discount_percentage?: number;
+  item_note?: string | null;
   amount: number;
   batch_allocations?: PosInvoiceBatchAllocation[];
   batch_no?: string | null;

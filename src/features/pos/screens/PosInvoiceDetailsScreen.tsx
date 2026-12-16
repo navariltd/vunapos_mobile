@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
 
+import { PosInvoiceDocumentView } from "@/features/pos/components/PosInvoiceDocumentView";
 import { PosErpNextRecordLink } from "@/features/pos/components/PosErpNextRecordLink";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { PosFixedPageHeader } from "@/features/pos/components/PosFixedPageHeader";
@@ -241,6 +242,72 @@ export function PosInvoiceDetailsScreen({
     invoice.can_edit !== false &&
     onEditDraft,
   );
+
+  const workflowModal = (
+      <Modal
+        animationType="fade"
+        onRequestClose={() => setWorkflowActionsVisible(false)}
+        transparent
+        visible={workflowActionsVisible}
+      >
+        <View style={styles.workflowModalBackdrop}>
+          <Pressable
+            accessibilityLabel="Dismiss workflow actions"
+            onPress={() => setWorkflowActionsVisible(false)}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.workflowModalCard}>
+            <Text style={styles.workflowModalTitle}>Actions</Text>
+            {workflowActions.actions.map((transition) => (
+              <Pressable
+                accessibilityLabel={`Apply workflow action ${transition.action}`}
+                disabled={Boolean(workflowActions.isApplying)}
+                key={transition.action}
+                onPress={() =>
+                  void workflowActions
+                    .apply(transition.action)
+                    .then((applied) => {
+                      if (!applied) return;
+                      setWorkflowActionsVisible(false);
+                      details.reload();
+                    })
+                }
+                style={styles.workflowActionOption}
+              >
+                <Text style={styles.workflowActionOptionLabel}>
+                  {workflowActions.isApplying === transition.action
+                    ? "Applying…"
+                    : transition.action}
+                </Text>
+                <Text style={styles.workflowActionNextState}>
+                  {transition.next_state}
+                </Text>
+              </Pressable>
+            ))}
+            <Pressable
+              onPress={() => setWorkflowActionsVisible(false)}
+              style={styles.workflowModalCancel}
+            >
+              <Text style={styles.workflowModalCancelLabel}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+  );
+  if (!isSalesOrder) return <>
+    <PosInvoiceDocumentView
+      invoice={invoice} currency={currency} precision={precision} printFormat={bootstrap.data?.pos_profile.print_format}
+      onBack={onBack}
+      onEdit={canEditDraft ? () => onEditDraft!({doctype: invoice.doctype, name: invoice.name}) : undefined}
+      onReceive={canReceivePayment ? () => onReceivePayment!({customer: invoiceCustomer!, customerName: invoice.customer_name || invoiceCustomer!}, invoice.name) : undefined}
+      onReturn={canStartReturn && onStartReturn ? () => onStartReturn(invoice.name) : undefined}
+      onCustomer={invoiceCustomer && onOpenCustomer ? () => onOpenCustomer(invoiceCustomer) : undefined}
+      onNewSale={invoiceCustomer && onStartSale ? () => onStartSale({customer: invoiceCustomer, customerName: invoice.customer_name || invoiceCustomer}) : undefined}
+      onOpenReturn={onOpenReturn} onOpenPayment={onOpenPaymentEntry} workflowError={workflowActions.error}
+      workflowAction={canRunWorkflowAction ? <Pressable accessibilityLabel="Open workflow actions" disabled={Boolean(workflowActions.isApplying)} onPress={() => setWorkflowActionsVisible(true)} style={styles.editDraftButton}><Text style={styles.editDraftButtonLabel}>Actions</Text></Pressable> : null}
+    />
+    {workflowModal}
+  </>;
 
   return (
     <View style={styles.screen}>
@@ -618,55 +685,7 @@ export function PosInvoiceDetailsScreen({
         </DetailCard>
 
       </ScrollView>
-      <Modal
-        animationType="fade"
-        onRequestClose={() => setWorkflowActionsVisible(false)}
-        transparent
-        visible={workflowActionsVisible}
-      >
-        <View style={styles.workflowModalBackdrop}>
-          <Pressable
-            accessibilityLabel="Dismiss workflow actions"
-            onPress={() => setWorkflowActionsVisible(false)}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.workflowModalCard}>
-            <Text style={styles.workflowModalTitle}>Actions</Text>
-            {workflowActions.actions.map((transition) => (
-              <Pressable
-                accessibilityLabel={`Apply workflow action ${transition.action}`}
-                disabled={Boolean(workflowActions.isApplying)}
-                key={transition.action}
-                onPress={() =>
-                  void workflowActions
-                    .apply(transition.action)
-                    .then((applied) => {
-                      if (!applied) return;
-                      setWorkflowActionsVisible(false);
-                      details.reload();
-                    })
-                }
-                style={styles.workflowActionOption}
-              >
-                <Text style={styles.workflowActionOptionLabel}>
-                  {workflowActions.isApplying === transition.action
-                    ? "Applying…"
-                    : transition.action}
-                </Text>
-                <Text style={styles.workflowActionNextState}>
-                  {transition.next_state}
-                </Text>
-              </Pressable>
-            ))}
-            <Pressable
-              onPress={() => setWorkflowActionsVisible(false)}
-              style={styles.workflowModalCancel}
-            >
-              <Text style={styles.workflowModalCancelLabel}>Cancel</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+      {workflowModal}
     </View>
   );
 }

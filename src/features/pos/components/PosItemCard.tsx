@@ -11,6 +11,8 @@ import { memo } from "react";
 import { Text } from "react-native-paper";
 
 import { formatPosCurrency } from "@/features/pos/currency";
+import { formatVariantPrice } from "@/features/pos/variantPrice";
+import { cataloguePrice, catalogueTaxLabel } from "../cataloguePrice";
 import { AvailabilityBadge, CatalogueOffer } from "./CatalogueLabels";
 import { PosCatalogueItem } from "@/features/pos/types";
 import { useSellingPalette } from "@/theme/useSellingPalette";
@@ -31,14 +33,6 @@ type PosItemCardProps = {
   onAdd: (item: PosCatalogueItem) => void;
 };
 
-function taxLabel(item: PosCatalogueItem) {
-  const rate = item.item_tax?.inclusive
-    ? item.item_tax.inclusive_tax_rate
-    : item.item_tax?.exclusive_tax_rate;
-  if (rate !== undefined && rate !== null)
-    return `${item.item_tax?.inclusive ? "Incl." : "Excl."} · ${rate}%`;
-  return "Tax at checkout";
-}
 
 
 export const PosItemCard = memo(function PosItemCard({
@@ -128,18 +122,18 @@ export const PosItemCard = memo(function PosItemCard({
         >
           {item.item_code}
         </Text>
-            {!hidePricing && <Text style={[styles.taxLabel, { color: palette.onSurfaceMuted }]}>
-              {taxLabel(item)}
+            {!hidePricing && !item.has_variants && <Text style={[styles.taxLabel, { color: palette.onSurfaceMuted }]}>
+              {catalogueTaxLabel(item)}
             </Text>}
         <View style={styles.purchaseRow}>
           {!hidePricing && <View style={styles.priceArea}>
             <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
+              numberOfLines={item.has_variants ? undefined : 1}
+              adjustsFontSizeToFit={!item.has_variants}
               style={[styles.price, compact && styles.compactPrice, { color: palette.onSurface }]}
             >
-              {formatPosCurrency(
-                Number(item.rate || 0),
+              {item.has_variants ? formatVariantPrice(item, currency, currencyPrecision) : formatPosCurrency(
+                cataloguePrice(item),
                 currency,
                 currencyPrecision,
               )}
@@ -186,7 +180,7 @@ export const PosItemCard = memo(function PosItemCard({
             )}
           </Pressable>
         </View>
-        {!hidePricing && <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>}
+        {!hidePricing && !item.has_variants && <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>}
         {menuPresentation?.detail}
       </View>
     </Pressable>

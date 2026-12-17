@@ -4,6 +4,8 @@ import { memo } from "react";
 import { Text } from "react-native-paper";
 
 import { formatPosCurrency } from "@/features/pos/currency";
+import { formatVariantPrice } from "@/features/pos/variantPrice";
+import { cataloguePrice, catalogueTaxLabel } from "../cataloguePrice";
 import { AvailabilityBadge, CatalogueOffer } from "./CatalogueLabels";
 import { PosStockBalanceInfo } from "@/features/pos/components/PosStockBalanceInfo";
 import { formatAvailableStock } from "@/features/pos/stockBalance";
@@ -25,14 +27,6 @@ type PosItemListRowProps = {
   onAdd: (item: PosCatalogueItem) => void;
 };
 
-function taxLabel(item: PosCatalogueItem) {
-  const rate = item.item_tax?.inclusive
-    ? item.item_tax.inclusive_tax_rate
-    : item.item_tax?.exclusive_tax_rate;
-  if (rate !== undefined && rate !== null)
-    return `${item.item_tax?.inclusive ? "Incl." : "Excl."} · ${rate}%`;
-  return "Tax at checkout";
-}
 
 /** Compact profile-controlled catalogue presentation that retains full add context. */
 export const PosItemListRow = memo(function PosItemListRow({
@@ -107,19 +101,19 @@ export const PosItemListRow = memo(function PosItemListRow({
           {item.item_code}
           {item.stock_uom ? ` · ${item.stock_uom}` : ""}
         </Text>
-        {!hidePricing && <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
-          {taxLabel(item)}
+        {!hidePricing && !item.has_variants && <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
+          {catalogueTaxLabel(item)}
         </Text>}
       </View>
       <View style={styles.priceArea}>
         {!hidePricing && <Text style={[styles.price, { color: palette.onSurface }]}>
-          {formatPosCurrency(
-            Number(item.rate || 0),
+          {item.has_variants ? formatVariantPrice(item, currency, currencyPrecision) : formatPosCurrency(
+            cataloguePrice(item),
             currency,
             currencyPrecision,
           )}
         </Text>}
-        {!hidePricing && <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>}
+        {!hidePricing && !item.has_variants && <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>}
         {menuPresentation ? <><AvailabilityBadge item={item}/>{menuPresentation.detail}</> : (<View style={styles.quantityRow}>
           <Text numberOfLines={1}
             style={[

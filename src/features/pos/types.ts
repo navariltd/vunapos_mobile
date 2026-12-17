@@ -18,11 +18,14 @@ export type PosCatalogueItem = {
   barcode?: string | null;
   image?: string | null;
   has_variants?: boolean | number | null;
+  variant_price_range?: { min: number; max: number } | null;
   is_product_bundle?: boolean | number | null;
   is_stock_item?: boolean | number | null;
   item_code: string;
   item_name: string;
   item_tax?: {
+    tax_rate?: number | null;
+    gross_rate?: number | null;
     exclusive_tax_rate?: number | null;
     inclusive?: boolean | null;
     inclusive_tax_rate?: number | null;

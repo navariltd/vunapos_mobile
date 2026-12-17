@@ -40,9 +40,7 @@ export function MenuItemCard({
   const blocked = disabled || paused;
   const note = paused
     ? item.availability_reason || "Not available now"
-    : variants
-      ? "Choose an option"
-      : customizable
+    : !variants && customizable
         ? "Customisable"
         : null;
 
@@ -55,7 +53,7 @@ export function MenuItemCard({
     onAdd={onPress}
     menuPresentation={{
       disabled: blocked,
-      hint: note || "Adds this item to the order",
+      hint: note || (variants ? "Choose options" : "Adds this item to the order"),
       detail: <>
         {note && <Text variant="labelSmall" style={{ color: paused ? palette.error : palette.onSurfaceMuted }}>{note}</Text>}
         {quantity > 0 && <Text variant="labelSmall">{quantity} on order</Text>}

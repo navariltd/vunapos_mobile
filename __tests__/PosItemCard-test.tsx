@@ -5,6 +5,7 @@ jest.mock("react-native-paper", () => ({
 }));
 
 import { PosItemCard } from "@/features/pos/components/PosItemCard";
+import { PosItemListRow } from "@/features/pos/components/PosItemListRow";
 
 const item = {
   actual_qty: 8,
@@ -18,6 +19,27 @@ const item = {
 };
 
 describe("PosItemCard", () => {
+  it.each([PosItemCard, PosItemListRow])("displays server gross pricing and a comparable original price", async (Card) => {
+    const screen = await render(<Card currency="KES" onAdd={jest.fn()} item={{ ...item, rate: 100,
+      price_list_rate: 200, pricing_rule: { kind: "price" },
+      item_tax: { tax_rate: 16, gross_rate: 116, exclusive_tax_rate: 16, inclusive: false } }} />);
+    expect(screen.getByText("KES\u00a0116.00")).toBeTruthy();
+    expect(screen.getByText("KES\u00a0232.00")).toBeTruthy();
+  });
+  it.each([PosItemCard, PosItemListRow])("shows the authoritative variant range in either view", async (Card) => {
+    const onAdd = jest.fn();
+    const screen = await render(<Card currency="KES" item={{ ...item, has_variants: true, rate: 0, variant_price_range: { min: 156, max: 300 } }} onAdd={onAdd} />);
+    expect(screen.getByText("KES\u00a0156.00 – 300.00")).toBeTruthy();
+    expect(screen.queryByText("KES\u00a00.00")).toBeNull();
+    expect(screen.queryByText("Excl. · 16%")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Add Item with image"));
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ has_variants: true }));
+  });
+  it("retains real zero-priced items", async () => {
+    const screen = await render(<PosItemCard currency="KES" item={{ ...item, rate: 0 }} onAdd={jest.fn()} />);
+    expect(screen.getByText("KES\u00a00.00")).toBeTruthy();
+    expect(screen.queryByText("Choose options")).toBeNull();
+  });
   it("fits the full price on one line instead of splitting its digits", async () => {
     const screen = await render(
       <PosItemCard currency="KES" item={{ ...item, rate: 1300 }} onAdd={jest.fn()} />,

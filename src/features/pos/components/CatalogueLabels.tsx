@@ -4,6 +4,7 @@ import { useSellingPalette } from "@/theme/useSellingPalette";
 import type { PosCatalogueItem } from "../types";
 import { formatAvailableStock } from "../stockBalance";
 import { formatPosCurrency } from "../currency";
+import { catalogueOriginalPrice } from "../cataloguePrice";
 import { PosStockBalanceInfo } from "./PosStockBalanceInfo";
 
 export function AvailabilityBadge({item}:{item:PosCatalogueItem}) {
@@ -24,5 +25,5 @@ export function CatalogueOffer({item,currency,precision}:{item:PosCatalogueItem;
   const palette = useSellingPalette();
   if (item.pricing_rule?.kind==="product") return <Text variant="labelSmall">Free item offer</Text>;
   if (item.price_list_rate==null || item.rate==null || item.price_list_rate<=item.rate) return null;
-  return <Text variant="labelSmall" style={{color:palette.onSurfaceMuted,textDecorationLine:"line-through"}}>{formatPosCurrency(item.price_list_rate,currency,precision)}</Text>;
+  return <Text variant="labelSmall" style={{color:palette.onSurfaceMuted,textDecorationLine:"line-through"}}>{formatPosCurrency(catalogueOriginalPrice(item),currency,precision)}</Text>;
 }

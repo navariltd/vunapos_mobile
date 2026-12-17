@@ -169,6 +169,7 @@ export type MenuItemDTO = {
   actual_qty?: number;
   is_stock_item?: boolean | number;
   has_variants?: boolean | number;
+  variant_price_range?: { min: number; max: number } | null;
   variant_of?: string | null;
   barcode?: string | null;
   is_qsr?: boolean;

@@ -1,4 +1,5 @@
 import { MobileField } from "@/components/forms/MobileField";
+import { CheckoutPaymentControl } from "@/features/pos/components/CheckoutPaymentControl";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -1654,48 +1655,12 @@ export function PosCheckoutScreen({
                         other.mode_of_payment === mode.mode_of_payment ||
                         !paymentAmounts[other.mode_of_payment],
                     );
-                  const modeButton = (
-                    <Pressable
-                      accessibilityLabel={`Allocate all to ${mode.mode_of_payment}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ disabled: isCreditSale }}
-                      disabled={isCreditSale}
-                      onPress={() => selectPaymentMode(mode.mode_of_payment)}
-                      style={[
-                        styles.paymentModeButton,
-                        isAll && styles.paymentModeButtonActive,
-                      ]}
-                    >
-                      <MaterialCommunityIcons name="check" size={20}
-                        color={isAll ? palette.primary : palette.onSurface} />
-                    </Pressable>
-                  );
-                  const amountField = (
-                    <View style={styles.paymentAmountWrap}>
-                      <Text numberOfLines={1} style={styles.paymentBorderLabel}>{mode.mode_of_payment}</Text>
-                      <Text style={styles.currencyPrefix}>{currency}</Text>
-                      <TextInput
-                        accessibilityLabel={`${mode.mode_of_payment} amount`}
-                        accessibilityState={{ disabled: isCreditSale }}
-                        editable={!isCreditSale}
-                        inputMode="decimal"
-                        keyboardType="decimal-pad"
-                        onChangeText={(amountInput) =>
-                          setPaymentAmount(mode.mode_of_payment, amountInput)
-                        }
-                        placeholder={minorUnitsToInput(0, precision)}
-                        placeholderTextColor={palette.onSurfaceMuted}
-                        style={styles.paymentAmountInput}
-                        value={amount}
-                      />
-                    </View>
-                  );
                   return (
                     <View key={mode.mode_of_payment} style={styles.paymentMode}>
-                      <View style={styles.paymentModeRow}>
-                        {amountField}
-                        {modeButton}
-                      </View>
+                      <CheckoutPaymentControl mode={mode.mode_of_payment} amount={amount} currency={currency}
+                        disabled={isCreditSale} selected={isAll} placeholder={minorUnitsToInput(0, precision)}
+                        onChange={value => setPaymentAmount(mode.mode_of_payment, value)}
+                        onAllocate={() => selectPaymentMode(mode.mode_of_payment)} />
                       {needsReference ? (
                         <View style={styles.paymentReference}>
                           <MobileField label={<Text style={styles.fieldLabel}>

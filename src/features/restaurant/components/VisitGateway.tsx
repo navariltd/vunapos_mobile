@@ -13,6 +13,8 @@ import { newId } from "../logic/ids";
 import { visitReceipts } from "../logic/visitReceipts";
 import type { SessionBillDTO } from "../types";
 import { spacing } from "@/theme/tokens";
+import { GatewayDialogFrame } from "@/features/pos/components/GatewayDialogFrame";
+import { ChipRow } from "./ChipRow";
 
 export function VisitGateway({
 	bill,
@@ -46,6 +48,7 @@ export function VisitGateway({
 	const [error, setError] = useState("");
 	const [matches, setMatches] = useState<PosC2BGatewayPayment[]>([]);
 	const [busy, setBusy] = useState(false);
+	const [open, setOpen] = useState(false);
 	const lock = useRef(false);
 	const [saved, setSaved] = useState(() => {
 		try {
@@ -160,9 +163,9 @@ export function VisitGateway({
 	if (!modes.length && !links.length && !saved.attempt && !saved.broken)
 		return null;
 	const disabled = busy || stale || !r.canTakePayment || !r.shiftReady;
-	return (
+	const locked = busy || saved.broken || !!saved.attempt || links.some(link => !["Paid", "Authorized"].includes(link.status));
+	const content = (
 		<View style={{ gap: spacing.xs }}>
-			<Text variant="titleSmall">Electronic payments</Text>
 			{links.map((link) => (
 				<View key={link.name}>
 					<Text>
@@ -279,31 +282,28 @@ export function VisitGateway({
 										setMatches([]);
 									}}
 								>
-									Collect with {m.mode_of_payment}
+									{m.mode_of_payment}
 								</Button>
 							))}
 						{!!mode && !links.some((l) => l.mode_of_payment === mode) && (
 							<>
-								<Button
-									disabled={disabled}
-									onPress={() => {
-										setMethod(method === "prompt" ? "receipt" : "prompt");
-										setValue("");
-									}}
-								>
-									{method === "prompt"
-										? "Use an existing receipt instead"
-										: "Send a phone prompt instead"}
-								</Button>
+								<ChipRow accessibilityLabel="Payment method" activeKey={method}
+									chips={[{ key: "prompt", label: "STK Push", disabled }, { key: "receipt", label: "C2B Payment", disabled }]}
+									onChange={key => { if (disabled) return; setMethod(key as "prompt" | "receipt"); setValue(""); setMatches([]); }} />
 								<TextInput
-									label="Amount"
+									label={`Amount (${bill.session.currency || r.currency})`}
+									mode="outlined"
+									disabled={disabled}
 									keyboardType="decimal-pad"
 									value={amount}
 									onChangeText={setAmount}
 								/>
 								<TextInput
+									mode="outlined"
+									disabled={disabled}
+									keyboardType={method === "prompt" ? "phone-pad" : "default"}
 									label={
-										method === "prompt" ? "Customer phone" : "Receipt reference"
+										method === "prompt" ? "Customer phone number" : "Transaction reference"
 									}
 									value={value}
 									onChangeText={setValue}
@@ -351,13 +351,14 @@ export function VisitGateway({
 									</>
 								)}
 								<Button
+									mode="contained"
 									disabled={disabled || !value.trim()}
 									loading={busy}
 									onPress={() => void run(send)}
 								>
 									{method === "prompt"
-										? "Send payment prompt"
-										: "Attach receipt"}
+										? "Send payment request"
+										: "Confirm payment"}
 								</Button>
 							</>
 						)}
@@ -367,4 +368,9 @@ export function VisitGateway({
 			{!!error && <Text accessibilityRole="alert">{error}</Text>}
 		</View>
 	);
+	return <>
+		<Button mode="outlined" onPress={() => setOpen(true)}>Gateway payment</Button>
+		<GatewayDialogFrame visible={open || !!saved.attempt || saved.broken} channel={mode || modes.map(m => m.mode_of_payment).join(" · ")}
+			locked={locked} onClose={() => setOpen(false)}>{content}</GatewayDialogFrame>
+	</>;
 }

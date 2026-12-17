@@ -1,4 +1,5 @@
 import {
+	act,
 	fireEvent,
 	render,
 	screen,
@@ -7,7 +8,9 @@ import {
 import { VisitGateway } from "@/features/restaurant/components/VisitGateway";
 import { restaurantWrite } from "@/features/restaurant/api/restaurantClient";
 import type { SessionBillDTO } from "@/features/restaurant/types";
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 const mockStorage = new Map<string, string>();
+beforeEach(() => { mockStorage.clear(); jest.clearAllMocks(); });
 jest.mock("expo-sqlite/kv-store", () => ({
 	getItemSync: (k: string) => mockStorage.get(k) ?? null,
 	setItemSync: (k: string, v: string) => mockStorage.set(k, v),
@@ -66,4 +69,23 @@ it("after restarting, recovery only looks up the original key; it never sends a 
 		],
 	]);
 	expect(mockStorage.size).toBe(0);
+});
+
+it("uses the shared gateway frame and locks the attempt while sending", async () => {
+	let finish!: () => void;
+	jest.mocked(restaurantWrite).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({}); }));
+	const bill = { invoice: { totals: { grand_total: 400 } },
+		session: { name: "VISIT", customer: "CUST", currency: "KES" }, fingerprint: "current" } as SessionBillDTO;
+	await render(<VisitGateway bill={bill} refresh={jest.fn().mockResolvedValue(undefined)} onBusy={jest.fn()} onUncertain={jest.fn()} />);
+	await fireEvent.press(screen.getByText("Gateway payment"));
+	expect(screen.getByText("M-PESA payment")).toBeTruthy();
+	await fireEvent.press(screen.getByRole("button", { name: "Mobile" }));
+	await fireEvent.changeText(screen.getByDisplayValue(""), "0712345678");
+	await fireEvent.press(screen.getByText("Send payment request"));
+	expect(screen.getByLabelText("Close gateway payment").props.accessibilityState.disabled).toBe(true);
+	expect(restaurantWrite).toHaveBeenCalledTimes(1);
+	expect(restaurantWrite).toHaveBeenCalledWith(expect.anything(), "vunapos.api.gateway.initiate_stk_gateway_payment",
+		expect.objectContaining({ amount: 400, restaurant_session: "VISIT", bill_fingerprint: "current" }));
+	await act(async () => finish());
+	await waitFor(() => expect(mockStorage.size).toBe(0));
 });

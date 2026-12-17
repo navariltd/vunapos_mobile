@@ -12,15 +12,18 @@ function formatQuantity(value: number) {
 }
 
 /** The concise availability label uses the selected selling UOM when present. */
-export function formatAvailableStock(item: StockBalanceItem) {
+const compactStock = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+
+export function formatAvailableStock(item: StockBalanceItem, compact = false) {
+  const display = (qty: number) => compact && Math.abs(qty) >= 10000 ? compactStock.format(qty) : formatQuantity(qty);
   if (item.actual_qty === undefined || item.actual_qty === null) return "";
   const stockQty = Number(item.actual_qty || 0);
   const stockUom = item.stock_uom || "units";
   const salesUom = item.uom;
   const conversionFactor = Number(item.conversion_factor || 1);
   if (!salesUom || salesUom === stockUom || conversionFactor <= 1)
-    return `${formatQuantity(stockQty)} ${stockUom}`;
-  return `${formatQuantity(stockQty / conversionFactor)} ${salesUom}`;
+    return `${display(stockQty)} ${stockUom}`;
+  return `${display(stockQty / conversionFactor)} ${salesUom}`;
 }
 
 /** Full stock-UOM context shown on demand, matching the SPA's info tooltip. */

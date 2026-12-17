@@ -20,6 +20,7 @@ const ERROR_STATUSES = new Set<PosInvoiceStatus>([
 ]);
 
 const WARNING_STATUSES = new Set<PosInvoiceStatus>([
+  "Draft",
   "Awaiting Payment",
   "On Hold",
   "Partly Paid",

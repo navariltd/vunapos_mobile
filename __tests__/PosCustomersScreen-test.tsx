@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render } from "@testing-library/react-native";
 
 jest.mock("react-native-paper", () => ({
   Text: require("react-native").Text,
+  IconButton: ({ accessibilityLabel, onPress }: { accessibilityLabel: string; onPress: () => void }) => { const { Pressable } = require("react-native"); return <Pressable accessibilityLabel={accessibilityLabel} onPress={onPress} />; },
 }));
 
 jest.mock("react-native-safe-area-context", () => ({
@@ -148,14 +149,14 @@ describe("PosCustomersScreen", () => {
     expect(screen.getByText("ABC Corp")).toBeTruthy();
     expect(screen.getByText("accounts@example.com")).toBeTruthy();
     expect(screen.getByText("KES 1,200")).toBeTruthy();
-    expect(screen.getByText("Commercial")).toBeTruthy();
-    expect(screen.getByText("Company · Nairobi")).toBeTruthy();
-    expect(screen.getByText("42")).toBeTruthy();
-    expect(screen.getByText("10/09/2026")).toBeTruthy();
+    expect(screen.queryByText("Commercial")).toBeNull();
+    expect(screen.queryByText("Company · Nairobi")).toBeNull();
+    expect(screen.queryByText("42")).toBeNull();
+    expect(screen.queryByText("10/09/2026")).toBeNull();
     expect(screen.getByText("Restricted customer")).toBeTruthy();
-    expect(screen.getByText("Restricted")).toBeTruthy();
+    expect(screen.queryByText("Restricted")).toBeNull();
     expect(screen.getByText("Unavailable")).toBeTruthy();
-    expect(screen.getByText("No purchases")).toBeTruthy();
+    expect(screen.queryByText("No purchases")).toBeNull();
     expect(screen.getByTestId("customers-pagination")).toHaveStyle({
       alignSelf: "flex-end",
       flexDirection: "row",
@@ -323,7 +324,7 @@ describe("PosCustomersScreen", () => {
       25,
     );
 
-    await fireEvent.press(screen.getByText("Apply filters"));
+    await fireEvent.press(screen.getByText("Apply"));
     expect(mockUsePosCustomerDirectory).toHaveBeenLastCalledWith(
       "POS-001",
       "",
@@ -334,13 +335,14 @@ describe("PosCustomersScreen", () => {
       },
       0,
     );
-    expect(screen.getByText("3 active filters")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
 
     await fireEvent.press(
       screen.getByRole("button", { name: "Open customer filters" }),
     );
-    await fireEvent.press(screen.getByText("Clear filters"));
-    expect(screen.queryByText("Clear filters")).toBeNull();
+    await fireEvent.press(screen.getByText("Clear"));
+    await fireEvent.press(screen.getByText("Apply"));
+    expect(screen.queryByText("Clear")).toBeNull();
     expect(mockUsePosCustomerDirectory).toHaveBeenLastCalledWith(
       "POS-001",
       "",

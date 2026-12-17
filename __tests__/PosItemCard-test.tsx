@@ -5,6 +5,7 @@ jest.mock("react-native-paper", () => ({
 }));
 
 import { PosItemCard } from "@/features/pos/components/PosItemCard";
+import { PosItemListRow } from "@/features/pos/components/PosItemListRow";
 
 const item = {
   actual_qty: 8,
@@ -18,6 +19,35 @@ const item = {
 };
 
 describe("PosItemCard", () => {
+  it.each([PosItemCard, PosItemListRow])("displays server gross pricing and a comparable original price", async (Card) => {
+    const screen = await render(<Card currency="KES" onAdd={jest.fn()} item={{ ...item, rate: 100,
+      price_list_rate: 200, pricing_rule: { kind: "price" },
+      item_tax: { tax_rate: 16, gross_rate: 116, exclusive_tax_rate: 16, inclusive: false } }} />);
+    expect(screen.getByText("KES\u00a0116.00")).toBeTruthy();
+    expect(screen.getByText("KES\u00a0232.00")).toBeTruthy();
+  });
+  it.each([PosItemCard, PosItemListRow])("shows the authoritative variant range in either view", async (Card) => {
+    const onAdd = jest.fn();
+    const screen = await render(<Card currency="KES" item={{ ...item, has_variants: true, rate: 0, variant_price_range: { min: 156, max: 300 } }} onAdd={onAdd} />);
+    expect(screen.getByText("KES\u00a0156.00 – 300.00")).toBeTruthy();
+    expect(screen.queryByText("KES\u00a00.00")).toBeNull();
+    expect(screen.queryByText("Excl. · 16%")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Add Item with image"));
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ has_variants: true }));
+  });
+  it("retains real zero-priced items", async () => {
+    const screen = await render(<PosItemCard currency="KES" item={{ ...item, rate: 0 }} onAdd={jest.fn()} />);
+    expect(screen.getByText("KES\u00a00.00")).toBeTruthy();
+    expect(screen.queryByText("Choose options")).toBeNull();
+  });
+  it("fits the full price on one line instead of splitting its digits", async () => {
+    const screen = await render(
+      <PosItemCard currency="KES" item={{ ...item, rate: 1300 }} onAdd={jest.fn()} />,
+    );
+    const price = screen.getByText("KES\u00a01,300.00");
+    expect(price.props.numberOfLines).toBe(1);
+    expect(price.props.adjustsFontSizeToFit).toBe(true);
+  });
   it("shows the supplied image alongside the full catalogue pricing context", async () => {
     const screen = await render(
       <PosItemCard
@@ -32,18 +62,18 @@ describe("PosItemCard", () => {
       uri: "https://vuna.example.com/files/item.png",
     });
     expect(screen.getByText("ITEM-001")).toBeTruthy();
-    expect(screen.getByText("Tax excl. · 16%")).toBeTruthy();
+    expect(screen.getByText("Excl. · 16%")).toBeTruthy();
     expect(screen.getByText("KES 50.00")).toBeTruthy();
     expect(screen.getByText("8 Nos")).toBeTruthy();
   });
 
-  it("uses the item name as a fallback preview and adds available items", async () => {
+  it("keeps the empty preview free of duplicate text and adds available items", async () => {
     const onAdd = jest.fn();
     const screen = await render(
       <PosItemCard currency="KES" item={item} onAdd={onAdd} />,
     );
 
-    expect(screen.getAllByText("Item with image")).toHaveLength(2);
+    expect(screen.getAllByText("Item with image")).toHaveLength(1);
     expect(screen.queryByTestId("Item image ITEM-001")).toBeNull();
     fireEvent.press(screen.getByLabelText("Add Item with image"));
     expect(onAdd).toHaveBeenCalledWith(item);
@@ -65,6 +95,19 @@ describe("PosItemCard", () => {
     expect(onAdd).toHaveBeenCalledWith(
       expect.objectContaining({ is_product_bundle: true }),
     );
+  });
+
+  it("adds from the item text but keeps stock information separate", async () => {
+    const onAdd = jest.fn();
+    const screen = await render(<PosItemCard currency="KES" item={item} onAdd={onAdd} />);
+    await fireEvent.press(screen.getByText(item.item_name));
+    expect(onAdd).toHaveBeenCalledTimes(1);
+    onAdd.mockClear();
+    const stopPropagation = jest.fn();
+    await fireEvent.press(screen.getByLabelText("View stock balance details"), { stopPropagation });
+    expect(stopPropagation).toHaveBeenCalled();
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByText("Stock balance")).toBeTruthy();
   });
 
   it.each([[true,"QSR"],[false,"Out"],[null,"QSR"]] as const)("shows recipe availability %s without displaying the finished stock count",async(available,label)=>{
@@ -116,5 +159,17 @@ describe("PosItemCard", () => {
 
     fireEvent.press(screen.getByLabelText("Add Item with image"));
     expect(onAdd).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByText(item.item_name));
+    expect(onAdd).not.toHaveBeenCalled();
   });
+});
+
+it("reuses the catalogue anatomy without selling prices or taxes for stock selection",async()=>{
+  const onAdd=jest.fn();
+  const screen=await render(<PosItemCard currency="KES" item={{...item,actual_qty:0}} hidePricing ignoreStock onAdd={onAdd}/>);
+  expect(screen.getByText("ITEM-001")).toBeTruthy();
+  expect(screen.queryByText("Excl. · 16%")).toBeNull();
+  expect(screen.queryByText(/50.00/)).toBeNull();
+  await fireEvent.press(screen.getByLabelText("Add Item with image"));
+  expect(onAdd).toHaveBeenCalledTimes(1);
 });

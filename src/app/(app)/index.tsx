@@ -1,3 +1,4 @@
+import {isRestaurantMode} from "@/features/restaurant/context/RestaurantContext";
 import { Redirect } from 'expo-router';
 
 import { LaunchReadyRoute } from '@/components/splash/LaunchReadiness';
@@ -13,6 +14,7 @@ export default function AppIndex() {
     return <Redirect href="/(auth)/sign-in" />;
   }
 
+  if(isRestaurantMode(snapshot?.data)) return <Redirect href="/"/>;
   // A genuine POS Profile switch must not carry the previous profile's local
   // cart/checkout state into a newly authorized warehouse or company scope.
   return <LaunchReadyRoute>

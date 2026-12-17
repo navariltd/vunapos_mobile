@@ -4,6 +4,13 @@ import {
   renderHook,
   waitFor,
 } from "@testing-library/react-native";
+import type { PropsWithChildren } from "react";
+
+jest.mock("expo-router", () => ({
+  ThemeProvider: ({ children }: PropsWithChildren) => children,
+  DefaultTheme: { dark: false, colors: {} },
+  DarkTheme: { dark: true, colors: {} },
+}));
 
 const mockGetItemAsync = jest.fn();
 const mockSetItemAsync = jest.fn();
@@ -32,6 +39,8 @@ import {
   resolveAppearance,
   useAppearance,
 } from "@/theme/AppearanceProvider";
+import { RestaurantThemeProvider } from "@/features/restaurant/components/RestaurantThemeProvider";
+import { sellingPalettes, lightPalette } from "@/theme/tokens";
 
 describe("appearance provider", () => {
   beforeEach(() => {
@@ -43,6 +52,20 @@ describe("appearance provider", () => {
 
   afterEach(async () => {
     await cleanup();
+  });
+
+  it("shares restaurant colours while keeping appearance persistence and other workspaces intact", async () => {
+    function Wrapper({ children }: PropsWithChildren) {
+      return <AppearanceProvider><RestaurantThemeProvider>{children}</RestaurantThemeProvider></AppearanceProvider>;
+    }
+    const restaurant = await renderHook(() => useAppearance(), { wrapper: Wrapper });
+    await waitFor(() => expect(restaurant.result.current.isReady).toBe(true));
+    expect(restaurant.result.current.palette).toBe(sellingPalettes.light);
+    await act(async () => { await restaurant.result.current.setPreference("dark"); });
+    expect(restaurant.result.current.palette).toBe(sellingPalettes.dark);
+    expect(mockSetItemAsync).toHaveBeenLastCalledWith("vunapos_appearance_preference", "dark");
+    const unscoped = await renderHook(() => useAppearance());
+    expect(unscoped.result.current.palette).toBe(lightPalette);
   });
 
   it("resolves explicit and system appearance choices predictably", () => {
@@ -61,7 +84,7 @@ describe("appearance provider", () => {
     await waitFor(() => expect(hook.result.current.isReady).toBe(true));
     expect(hook.result.current.preference).toBe("dark");
     expect(hook.result.current.appearance).toBe("dark");
-    expect(mockSetBackgroundColorAsync).toHaveBeenLastCalledWith("#171717");
+    expect(mockSetBackgroundColorAsync).toHaveBeenLastCalledWith(sellingPalettes.dark.background);
   });
 
   it("persists a newly selected appearance and updates the active palette immediately", async () => {

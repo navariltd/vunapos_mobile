@@ -5,6 +5,7 @@ import { usePosCachedResource } from "@/hooks/usePosCachedResource";
 import { PosInvoiceHistory, PosInvoiceHistoryFilters } from "@/features/pos/types";
 import { FrappeClientError, getVunaMethod } from "@/services/frappeClient";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
+import { useHistoryPages } from "./useHistoryPages";
 
 const pageLength = 25;
 
@@ -12,6 +13,8 @@ type UsePosInvoiceHistoryArgs = {
   filters: PosInvoiceHistoryFilters;
   posProfile: string | undefined;
   start: number;
+  accumulate?: boolean;
+  enabled?: boolean;
 };
 
 type PosInvoiceHistoryState = {
@@ -22,6 +25,7 @@ type PosInvoiceHistoryState = {
   isStale?: boolean;
   lastUpdated?: number | null;
   reload: () => void | Promise<void>;
+  loadedStart?: number;
 };
 
 /** Cached, readonly history. Detail and financial actions remain live-only. */
@@ -29,11 +33,14 @@ export function usePosInvoiceHistory({
   filters,
   posProfile,
   start,
+  accumulate = false,
+  enabled = true,
 }: UsePosInvoiceHistoryArgs): PosInvoiceHistoryState {
   const { companyUrl, invalidateSession, sessionId } = useAppSession();
   const { connectionStatus } = useNetworkStatus();
   const [sessionInvalid, setSessionInvalid] = useState(false);
   const query = {
+    ...(filters.search?.trim() ? { search: filters.search.trim() } : {}),
     currentShift: Boolean(filters.currentShift),
     customer: filters.customer.trim(),
     documentType: filters.documentType,
@@ -64,6 +71,7 @@ export function usePosInvoiceHistory({
         "vunapos.api.sales.get_invoice_history",
         {
           current_shift: filters.currentShift ? 1 : 0,
+          ...(filters.search?.trim() ? { search: filters.search.trim() } : {}),
           customer: filters.customer.trim(),
           document_type: filters.documentType,
           from_date: filters.fromDate,
@@ -86,11 +94,13 @@ export function usePosInvoiceHistory({
       throw error;
     }
   }, [companyUrl, filters, invalidateSession, posProfile, sessionId, start]);
-  const resource = usePosCachedResource({ cacheKey, connectionStatus, load });
+  const resource = usePosCachedResource({ cacheKey, connectionStatus, load, enabled });
+  const pages = useHistoryPages(JSON.stringify([companyUrl, sessionId, posProfile, filters]), start, resource.data);
 
   if (!cacheKey) return { data: null, error: null, isLoading: false, reload: resource.refresh };
   return {
-    data: resource.data,
+    data: accumulate ? pages.data : resource.data,
+    loadedStart: pages.loadedStart,
     error: sessionInvalid ? null : resource.error,
     isLoading: resource.isLoading,
     isRefreshing: resource.isRefreshing,

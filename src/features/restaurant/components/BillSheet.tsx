@@ -1,16 +1,18 @@
 import { useCallback, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
 import { ActivityIndicator, Button, HelperText, IconButton, Switch, Text, TextInput } from "react-native-paper";
 
 import { checkoutSession, previewSessionBill, recordWalkout } from "@/features/restaurant/api/restaurantApi";
 import { VisitGateway } from "./VisitGateway";
 import { ReceiptPinPrompt } from "@/features/pos/components/ReceiptPinPrompt";
+import { CheckoutSection } from "@/features/pos/components/CheckoutSection";
 import { needsReceiptPin } from "@/features/pos/receiptPin";
 import { VisitFields, VisitLoyalty, VisitWorkflow } from "./VisitBillOptions";
 import { visitReceipts } from "../logic/visitReceipts";
 import { useRestaurantPin } from "@/features/restaurant/context/RestaurantPin";
 import { restaurantErrorCode, restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
-import { ChipRow } from "@/features/restaurant/components/ChipRow";
+import { CheckoutPaymentControl } from "@/features/pos/components/CheckoutPaymentControl";
+import { CheckoutWorkflowFrame } from "@/features/pos/components/CheckoutWorkflowFrame";
 import { Sheet } from "@/features/restaurant/components/Sheet";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { formatMoney } from "@/features/restaurant/format";
@@ -18,6 +20,7 @@ import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource
 import { useReceipt } from "@/features/restaurant/hooks/useReceipt";
 import {
   initialPaymentRows,
+  creditPaymentError,
   manualPaymentModes,
   summarizePayments,
   todayIso,
@@ -111,23 +114,23 @@ export function BillSheet({
 
   return (
     <Sheet
+      maxWidth={520}
       description={`${session.name} · ${session.customer_name}`}
       footer={
-        <>
-          <Button icon="refresh" disabled={gatewayBusy} onPress={() => void preview.refresh()}>
-            Refresh
-          </Button>
+        <View style={{flex:1,flexDirection:"row",alignItems:"center",gap:spacing.sm}}>
+          <IconButton icon="refresh" accessibilityLabel="Refresh bill" disabled={gatewayBusy || preview.isLoading} onPress={() => void preview.refresh()}/>
           {restaurant.canTakePayment ? (
             <Button
               disabled={bill.can_checkout === false || blocked || !restaurant.shiftReady || !!output.working}
               icon="cash-register"
               mode="contained"
+              style={{flex:1}}
               onPress={() => setPaying(true)}
             >
               Checkout
             </Button>
           ) : null}
-        </>
+        </View>
       }
       onClose={gatewayBusy ? () => undefined : onClose}
       title="Unpaid bill"
@@ -137,7 +140,7 @@ export function BillSheet({
         <View key={`${line.item_code}-${index}`} style={styles.row}>
           <Text style={[styles.qty, { color: palette.onSurface }]}>{line.qty}×</Text>
           <Text style={[styles.item, { color: palette.onSurface }]}>{line.item_name || line.item_code}</Text>
-          <Text style={[styles.amount, { color: palette.onSurface }]}>{money(line.amount)}</Text>
+          <Text style={[styles.amount, { color: palette.onSurface }]}>{line.amount == null ? "—" : money(line.amount)}</Text>
         </View>
       ))}
       <View style={[styles.totals, { borderTopColor: palette.border }]}>
@@ -149,15 +152,15 @@ export function BillSheet({
       </View>
       {session.status === "Open" && bill.fingerprint && (!points || !!bill.gateway_links?.length) ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-          <Button icon="printer" disabled={!!output.working || preview.isLoading} loading={output.working === "print"}
+          <Button mode="outlined" textColor={palette.onSurface} style={{flexGrow:1}} icon="printer" disabled={!!output.working || preview.isLoading} loading={output.working === "print"}
             onPress={() => void output.unpaidBill(session.name, bill.fingerprint, "print", preview.refresh)}>Print bill</Button>
-          <Button icon="share-variant" disabled={!!output.working || preview.isLoading} loading={output.working === "share"}
+          <Button mode="outlined" textColor={palette.onSurface} style={{flexGrow:1}} icon="share-variant" disabled={!!output.working || preview.isLoading} loading={output.working === "share"}
             onPress={() => void output.unpaidBill(session.name, bill.fingerprint, "share", preview.refresh)}>Share PDF</Button>
         </View>
       ) : null}
       {output.error ? <HelperText type="error">{output.error}</HelperText> : null}
       {restaurant.canTakePayment && bill.can_record_walkout && bill.session.status === "Open" &&
-        <Button disabled={!restaurant.shiftReady || blocked || !!points || !!output.working || !walkoutAllowed(bill)}
+        <Button compact textColor={palette.error} labelStyle={{fontSize:typography.size.small}} style={{alignSelf:"flex-end"}} disabled={!restaurant.shiftReady || blocked || !!points || !!output.working || !walkoutAllowed(bill)}
           onPress={() => setWalkout(bill)}>Record walkout</Button>}
       {bill.checkout_block_reason ? (
         <Text style={[styles.notice, { backgroundColor: palette.warningSurface, color: palette.warning }]}>{bill.checkout_block_reason}</Text>
@@ -227,7 +230,7 @@ function WalkoutReview({ bill, onSettled, back }: { bill: SessionBillDTO; onSett
   </Sheet>;
 }
 
-function PaymentStep({
+export function PaymentStep({
   receiptTaxId,
   bill,
   currency,
@@ -235,7 +238,6 @@ function PaymentStep({
   onBack,
   onBillChanged,
   onSettled,
-  onClose,
 }: {
   receiptTaxId?: string;
   bill: SessionBillDTO;
@@ -248,6 +250,7 @@ function PaymentStep({
 }) {
   const { palette } = useAppearance();
   const restaurant = useRestaurant();
+  const wide = useWindowDimensions().width >= 1000;
   const total = bill.invoice.totals.rounded_total || bill.invoice.totals.grand_total || 0;
   const pin = useRestaurantPin(restaurant.profile.enable_salesperson_pin && !restaurant.kitchenOnly);
   const modes = manualPaymentModes(restaurant.paymentModes);
@@ -271,17 +274,36 @@ function PaymentStep({
     isCreditSale: creditSale || !recovered.remaining,
   });
   const money = (value: number) => formatMoney(value, currency, precision);
-
-  function updateRow(index: number, patch: Partial<PaymentRow>) {
-    setRows((current) => current.map((row, position) => (position === index ? { ...row, ...patch } : row)));
+  const creditError = creditPaymentError(creditSale, rows, (bill.gateway_links ?? []).length);
+  const paymentDisabled = creditSale || submitting;
+  const creditDisabled = submitting || (bill.gateway_links ?? []).length > 0;
+  function toggleCredit() {
+    if (creditDisabled || inFlight.current) return;
+    const next = !creditSale;
+    setCreditSale(next);
+    setRows(next ? rows.map(row => ({ ...row, amount: "", reference_no: "" }))
+      : recovered.remaining ? initialPaymentRows(restaurant.paymentModes, recovered.remaining, todayIso()) : []);
   }
 
-  function addMode(mode: string) {
-    setRows((current) => [...current, { mode, amount: summary.remaining ? String(summary.remaining) : "", reference_no: "", reference_date: todayIso() }]);
+  function updateMode(mode: string, patch: Partial<PaymentRow>) {
+    if (paymentDisabled || inFlight.current) return;
+    setRows(current => {
+      const existing = current.find(row => row.mode === mode);
+      return existing ? current.map(row => row.mode === mode ? { ...row, ...patch } : row)
+        : [...current, { mode, amount: "", reference_no: "", reference_date: todayIso(), ...patch }];
+    });
+  }
+
+  function allocateMode(mode: string) {
+    if (paymentDisabled || inFlight.current) return;
+    setRows(current => modes.map(entry => ({
+      mode: entry.mode_of_payment, reference_no: current.find(row => row.mode === entry.mode_of_payment)?.reference_no ?? "",
+      reference_date: todayIso(), amount: entry.mode_of_payment === mode ? String(recovered.remaining) : "",
+    })));
   }
 
   async function submit() {
-    if (summary.error || missing || recovered.error || inFlight.current) return;
+    if (summary.error || creditError || missing || recovered.error || inFlight.current) return;
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
@@ -317,93 +339,77 @@ function PaymentStep({
   }
 
   return (
-    <Sheet
-      description={`Total ${money(total)}`}
-      footer={
-        <>
-          <Button disabled={submitting} onPress={onBack}>
-            Back
-          </Button>
-          <Button disabled={Boolean(summary.error || recovered.error || missing || submitting)} icon="check" loading={submitting} mode="contained" onPress={() => void submit()}>
-            {creditSale ? "Confirm credit sale" : "Confirm checkout"}
-          </Button>
-        </>
-      }
-      onClose={submitting ? () => undefined : onClose}
-      title="Take payment"
-      visible
+    <CheckoutWorkflowFrame
+      reference={bill.session.name}
+      locked={submitting}
+      onBack={onBack}
+      footer={<Button disabled={Boolean(summary.error || creditError || recovered.error || missing || submitting)}
+        loading={submitting} mode="contained" contentStyle={{ minHeight: 48 }} onPress={() => void submit()}>
+        {creditSale ? "Complete credit sale" : "Complete sale"}
+      </Button>}
+      summary={<CheckoutSection title="Invoice summary" alwaysOpen={wide}
+        subtitle={`${bill.session.customer_name || bill.session.customer || ""} · ${bill.invoice.items.length} items`}>
+        {bill.invoice.items.map((line, index) => <View key={`${line.item_code}-${index}`} style={[styles.row, { borderBottomWidth: 1, borderColor: palette.border, paddingVertical: 8 }]}>
+          <Text style={[styles.item, { color: palette.onSurface }]}>{line.item_name || line.item_code}</Text>
+          <Text style={{ color: palette.onSurfaceMuted }}>{line.qty}×</Text>
+          <Text style={[styles.amount, { color: palette.onSurface }]}>{line.amount == null ? "—" : money(line.amount)}</Text>
+        </View>)}
+        {bill.invoice.totals.net_total != null && <TotalRow label="Subtotal" value={money(bill.invoice.totals.net_total)} />}
+        {bill.invoice.totals.total_taxes_and_charges != null && <TotalRow label="Taxes" value={money(bill.invoice.totals.total_taxes_and_charges)} />}
+        <TotalRow bold label="Grand total" value={money(total)} />
+      </CheckoutSection>}
     >
-      {rows.map((row, index) => {
-        const mode = modes.find((entry) => entry.mode_of_payment === row.mode);
-        return (
-          <View key={`${row.mode}-${index}`} style={[styles.payment, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-            <View style={styles.paymentHeader}>
-              <Text style={[styles.item, { color: palette.onSurface }]}>{row.mode}</Text>
-              {rows.length > 1 ? (
-                <IconButton
-                  accessibilityLabel={`Remove ${row.mode}`}
-                  icon="close"
-                  onPress={() => setRows((current) => current.filter((_, position) => position !== index))}
-                  size={16}
-                />
-              ) : null}
-            </View>
-            <TextInput
-              dense
-              keyboardType="decimal-pad"
-              label="Amount"
-              mode="outlined"
-              onChangeText={(amount) => updateRow(index, { amount })}
-              right={<TextInput.Affix text={currency} />}
-              value={row.amount}
-            />
-            {restaurant.profile.require_bank_payment_reference && mode?.requires_reference ? (
-              <View style={styles.reference}>
-                <TextInput
-                  autoCapitalize="characters"
-                  dense
-                  label="Transaction code"
-                  mode="outlined"
-                  onChangeText={(reference_no) => updateRow(index, { reference_no })}
-                  style={styles.flex}
-                  value={row.reference_no}
-                />
-              </View>
-            ) : null}
-          </View>
-        );
-      })}
-      {recovered.remaining > 0 && modes.some(m => !rows.some(row=>row.mode===m.mode_of_payment)) ? (
-        <ChipRow
-          accessibilityLabel="Add a payment mode"
-          activeKey={null}
-          chips={modes.filter(m=>!rows.some(row=>row.mode===m.mode_of_payment)).map((mode) => ({ key: mode.mode_of_payment, label: `+ ${mode.mode_of_payment}` }))}
-          onChange={addMode}
-        />
-      ) : null}
-      {!modes.length && recovered.remaining > 0 ? (
-        <Text style={{ color: palette.error }}>This POS Profile has no payment modes the mobile till can take.</Text>
-      ) : null}
-      <View style={[styles.totals, { borderTopColor: palette.border }]}>
-        {!!recovered.allocated && <TotalRow label="Confirmed gateway receipts" value={money(recovered.allocated)} />}
-        <TotalRow label="Total allocated" value={money(summary.paid + recovered.allocated)} />
-        {summary.change ? <TotalRow bold label="Change" value={money(summary.change)} /> : null}
-        {summary.remaining ? <TotalRow label="Remaining" value={money(summary.remaining)} /> : null}
-      </View>
-      {restaurant.profile.allow_credit_sales ? (
-        <View style={styles.switchRow}>
-          <Text style={[styles.item, { color: palette.onSurface }]}>Credit sale (pay later)</Text>
-          <Switch onValueChange={v=>{setCreditSale(v);setRows(v || !recovered.remaining ? [] : initialPaymentRows(restaurant.paymentModes,recovered.remaining,todayIso()));}} value={creditSale} />
+      <View style={{ gap: 4 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: spacing.sm }}>
+          <Text style={{ color: palette.onSurfaceMuted }}>Total payable</Text>
+          <Text style={{ color: palette.onSurface, fontFamily: typography.fontFamily.semibold, fontSize: 20, fontVariant: ["tabular-nums"] }}>{money(total)}</Text>
         </View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md }}>
+          <View style={{ flexGrow: 1 }}><Text style={{ color: palette.onSurfaceMuted }}>Allocated</Text><Text style={{ fontVariant: ["tabular-nums"], color: palette.onSurface }}>{money(summary.paid + recovered.allocated)}</Text></View>
+          <View style={{ flexGrow: 1 }}><Text style={{ color: palette.onSurfaceMuted }}>Remaining</Text><Text style={{ fontVariant: ["tabular-nums"], color: palette.onSurface }}>{money(summary.remaining)}</Text></View>
+        </View>
+        {!!recovered.allocated && <TotalRow label="Verified gateway payments" value={money(recovered.allocated)} />}
+        {summary.change ? <TotalRow bold label="Change" value={money(summary.change)} /> : null}
+      </View>
+      <View style={{ gap: spacing.sm }}>
+        {modes.map(mode => {
+          const row = rows.find(entry => entry.mode === mode.mode_of_payment);
+          return <View key={mode.mode_of_payment} style={{ gap: spacing.sm }}>
+            <CheckoutPaymentControl mode={mode.mode_of_payment} currency={currency} amount={row?.amount ?? ""}
+              disabled={paymentDisabled || !recovered.remaining}
+              selected={Number(row?.amount) > 0 && Number(row?.amount) === recovered.remaining && rows.every(entry => entry.mode === mode.mode_of_payment || !Number(entry.amount))}
+              onChange={amount => updateMode(mode.mode_of_payment, { amount })}
+              onAllocate={() => allocateMode(mode.mode_of_payment)} />
+            {restaurant.profile.require_bank_payment_reference && mode.requires_reference && !!row?.amount.trim() && <TextInput
+              disabled={paymentDisabled} autoCapitalize="characters" dense label="Transaction reference"
+              accessibilityLabel={`${mode.mode_of_payment} transaction reference`} mode="outlined"
+              value={row.reference_no} onChangeText={reference_no => updateMode(mode.mode_of_payment, { reference_no })} />}
+          </View>;
+        })}
+      </View>
+      {!modes.length && recovered.remaining > 0 && !creditSale ? <Text style={{ color: palette.onSurfaceMuted }}>{restaurant.paymentModes.some(mode => mode.payment_gateway)
+        ? "Return to the bill to verify a gateway payment." : "No payment methods are available for this POS Profile."}</Text> : null}
+      {!!recovered.error && <HelperText type="error">{recovered.error}</HelperText>}
+      {restaurant.profile.allow_credit_sales ? (
+        <Pressable accessibilityRole="switch" accessibilityLabel="Credit sale" accessibilityState={{ checked: creditSale, disabled: creditDisabled }}
+          disabled={creditDisabled} onPress={toggleCredit} style={styles.switchRow}>
+          <Text style={[styles.item, { color: palette.onSurface }]}>Credit sale</Text>
+          <View pointerEvents="none" importantForAccessibility="no-hide-descendants">
+            <Switch disabled={creditDisabled} value={creditSale} />
+          </View>
+        </Pressable>
       ) : null}
       {creditSale ? <TextInput dense label="Due date (YYYY-MM-DD)" mode="outlined" onChangeText={setDueDate} value={dueDate} /> : null}
+      <CheckoutSection title="Additional invoice details" forceOpen={Boolean(missing)}>
       {receiptTaxId !== undefined ? <Text>{receiptTaxId ? "Receipt KRA PIN: "+receiptTaxId : "Receipt without KRA PIN"}</Text> :
         <TextInput dense label="Customer tax ID (optional)" mode="outlined" onChangeText={setTaxId} value={taxId} />}
       <VisitFields bill={bill} fields={fields} setFields={setFields} address={address} setAddress={setAddress} />
       {!!missing && <HelperText type="info">Complete {missing.label} before checkout.</HelperText>}
+      </CheckoutSection>
+      {creditError ? <HelperText type="error">{creditError}</HelperText> : null}
       {summary.error && rows.some((row) => row.amount.trim()) ? <HelperText type="info">{summary.error}</HelperText> : null}
       {error ? <HelperText type="error">{error}</HelperText> : null}
-    </Sheet>
+    </CheckoutWorkflowFrame>
   );
 }
 
@@ -411,17 +417,17 @@ function TotalRow({ label, value, bold }: { label: string; value: string; bold?:
   const { palette } = useAppearance();
   const font = bold ? typography.fontFamily.semibold : typography.fontFamily.regular;
   return (
-    <View style={styles.totalRow}>
-      <Text style={{ color: palette.onSurface, fontFamily: font }}>{label}</Text>
-      <Text style={{ color: palette.onSurface, fontFamily: font }}>{value}</Text>
+    <View style={[styles.totalRow, bold && {borderTopWidth:1,borderColor:palette.border,paddingTop:spacing.sm,marginTop:spacing.xs}]}>
+      <Text style={{ flex:1, color: bold ? palette.onSurface : palette.onSurfaceMuted, fontFamily: font, fontSize:bold ? 18 : typography.size.small }}>{label}</Text>
+      <Text style={{ flexShrink:1,textAlign:"right",fontVariant:["tabular-nums"],color: bold ? palette.onSurface : palette.onSurfaceMuted, fontFamily: font, fontSize:bold ? 18 : typography.size.small }}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  amount: { fontFamily: typography.fontFamily.medium, fontSize: typography.size.body },
+  amount: { flexShrink:1, textAlign:"right",fontVariant:["tabular-nums"],fontFamily: typography.fontFamily.medium, fontSize: typography.size.small },
   flex: { flex: 1 },
-  item: { flex: 1, fontFamily: typography.fontFamily.medium, fontSize: typography.size.body },
+  item: { flex: 1, fontFamily: typography.fontFamily.medium, fontSize: typography.size.small },
   loading: { padding: spacing.lg },
   notice: { borderRadius: radii.md, overflow: "hidden", padding: spacing.sm },
   payment: { borderRadius: radii.lg, borderWidth: 1, gap: spacing.xs, padding: spacing.sm },
@@ -430,6 +436,6 @@ const styles = StyleSheet.create({
   reference: { flexDirection: "row", gap: spacing.xs },
   row: { flexDirection: "row", gap: spacing.xs },
   switchRow: { alignItems: "center", flexDirection: "row" },
-  totalRow: { flexDirection: "row", justifyContent: "space-between" },
+  totalRow: { flexDirection: "row", justifyContent: "space-between", gap:spacing.sm },
   totals: { borderTopWidth: 1, gap: 4, marginTop: spacing.xs, paddingTop: spacing.xs },
 });

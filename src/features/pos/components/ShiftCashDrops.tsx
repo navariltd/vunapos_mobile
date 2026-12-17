@@ -1,9 +1,10 @@
+import { CashMovementConfirmation } from "./CashMovementConfirmation";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRef, useState } from "react";
-import { Alert, Modal, View } from "react-native";
+import { Keyboard, Pressable, View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Sheet } from "@/features/restaurant/components/Sheet";
 import storage from "expo-sqlite/kv-store";
-import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
@@ -11,7 +12,7 @@ import {
 	FrappeClientError,
 	postFrappeJsonMethod,
 } from "@/services/frappeClient";
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { spacing } from "@/theme/tokens";
 import { formatPosCurrency } from "../currency";
 import { BankDeposit } from "./BankDeposit";
@@ -72,7 +73,7 @@ function CashDropPanel({
 	sid,
 }: Props & { journal: string; site: string; sid: string }) {
 	const toast = useToast(),
-		{ palette } = useAppearance(),
+		palette = useSellingPalette(),
 		{ isOnline } = useNetworkStatus();
 	const control = preview.cash_drop_controls,
 		history = preview.cash_drops ?? [];
@@ -94,6 +95,7 @@ function CashDropPanel({
 			return { command: null, broken: true };
 		}
 	});
+	const [confirmation, setConfirmation] = useState<DropCommand | null>(null);
 	const [pending, setPending] = useState(recovered.command);
 	const [open, setOpen] = useState(false),
 		[expanded, expand] = useState(false),
@@ -184,64 +186,99 @@ function CashDropPanel({
 			if (control.requires_pin && !pin.trim())
 				throw Error("Enter the manager PIN.");
 			setError("");
-			Alert.alert(
-				pending ? "Retry cash drop?" : "Confirm cash drop",
-				money(Number(cmd.amount)) +
-					" to " +
-					cmd.received_by +
-					" · " +
-					control.safe,
-				[
-					{ text: "Cancel", style: "cancel" },
-					{ text: pending ? "Retry" : "Record", onPress: () => void send(cmd) },
-				],
-			);
+			Keyboard.dismiss();
+			setConfirmation(cmd);
 		} catch (e) {
 			setError((e as Error).message);
 		}
 	}
 	return (
-		<View
-			style={{
-				padding: spacing.md,
-				gap: spacing.xs,
-				borderRadius: 12,
-				borderWidth: 1,
-				borderColor: palette.border,
-			}}
-		>
-			<Text variant="titleMedium">Cash drops</Text>
-			{control ? (
-				<>
-					<Text>Expected in drawer · {money(available)}</Text>
-					<Button
-						mode="outlined"
-						disabled={
-							disabled ||
-							!isOnline ||
-							recovered.broken ||
-							(!pending && available <= 0)
-						}
-						onPress={() => setOpen(true)}
-					>
-						{pending ? "Review unconfirmed drop" : "Record cash drop"}
-					</Button>
-				</>
-			) : null}
-			{control?.can_bank && control.bank && (
-				<BankDeposit
-					site={site}
-					sid={sid}
-					profile={preview.pos_profile}
-					cashier={preview.cashier}
-					safe={control.safe}
-					bank={control.bank}
-					currency={currency}
-					precision={precision}
-					disabled={disabled || !isOnline}
-					onBanked={onBanked}
-				/>
+		<View style={{ gap: spacing.sm }}>
+			{control && (
+				<Text style={{ color: palette.onSurfaceMuted }}>
+					Expected in drawer · {money(available)}
+				</Text>
 			)}
+			<View style={{ flexDirection: "row", alignItems: "stretch", gap: 8 }}>
+				{control ? (
+					<>
+						<Pressable
+							accessibilityRole="button"
+							accessibilityLabel={
+								pending ? "Review unconfirmed drop" : "Cash drop"
+							}
+							accessibilityState={{
+								disabled: !!(
+									disabled ||
+									!isOnline ||
+									recovered.broken ||
+									(!pending && available <= 0)
+								),
+							}}
+							disabled={
+								!!(
+									disabled ||
+									!isOnline ||
+									recovered.broken ||
+									(!pending && available <= 0)
+								)
+							}
+							onPress={() => setOpen(true)}
+							style={{
+								flex: 1,
+								minHeight: 44,
+								flexDirection: "row",
+								alignItems: "center",
+								justifyContent: "center",
+								gap: 8,
+								padding: 10,
+								borderWidth: 1,
+								borderColor: palette.navSelected,
+								backgroundColor: palette.navSelected,
+								borderRadius: 8,
+								opacity:
+									disabled ||
+									!isOnline ||
+									recovered.broken ||
+									(!pending && available <= 0)
+										? 0.5
+										: 1,
+							}}
+						>
+							<MaterialCommunityIcons
+								name="safe-square-outline"
+								size={18}
+								color={palette.primary}
+							/>
+							<Text
+								style={{
+									flexShrink: 1,
+									textAlign: "center",
+									fontSize: 14,
+									fontWeight: "600",
+									color: palette.primary,
+								}}
+							>
+								{pending ? "Review unconfirmed drop" : "Cash drop"}
+							</Text>
+						</Pressable>
+					</>
+				) : null}
+				{control?.can_bank && control.bank && (
+					<BankDeposit
+						site={site}
+						sid={sid}
+						profile={preview.pos_profile}
+						cashier={preview.cashier}
+						safe={control.safe}
+						bank={control.bank}
+						currency={currency}
+						precision={precision}
+						disabled={disabled || !isOnline}
+						onBanked={onBanked}
+					/>
+				)}
+			</View>
 			{recovered.broken ? (
 				<Text>
 					Cannot recover the last attempt. Check this shift in Desk before
@@ -263,68 +300,110 @@ function CashDropPanel({
 				</>
 			) : null}
 			{open && control ? (
-				<Modal visible animationType="slide" onRequestClose={hide}>
-					<SafeAreaView
-						style={{ flex: 1, backgroundColor: palette.background }}
-					>
-						<KeyboardAwareFormScroll
-							contentContainerStyle={{ padding: spacing.md, gap: spacing.sm }}
-						>
-							<Text variant="headlineSmall">Cash handover</Text>
-							<Text>
-								{control.mode} → {control.safe}
-							</Text>
-							<Text>Expected in drawer · {money(available)}</Text>
-							<TextInput
-								mode="outlined"
-								label={"Amount (" + currency + ")"}
-								keyboardType="decimal-pad"
-								value={pending?.amount ?? amount}
-								onChangeText={setAmount}
-								disabled={!!pending || busy}
-							/>
-							<TextInput
-								mode="outlined"
-								label="Received by"
-								value={pending?.received_by ?? receiver}
-								maxLength={140}
-								onChangeText={setReceiver}
-								disabled={!!pending || busy}
-							/>
-							<TextInput
-								mode="outlined"
-								label="Bag reference (optional)"
-								value={pending?.bag_reference ?? bag}
-								maxLength={140}
-								onChangeText={setBag}
-								disabled={!!pending || busy}
-							/>
-							{control.requires_pin ? (
-								<TextInput
-									mode="outlined"
-									label="Manager PIN"
-									secureTextEntry
-									value={pin}
-									onChangeText={setPin}
-									disabled={busy}
-								/>
-							) : null}
-							{error ? <Text accessibilityRole="alert">{error}</Text> : null}
-							{!isOnline ? <Text>Reconnect to record a cash drop.</Text> : null}
+				<Sheet
+					visible
+					keyboardAware
+					maxWidth={560}
+					title="Cash drop"
+					onClose={hide}
+					footer={
+						<>
+							<Button
+								disabled={busy}
+								textColor={palette.onSurface}
+								onPress={hide}
+							>
+								Cancel
+							</Button>
 							<Button
 								mode="contained"
+								buttonColor={palette.primary}
+								textColor={palette.onPrimary}
+								contentStyle={{ minHeight: 48 }}
+								style={{ borderRadius: 8, flex: 1 }}
 								loading={busy}
 								disabled={!isOnline || busy || disabled}
 								onPress={review}
 							>
-								{pending ? "Retry same drop" : "Review handover"}
+								{pending ? "Retry same drop" : "Continue"}
 							</Button>
-							<Button disabled={busy} onPress={hide}>
-								Back
-							</Button>
-						</KeyboardAwareFormScroll>
-					</SafeAreaView>
-				</Modal>
+						</>
+					}
+				>
+					<Text>Expected in drawer · {money(available)}</Text>
+					<TextInput
+						mode="outlined"
+						dense
+						activeOutlineColor={palette.primary}
+						outlineColor={palette.border}
+						style={{ backgroundColor: palette.surface }}
+						label={"Amount (" + currency + ")"}
+						keyboardType="decimal-pad"
+						value={pending?.amount ?? amount}
+						onChangeText={setAmount}
+						disabled={!!pending || busy}
+					/>
+					<TextInput
+						mode="outlined"
+						dense
+						activeOutlineColor={palette.primary}
+						outlineColor={palette.border}
+						style={{ backgroundColor: palette.surface }}
+						label="Received by"
+						value={pending?.received_by ?? receiver}
+						maxLength={140}
+						onChangeText={setReceiver}
+						disabled={!!pending || busy}
+					/>
+					<TextInput
+						mode="outlined"
+						dense
+						activeOutlineColor={palette.primary}
+						outlineColor={palette.border}
+						style={{ backgroundColor: palette.surface }}
+						label="Bag reference (optional)"
+						value={pending?.bag_reference ?? bag}
+						maxLength={140}
+						onChangeText={setBag}
+						disabled={!!pending || busy}
+					/>
+					{control.requires_pin ? (
+						<TextInput
+							mode="outlined"
+							dense
+							activeOutlineColor={palette.primary}
+							outlineColor={palette.border}
+							style={{ backgroundColor: palette.surface }}
+							label="Manager PIN"
+							secureTextEntry
+							value={pin}
+							onChangeText={setPin}
+							disabled={busy}
+						/>
+					) : null}
+					{error ? (
+						<Text accessibilityRole="alert" style={{ color: palette.error }}>
+							{error}
+						</Text>
+					) : null}
+					{!isOnline ? <Text>Reconnect to record a cash drop.</Text> : null}
+
+					{confirmation && (
+						<CashMovementConfirmation
+							title={pending ? "Retry cash drop?" : "Confirm cash drop"}
+							amount={money(Number(confirmation.amount))}
+							details={
+								"Received by " + confirmation.received_by + "\n" + control.safe
+							}
+							retry={!!pending}
+							onCancel={() => setConfirmation(null)}
+							onConfirm={() => {
+								setConfirmation(null);
+								void send(confirmation);
+							}}
+						/>
+					)}
+				</Sheet>
 			) : null}
 		</View>
 	);

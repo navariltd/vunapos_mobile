@@ -1,15 +1,22 @@
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
-import { Button, HelperText, Text, TextInput } from "react-native-paper";
+import { StyleSheet } from "react-native";
+import { Button, HelperText, Text } from "react-native-paper";
 
 import { useToast } from "@/components/feedback/ToastProvider";
-import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
+import {
+  ShiftForm,
+  ShiftBalance,
+  ShiftBalanceList,
+} from "@/features/pos/components/ShiftForm";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { openShift } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
 import { RestaurantPlaceholder } from "@/features/restaurant/components/RestaurantPlaceholder";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
-import { openingBalances, shiftGateState } from "@/features/restaurant/logic/shift";
+import {
+  openingBalances,
+  shiftGateState,
+} from "@/features/restaurant/logic/shift";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { radii, spacing, typography } from "@/theme/tokens";
 
@@ -26,7 +33,11 @@ export function RestaurantShiftGate() {
   const modes = restaurant.paymentModes.map((mode) => mode.mode_of_payment);
 
   const signOutButton = (
-    <Button mode="text" onPress={() => void signOut()} textColor={palette.onSurfaceMuted}>
+    <Button
+      mode="text"
+      onPress={() => void signOut()}
+      textColor={palette.onSurfaceMuted}
+    >
       Sign out
     </Button>
   );
@@ -34,13 +45,30 @@ export function RestaurantShiftGate() {
   if (state.kind !== "open-required") {
     const copy =
       state.kind === "closing"
-        ? ["Shift closing in progress", "ERPNext is consolidating your last shift. Try again when it completes."]
+        ? [
+            "Shift closing in progress",
+            "ERPNext is consolidating your last shift. Try again when it completes.",
+          ]
         : state.kind === "closing-failed"
-          ? ["Shift closing needs attention", `Closing entry ${state.closingEntry ?? ""} needs a supervisor review first.`]
-          : ["Shift unavailable", "Your POS shift could not be verified. Refresh and try again."];
+          ? [
+              "Shift closing needs attention",
+              `Closing entry ${state.closingEntry ?? ""} needs a supervisor review first.`,
+            ]
+          : [
+              "Shift unavailable",
+              "Your POS shift could not be verified. Refresh and try again.",
+            ];
     return (
-      <RestaurantPlaceholder icon="cash-register" title={copy[0]} description={copy[1]}>
-        <Button mode="contained" onPress={() => void restaurant.reload()} style={styles.retry}>
+      <RestaurantPlaceholder
+        icon="cash-register"
+        title={copy[0]}
+        description={copy[1]}
+      >
+        <Button
+          mode="contained"
+          onPress={() => void restaurant.reload()}
+          style={styles.retry}
+        >
           Refresh
         </Button>
         {signOutButton}
@@ -73,45 +101,61 @@ export function RestaurantShiftGate() {
   }
 
   return (
-    <KeyboardAwareFormScroll contentContainerStyle={styles.content} style={{ backgroundColor: palette.background }}>
-      <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-        <Text style={[styles.title, { color: palette.onSurface }]}>Open your shift</Text>
-        <Text style={[styles.body, { color: palette.onSurfaceMuted }]}>
-          Enter the cash and other balances you start with on {restaurant.posProfile}. Leave a field blank for zero.
-        </Text>
+    <ShiftForm
+      title="Open your shift"
+      profile={restaurant.posProfile}
+      cashier={restaurant.shift?.cashier_full_name}
+      action="Start shift"
+      actionLabel="Start shift"
+      disabled={opening || !modes.length}
+      onSubmit={() => void open()}
+    >
+      <Text style={[styles.body, { color: palette.onSurfaceMuted }]}>
+        Enter the cash and other balances you start with on{" "}
+        {restaurant.posProfile}. Leave a field blank for zero.
+      </Text>
+      <ShiftBalanceList>
         {modes.length ? (
           modes.map((mode) => (
-            <TextInput
+            <ShiftBalance
+              name={mode}
+              currency={restaurant.currency}
               accessibilityLabel={`${mode} opening balance`}
-              disabled={opening}
+              editable={!opening}
               key={mode}
               keyboardType="decimal-pad"
-              label={mode}
-              mode="outlined"
-              onChangeText={(value) => setAmounts((current) => ({ ...current, [mode]: value }))}
+              onChangeText={(value) =>
+                setAmounts((current) => ({ ...current, [mode]: value }))
+              }
               placeholder="0.00"
-              right={<TextInput.Affix text={restaurant.currency} />}
               value={amounts[mode] ?? ""}
             />
           ))
         ) : (
           <Text style={[styles.body, { color: palette.error }]}>
-            This POS Profile has no payment modes. Ask an administrator to add them before opening a shift.
+            This POS Profile has no payment modes. Ask an administrator to add
+            them before opening a shift.
           </Text>
         )}
-        {error ? <HelperText type="error">{error}</HelperText> : null}
-        <Button disabled={opening || !modes.length} loading={opening} mode="contained" onPress={() => void open()}>
-          Open shift
-        </Button>
-      </View>
+      </ShiftBalanceList>
+      {error ? <HelperText type="error">{error}</HelperText> : null}
       {signOutButton}
-    </KeyboardAwareFormScroll>
+    </ShiftForm>
   );
 }
 
 const styles = StyleSheet.create({
-  body: { fontFamily: typography.fontFamily.regular, fontSize: typography.size.body, lineHeight: typography.lineHeight.body },
-  card: { borderRadius: radii.lg, borderWidth: 1, gap: spacing.sm, padding: spacing.lg },
+  body: {
+    fontFamily: typography.fontFamily.regular,
+    fontSize: typography.size.body,
+    lineHeight: typography.lineHeight.body,
+  },
+  card: {
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    gap: spacing.sm,
+    padding: spacing.lg,
+  },
   content: { gap: spacing.md, padding: spacing.md },
   retry: { marginTop: spacing.sm },
   title: { fontFamily: typography.fontFamily.semibold, fontSize: 18 },

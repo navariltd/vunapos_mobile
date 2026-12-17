@@ -4,46 +4,44 @@ import { memo } from "react";
 import { Text } from "react-native-paper";
 
 import { formatPosCurrency } from "@/features/pos/currency";
+import { formatVariantPrice } from "@/features/pos/variantPrice";
+import { cataloguePrice, catalogueTaxLabel } from "../cataloguePrice";
 import { AvailabilityBadge, CatalogueOffer } from "./CatalogueLabels";
 import { PosStockBalanceInfo } from "@/features/pos/components/PosStockBalanceInfo";
 import { formatAvailableStock } from "@/features/pos/stockBalance";
 import { PosCatalogueItem } from "@/features/pos/types";
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosItemListRowProps = {
   currency: string;
+  hidePricing?: boolean;
   /** Menu availability is validated by the kitchen, not retail stock. */
   menuPresentation?: { disabled: boolean; hint: string; detail: import("react").ReactNode };
   currencyPrecision?: number;
   ignoreStock?: boolean;
   isAdding?: boolean;
+  showAddProgress?: boolean;
   isOffline?: boolean;
   item: PosCatalogueItem;
   onAdd: (item: PosCatalogueItem) => void;
 };
 
-function taxLabel(item: PosCatalogueItem) {
-  const rate = item.item_tax?.inclusive
-    ? item.item_tax.inclusive_tax_rate
-    : item.item_tax?.exclusive_tax_rate;
-  if (rate !== undefined && rate !== null)
-    return `Tax ${item.item_tax?.inclusive ? "incl." : "excl."} · ${rate}%`;
-  return "Tax at checkout";
-}
 
 /** Compact profile-controlled catalogue presentation that retains full add context. */
 export const PosItemListRow = memo(function PosItemListRow({
   currency,
+  hidePricing = false,
   currencyPrecision = 2,
   menuPresentation,
   ignoreStock = false,
   isAdding = false,
+  showAddProgress = false,
   isOffline = false,
   item,
   onAdd,
 }: PosItemListRowProps) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const outOfStock =
     Boolean(item.is_stock_item) &&
     !item.has_variants &&
@@ -54,7 +52,7 @@ export const PosItemListRow = memo(function PosItemListRow({
 
   return (
     <Pressable
-      accessibilityHint={menuPresentation?.hint ?? (
+      accessibilityHint={menuPresentation?.hint ?? (hidePricing ? "Adds this item to the selection" :
         stockBlocked
           ? "This item is out of stock"
           : outOfStock
@@ -73,7 +71,7 @@ export const PosItemListRow = memo(function PosItemListRow({
         {
           backgroundColor: palette.surface,
           borderColor: palette.borderSubtle,
-          opacity: stockBlocked || isAdding ? 0.72 : 1,
+          opacity: stockBlocked ? 0.72 : 1,
         },
       ]}
     >
@@ -103,21 +101,21 @@ export const PosItemListRow = memo(function PosItemListRow({
           {item.item_code}
           {item.stock_uom ? ` · ${item.stock_uom}` : ""}
         </Text>
-        <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
-          {taxLabel(item)}
-        </Text>
+        {!hidePricing && !item.has_variants && <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
+          {catalogueTaxLabel(item)}
+        </Text>}
       </View>
       <View style={styles.priceArea}>
-        <Text style={[styles.price, { color: palette.onSurface }]}>
-          {formatPosCurrency(
-            Number(item.rate || 0),
+        {!hidePricing && <Text style={[styles.price, { color: palette.onSurface }]}>
+          {item.has_variants ? formatVariantPrice(item, currency, currencyPrecision) : formatPosCurrency(
+            cataloguePrice(item),
             currency,
             currencyPrecision,
           )}
-        </Text>
-        <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>
+        </Text>}
+        {!hidePricing && !item.has_variants && <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>}
         {menuPresentation ? <><AvailabilityBadge item={item}/>{menuPresentation.detail}</> : (<View style={styles.quantityRow}>
-          <Text
+          <Text numberOfLines={1}
             style={[
               styles.quantity,
               { color: outOfStock ? palette.error : palette.onSurfaceMuted },
@@ -126,10 +124,10 @@ export const PosItemListRow = memo(function PosItemListRow({
             {outOfStock
               ? "Out of stock"
               : item.is_stock_item
-                ? formatAvailableStock(item)
+                ? formatAvailableStock(item, true)
                 : "Non-stock item"}
           </Text>
-          {item.actual_qty !== undefined && item.actual_qty !== null ? (
+          {!item.stock_info_disabled && item.actual_qty !== undefined && item.actual_qty !== null ? (
             <PosStockBalanceInfo item={item} />
           ) : null}
         </View>)}
@@ -139,17 +137,17 @@ export const PosItemListRow = memo(function PosItemListRow({
           styles.addButton,
           {
             backgroundColor:
-              stockBlocked || isAdding
+              stockBlocked
                 ? palette.disabled
-                : palette.primary,
+                : palette.navSelected,
           },
         ]}
       >
-        {isAdding ? (
-          <ActivityIndicator color={palette.onPrimary} size="small" />
+        {isAdding || showAddProgress ? (
+          <ActivityIndicator testID={`Adding indicator ${item.item_code}`} color={palette.onSurface} size="small" />
         ) : (
           <MaterialCommunityIcons
-            color={palette.onPrimary}
+            color={stockBlocked ? palette.onSurfaceMuted : palette.primary}
             name="plus"
             size={19}
           />
@@ -188,11 +186,14 @@ const styles = StyleSheet.create({
     fontSize: typography.size.body,
   },
   price: {
+    fontVariant: ["tabular-nums"],
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.body,
   },
-  priceArea: { alignItems: "flex-end", gap: 2, minWidth: 84 },
+  priceArea: { alignItems: "flex-end", gap: 2, minWidth: 84, maxWidth: "42%" },
   quantity: {
+    flexShrink: 1,
+    fontVariant: ["tabular-nums"],
     fontFamily: typography.fontFamily.medium,
     fontSize: typography.size.tiny,
   },

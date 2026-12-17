@@ -1,0 +1,20 @@
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import { Text } from "react-native";
+import { CheckoutWorkflowFrame } from "@/features/pos/components/CheckoutWorkflowFrame";
+jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
+jest.mock("expo-font", () => ({ ...jest.requireActual("expo-font"), isLoaded: () => true }));
+let mockDimensions = { width: 390, height: 844, scale: 1, fontScale: 1 };
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => mockDimensions }));
+it.each([390, 820, 1180, 1440])("retains content, summary and guarded Back at width %s", async width => {
+  mockDimensions = { ...mockDimensions, width };
+  const onBack = jest.fn();
+  const props = { reference: "RS-1", onBack, footer: <Text>Complete sale</Text>, summary: <Text>Invoice summary</Text> };
+  const view = await render(<CheckoutWorkflowFrame {...props} locked={false}><Text>Payments</Text></CheckoutWorkflowFrame>);
+  expect(screen.getAllByText("Invoice summary")).toHaveLength(1);
+  expect(screen.getByText("Complete sale")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Back to bill"));
+  expect(onBack).toHaveBeenCalledTimes(1);
+  await view.rerender(<CheckoutWorkflowFrame {...props} locked><Text>Payments</Text></CheckoutWorkflowFrame>);
+  await fireEvent.press(screen.getByLabelText("Back to bill"));
+  expect(onBack).toHaveBeenCalledTimes(1);
+});

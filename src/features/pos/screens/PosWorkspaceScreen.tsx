@@ -1,3 +1,7 @@
+import {profileAccess,resolveNavigation} from "@/features/shell/navigation";
+import { usePosHeldInvoices } from "../hooks/usePosHeldInvoices";
+import { hasStockAccess, useSharedStockAccess } from "@/features/stock/StockLauncher";
+import { StockHistoryWorkspace } from "@/features/stock/StockHistoryWorkspace";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -22,7 +26,7 @@ import {
 import { PosCustomerDetailsScreen } from "@/features/pos/screens/PosCustomerDetailsScreen";
 import { PosInvoiceDetailsScreen } from "@/features/pos/screens/PosInvoiceDetailsScreen";
 import { PosInvoiceReturnScreen } from "@/features/pos/screens/PosInvoiceReturnScreen";
-import { PosInvoicesScreen } from "@/features/pos/screens/PosInvoicesScreen";
+import { PosInvoicesScreen, type SalesHistoryViewState } from "@/features/pos/screens/PosInvoicesScreen";
 import { PosPaymentEntryDetailsScreen } from "@/features/pos/screens/PosPaymentEntryDetailsScreen";
 import { PosPaymentsScreen } from "@/features/pos/screens/PosPaymentsScreen";
 import { PosSessionGateScreen } from "@/features/pos/screens/PosSessionGateScreen";
@@ -84,6 +88,10 @@ export function PosWorkspaceScreen() {
   const bootstrap = workspaceConfig.data;
   const posProfileConfig = bootstrap?.pos_profile;
   const posProfile = posProfileConfig?.name;
+  const [salesHistoryView, setSalesHistoryView] = useState<{ profile?: string; state: SalesHistoryViewState } | null>(null);
+  const rememberSalesHistory = useCallback((state: SalesHistoryViewState) => {
+    setSalesHistoryView({ profile: posProfile, state });
+  }, [posProfile]);
   const paymentModes = bootstrap?.payment_modes ?? [];
   const defaultSaleCustomer = useMemo<PosSaleCustomer | null>(() => {
     const customer = bootstrap?.default_customer;
@@ -139,7 +147,7 @@ export function PosWorkspaceScreen() {
     () => (bootstrap ? transactionConfigurationFingerprint(bootstrap) : ""),
     [bootstrap],
   );
-  const [activeTab, setActiveTab] = useState<PosNavigationTab>("Home");
+  const [requestedTab, setActiveTab] = useState<PosNavigationTab>("Home");
   const [cartVisible, setCartVisible] = useState(false);
   const cartDrawerRef = useRef<PosCartDrawerHandle>(null);
   const [checkoutVisible, setCheckoutVisible] = useState(false);
@@ -181,6 +189,7 @@ export function PosWorkspaceScreen() {
   const choosePin = (pin:string)=>setPinChoice({scope:pinScope,pin});
   const [postSaleRefreshKey, setPostSaleRefreshKey] = useState(0);
   const [heldRefreshKey, setHeldRefreshKey] = useState(0);
+  const [openHeld, setOpenHeld] = useState(false);
   const customerShippingAddresses = usePosCustomerShippingAddresses(
     saleCustomer?.customer,
     posProfile,
@@ -261,11 +270,20 @@ export function PosWorkspaceScreen() {
   const salespersonLocked = Boolean(
     posProfileConfig?.enable_salesperson_pin && !salespersonPin.session,
   );
-  const allowsCustomerPayments =
-    posProfileConfig?.allow_customer_payments !== false;
-  const allowsCustomerManagement = posProfileConfig
-    ? posProfileConfig.allow_customer_management !== false
-    : false;
+  const access = profileAccess(posProfileConfig, "Retail");
+  const allowsCustomerPayments = access.payments;
+  const allowsCustomerManagement = access.customers;
+  const sharedStock = useSharedStockAccess();
+  const stock = sharedStock?.profile === posProfile && !!sharedStock && hasStockAccess(sharedStock.access.cap);
+  const nav = resolveNavigation({mode:"Retail", ...access, stock});
+  const activeTab = nav.allowsTab(requestedTab) ? requestedTab : "Home";
+  const canOpenHeld = access.sales && sessionReady && !salespersonLocked &&
+    (posProfileConfig?.allow_order_type_change !== false || posProfileConfig?.default_order_type !== "Sales Order");
+  const held = usePosHeldInvoices({ enabled: canOpenHeld, posProfile, refreshKey: heldRefreshKey });
+  if (requestedTab !== activeTab) setActiveTab(activeTab);
+  if (!allowsCustomerManagement && selectedCustomer) setSelectedCustomer(null);
+  if (!access.history && selectedPaymentEntry) setSelectedPaymentEntry(null);
+  if (!access.sales && selectedInvoice) { setSelectedInvoice(null); setReturnInvoiceName(null); }
 
   useEffect(() => {
     if (!selectedPriceList || !posProfileConfig) return;
@@ -369,28 +387,35 @@ export function PosWorkspaceScreen() {
       paymentModes={paymentModes}
       posProfile={posProfile}
       preservedDraft={Boolean(checkoutVisible || cart.itemCount)}
+      showHeader={preserveWorkspaceBehindSessionGate}
       session={posSession}
     />
   );
 
   return (
     <AppShell
+      heldCount={held.data?.length}
+      onOpenHeld={canOpenHeld && activeTab === "Home" ? () => { setOpenHeld(true); changeTab("Invoices"); } : undefined}
+      shiftCashier={sessionUnavailable && !preserveWorkspaceBehindSessionGate && posSession?.status === "OPENING_REQUIRED"
+        ? posSession.cashier_full_name || "Cashier" : undefined}
       stockProfile={sessionReady && !salespersonLocked ? posProfile : undefined}
       activeTab={activeTab}
       allowOrderTypeChange={posProfileConfig?.allow_order_type_change !== false}
-      customersEnabled={allowsCustomerManagement}
+      customersEnabled={allowsCustomerManagement} salesEnabled={access.sales}
       onOrderTypeChange={(nextOrderType) => {
         setOrderTypeOverride({ posProfile, value: nextOrderType });
       }}
-      onTabChange={changeTab}
+      onTabChange={tab => { setOpenHeld(false); changeTab(tab); }}
       orderType={orderType}
       paymentsEnabled={allowsCustomerPayments}
-      showBottomNavigation={!returnInvoiceName}
+      showBottomNavigation={sessionReady && !selectedCustomer && !selectedInvoice && !returnInvoiceName && !checkoutVisible && !cartVisible && !salespersonLocked}
+      showHeader={!checkoutVisible && !selectedCustomer && !selectedInvoice}
     >
       {sessionUnavailable && !preserveWorkspaceBehindSessionGate ? (
         sessionGate
       ) : selectedPaymentEntry ? (
         <PosPaymentEntryDetailsScreen
+          isOrder={selectedInvoice?.doctype === "Sales Order"}
           currency={selectedPaymentEntry.currency}
           currencyPrecision={selectedPaymentEntry.currencyPrecision}
           onBack={() => {
@@ -527,7 +552,17 @@ export function PosWorkspaceScreen() {
           currency={cartCurrency}
           items={cart.items}
           onApplyDeliveryCharge={cart.applyDeliveryCharge}
-          onBack={() => setCheckoutVisible(false)}
+          onBack={() => { setCheckoutVisible(false); setCartVisible(true); }}
+          onClear={async token => {
+            await cart.discardSale(token);
+            setHeldRefreshKey(current => current + 1);
+            setShippingAddressName("");
+            setSelectedPriceList(undefined);
+            setDraftCheckoutFieldValues({});
+            setSelectedSaleCustomer(null);
+            setCheckoutVisible(false);
+            setCartVisible(false);
+          }}
           shippingAddressName={shippingAddressName}
           onComplete={(result) => {
             cart.clear();
@@ -607,9 +642,9 @@ export function PosWorkspaceScreen() {
             onReceiptPin={pinGate ? pin=>{choosePin(pin);toast.success("KRA PIN added to this receipt.")} : undefined}
             cartItemCount={cart.itemCount}
             customerSelectionDisabled={cart.isUpdating}
-            onAddToCart={async (item, currency) => {
+            onAddToCart={async (item, currency, onLocalAdded) => {
               setCartCurrency(currency);
-              return cart.add(item);
+              return cart.add(item, undefined, onLocalAdded);
             }}
             onOpenCart={() => setCartVisible(true)}
             onSelectSaleCustomer={(customer) => {
@@ -627,7 +662,7 @@ export function PosWorkspaceScreen() {
             useBootstrapCatalogue={!selectedSaleCustomer && !selectedPriceList}
           />
           {cartVisible ? (
-            <PosCartDrawer onClose={() => setCartVisible(false)} ref={cartDrawerRef}>
+            <PosCartDrawer lines={cart.items.length} onClose={() => setCartVisible(false)} ref={cartDrawerRef}>
               <PosCartScreen
                 allowCustomerCreation={Boolean(
                   posProfileConfig?.allow_customer_creation,
@@ -691,9 +726,19 @@ export function PosWorkspaceScreen() {
                 onUpdateBatchAllocations={cart.updateBatchAllocations}
                 onUpdateItemNote={cart.updateItemNote}
                 onUpdatePricing={cart.updatePricing}
-                onUpdateQuantity={cart.updateQuantity}
+                onUpdateQuantity={async (itemCode, quantity) => {
+                  const warning = await cart.updateQuantity(itemCode, quantity);
+                  if (warning) toast.warning(warning);
+                }}
+                onDuplicateItem={async (lineId) => {
+                  const warning = await cart.duplicateItem(lineId);
+                  if (warning) toast.warning(warning);
+                }}
                 onUpdateSerialAllocations={cart.updateSerialAllocations}
-                onUpdateUom={cart.updateUom}
+                onUpdateUom={async (lineId, uom) => {
+                  const warning = await cart.updateUom(lineId, uom);
+                  if (warning) toast.warning(warning);
+                }}
                 orderType={orderType}
                 posProfile={posProfile}
                 priceList={selectedPriceList}
@@ -723,13 +768,14 @@ export function PosWorkspaceScreen() {
             </PosCartDrawer>
           ) : null}
         </>
+      ) : activeTab === "Stock" ? (
+        <StockHistoryWorkspace onBack={()=>changeTab("Home")}/>
       ) : activeTab === "Payments" ? (
         <PosPaymentsScreen
-          allowHistory={posProfileConfig?.allow_payment_history !== false}
-          allowReconciliation={
-            posProfileConfig?.allow_payment_reconciliation !== false
-          }
-          allowReceive={allowsCustomerPayments}
+          allowInvoiceDetails={access.sales}
+          allowHistory={access.history}
+          allowReconciliation={access.reconcile}
+          allowReceive={access.receive}
           currency={posProfileConfig?.currency ?? "KES"}
           currencyPrecision={posProfileConfig?.currency_precision ?? 2}
           initialReceiveCustomer={receivePaymentContext?.customer}
@@ -739,6 +785,7 @@ export function PosWorkspaceScreen() {
         />
       ) : activeTab === "Customers" ? (
         <PosCustomersScreen
+          allowCustomerCreation={Boolean(posProfileConfig?.allow_customer_creation)}
           customerManagementEnabled={allowsCustomerManagement}
           currencyPrecision={posProfileConfig?.currency_precision}
           directoryState={customerDirectoryState}
@@ -748,6 +795,8 @@ export function PosWorkspaceScreen() {
         />
       ) : activeTab === "Close Shift" ? (
         <PosCloseShiftScreen
+          onReviewInvoice={access.sales ? (name) => setSelectedInvoice({ name, doctype: "Sales Invoice" }) : undefined}
+          status={posSession?.status}
           currency={posProfileConfig?.currency}
           currencyPrecision={posProfileConfig?.currency_precision}
           onShiftClosed={(session) => {
@@ -762,6 +811,9 @@ export function PosWorkspaceScreen() {
         />
       ) : (
         <PosInvoicesScreen
+          initialViewState={salesHistoryView?.profile === posProfile ? salesHistoryView?.state : undefined}
+          onViewStateChange={rememberSalesHistory}
+          initialTab={openHeld ? "held" : "history"}
           posProfile={posProfile}
           heldRefreshKey={heldRefreshKey}
           onOpenInvoice={setSelectedInvoice}

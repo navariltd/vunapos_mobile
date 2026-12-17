@@ -1,9 +1,12 @@
+import { PaperProvider } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
-import { StockWorkspace } from "@/features/stock/StockLauncher";
+import { Editor, StockWorkspace } from "@/features/stock/StockLauncher";
 import { StockDocumentScreen } from "@/features/stock/StockDocumentScreen";
 import { Alert } from "react-native";
-import { router } from "expo-router";
-import { StockMoreSheet } from "@/features/stock/StockMoreSheet";
+
+import { PosBottomNavigation } from "@/features/pos/components/PosBottomNavigation";
+jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
 import { useState } from "react";
 import { getVunaMethod, postFrappeJsonMethod, postVunaJsonMethod } from "@/services/frappeClient";
 import { StockTracking } from "@/features/stock/StockTracking";
@@ -31,7 +34,7 @@ jest.mock("@/features/restaurant/components/Sheet", () => ({
 }));
 const mockRead = jest.mocked(getVunaMethod);
 const mockWrite = jest.mocked(postVunaJsonMethod);
-beforeEach(() => jest.resetAllMocks());
+beforeEach(() => { jest.resetAllMocks(); jest.mocked(useSafeAreaInsets).mockReturnValue({ top: 0, bottom: 0, left: 0, right: 0 }); });
 it("suggests available outgoing batches in stock UOM and does not allocate inward rows from existing stock", async () => {
 	const suggest = jest.mocked(postFrappeJsonMethod);
 	suggest.mockResolvedValue([{batch_no:"A",qty:8},{batch_no:"B",qty:10}]);
@@ -53,23 +56,19 @@ it("suggests available outgoing batches in stock UOM and does not allocate inwar
 	expect(screen.getByDisplayValue("12")).toBeTruthy();
 	expect(suggest).toHaveBeenCalledTimes(1);
 });
-it("closes More and navigates to the dedicated Stock page", async () => {
-	mockRead.mockResolvedValue({warehouse:"Depot",can_request:true,can_create_entry:false});
-	function Harness() {
-		const [open, show] = useState(true);
-		return <StockMoreSheet profile="Ruiru Depot" visible={open} onClose={()=>show(false)} />;
-	}
-	const s = await render(<Harness />);
-	await fireEvent.press(await s.findByText("Stock"));
-	expect(router.push).toHaveBeenCalledWith("/stock");
-	expect(s.queryByText("Stock")).toBeNull();
+it("opens authorized stock history from the primary retail tab", async () => {
+  mockRead.mockResolvedValue({warehouse:"Depot",can_request:true,can_create_entry:false});
+  const navigate=jest.fn();
+  const screen=await render(<PosBottomNavigation activeTab="Home" stockProfile="Ruiru Depot" onTabChange={navigate}/>);
+  await fireEvent.press(await screen.findByRole("tab",{name:"Stock"}));
+  expect(navigate).toHaveBeenCalledWith("Stock");
 });
 it("opens on history and offers permitted document types only after New", async () => {
 	mockRead.mockImplementation(async (_site,_sid,method) => method.endsWith("capabilities")
 		? {warehouse:"Depot",can_create_entry:true,can_view_entries:true}
 		: [{name:"STE-2",stock_entry_type:"Material Issue"}]);
 	const open = jest.fn();
-	const s = await render(<StockWorkspace profile="Depot" close={jest.fn()} onNew={open}/>);
+	const s = await render(<PaperProvider><StockWorkspace profile="Depot" close={jest.fn()} onNew={open}/></PaperProvider>);
 	expect(await s.findByText("STE-2")).toBeTruthy();
 	expect(s.queryByText("Stock entry")).toBeNull();
 	await fireEvent.press(s.getByText("New"));
@@ -85,7 +84,7 @@ it("falls back from a forbidden remembered tab and opens the permitted history r
 	await fireEvent.press(await s.findByText("MR-8"));
 	expect(history.open).toHaveBeenCalledWith("request","MR-8");
 	expect(mockRead).toHaveBeenCalledWith("site","sid","vunapos.api.stock.list_requests",{pos_profile:"Depot",docstatus:"0",start:"0"},expect.anything());
-	await fireEvent.press(s.getByText("Submitted"));
+	await fireEvent.press(s.getByText("Submitted Requests"));
 	expect(history.remember).toHaveBeenCalledWith("requests:submitted");
 	expect(s.queryByText("New")).toBeNull();
 });
@@ -105,18 +104,44 @@ it("uses the workflow action and modified timestamp rather than direct submissio
 		? {warehouse:"Depot",can_view_entries:true} : {items:[],docstatus:0,modified:"v1",can_submit:true,workflow:{state:"Draft",actions:[{action:"Send for approval",next_state:"Pending"}]}});
 	const alert=jest.spyOn(Alert,"alert").mockImplementation((_title,_message,buttons)=>buttons?.[1]?.onPress?.());
 	try {
-		const s=await render(<StockDocumentScreen profile="Depot" kind="entry" name="STE-2" close={jest.fn()}/>);
+		const s=await render(<PaperProvider><StockDocumentScreen profile="Depot" kind="entry" name="STE-2" close={jest.fn()}/></PaperProvider>);
+		await fireEvent.press(await s.findByText("Actions"));
 		await fireEvent.press(await s.findByText("Send for approval"));
 		expect(s.queryByText("Submit")).toBeNull();
+		expect(alert).not.toHaveBeenCalled();
 		expect(mockWrite).toHaveBeenCalledWith("site","sid","vunapos.api.stock.stock_entry_workflow_action",{pos_profile:"Depot",name:"STE-2",action:"Send for approval",modified:"v1"});
 	}finally{alert.mockRestore()}
+});
+it("keeps confirmation for a custom-named cancelling transition",async()=>{
+  mockRead.mockImplementation(async (_site,_sid,method)=>method.endsWith("capabilities")
+    ? {warehouse:"Depot",can_view_entries:true} : {items:[],docstatus:0,modified:"v1",workflow:{state:"Draft",actions:[{action:"Retire document",next_state:"Retired",next_docstatus:2}]}});
+  const alert=jest.spyOn(Alert,"alert").mockImplementation(()=>{});
+  try {
+    const screen=await render(<PaperProvider><StockDocumentScreen profile="Depot" kind="entry" name="STE-2" close={jest.fn()}/></PaperProvider>);
+    await fireEvent.press(await screen.findByText("Actions"));
+    await fireEvent.press(screen.getByText("Retire document"));
+    expect(alert).toHaveBeenCalled();
+    expect(mockWrite).not.toHaveBeenCalled();
+  } finally {alert.mockRestore()}
+});
+it("dismisses the footer workflow menu on Android Back without leaving or applying a transition",async()=>{
+  mockRead.mockImplementation(async (_site,_sid,method)=>method.endsWith("capabilities")
+    ? {warehouse:"Depot",can_view_entries:true} : {items:[],docstatus:0,modified:"v1",workflow:{state:"Draft",actions:[{action:"Approve",next_state:"Approved"}]}});
+  const close=jest.fn();
+  const screen=await render(<PaperProvider><StockDocumentScreen profile="Depot" kind="entry" name="STE-2" close={close}/></PaperProvider>);
+  await fireEvent.press(await screen.findByText("Actions"));
+  expect(screen.getByText("Approve")).toBeTruthy();
+  await fireEvent(screen.getByText("Approve"),"requestClose");
+  expect(screen.queryByText("Approve")).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  expect(mockWrite).not.toHaveBeenCalled();
 });
 it("opens a submitted material request for read-only access without actions",async()=>{
 	mockRead.mockImplementation(async (_site,_sid,method)=>method.endsWith("capabilities")?
 		{warehouse:"Depot",can_view_requests:true}: {result:{docstatus:1,status:"Approved",modified:"v2"},items:[{item_code:"MILK",qty:2,uom:"Box"}]});
 	const s=await render(<StockDocumentScreen profile="Depot" kind="request" name="MR-8" close={jest.fn()}/>);
 	expect(await s.findByText("Approved")).toBeTruthy();
-	expect(s.getByText("MILK · 2 Box")).toBeTruthy();
+	expect(s.getByText("2 Box")).toBeTruthy();
 	expect(s.queryByText("Submit")).toBeNull();
 	expect(s.queryByText("Edit")).toBeNull();
 });
@@ -186,25 +211,15 @@ it("saves a receipt without posting when a workflow controls submission", async 
 	const s = await render(<StockWorkspace mode="entry" profile="Ruiru Depot" close={jest.fn()} />);
 	await fireEvent.press(await s.findByText("Stock entry type: Select"));
 	await fireEvent.press(s.getByText("Depot Receipt"));
-	await fireEvent(s.getByDisplayValue(""), "focus");
-	expect(await s.findByLabelText("Fresh Milk · MILK")).toBeTruthy();
-	expect(mockRead).toHaveBeenCalledWith("site","sid","vunapos.api.stock.stock_entry_items",{pos_profile:"Ruiru Depot",warehouse:"Depot",query:""},expect.anything());
-	await fireEvent.changeText(s.getByDisplayValue(""), "MILK");
-	await fireEvent.press(await s.findByLabelText("Fresh Milk · MILK"));
-	expect(s.queryByLabelText("Change unit: Nos")).toBeNull();
-	await fireEvent.changeText(s.getByLabelText("Quantity (Nos)"), "3");
-	expect(s.getByText(/KES\s*13\.45 \/ Nos/)).toBeTruthy();
-	expect(s.getByText(/KES\s*40\.34$/)).toBeTruthy();
-	const lookup = s.getAllByDisplayValue("").at(-1)!;
-	await fireEvent(lookup,"focus");
-	await fireEvent.press(await s.findByLabelText("Tea · TEA"));
-	expect(s.getByLabelText("Collapse TEA")).toBeTruthy();
-	expect(s.queryByLabelText("Quantity (Nos)")).toBeNull();
-	await fireEvent.press(s.getByLabelText("Expand MILK"));
-	expect(s.getByDisplayValue("3")).toBeTruthy();
-	expect(s.queryByLabelText("Quantity (Box)")).toBeNull();
-	await fireEvent.press(s.getByLabelText("Expand TEA"));
-	await fireEvent.press(s.getByLabelText("Remove TEA"));
+  await fireEvent.press(s.getByText("Add items"));
+  await fireEvent.press(await s.findByLabelText("Add Fresh Milk"));
+  expect(mockRead).toHaveBeenCalledWith("site","sid","vunapos.api.stock.stock_entry_items",{pos_profile:"Ruiru Depot",warehouse:"Depot",query:"",start:"0",page_length:"60"},expect.anything());
+  await fireEvent.press(s.getByLabelText("Cart, 1 items"));
+  await fireEvent.changeText(s.getByLabelText("Quantity for Fresh Milk"),"3");
+  await fireEvent.press(s.getByLabelText("Expand MILK"));
+  expect(s.getByText(/KES\s*13\.45 \/ Nos/)).toBeTruthy();
+  await fireEvent.press(s.getByText("Confirm items"));
+  expect(mockWrite).not.toHaveBeenCalled();
 	await fireEvent.press(s.getByText("Save draft"));
 	expect(await s.findByText("STE-1")).toBeTruthy();
 	expect(mockWrite).toHaveBeenCalledWith(
@@ -241,8 +256,12 @@ it("creates a transfer request from the stock catalogue rather than the selling 
 	mockWrite.mockResolvedValue({ name: "MR-1", docstatus: 0 });
 	const s = await render(<StockWorkspace mode="request" profile="Ruiru Depot" close={jest.fn()} />);
 	await s.findByText("Material request");
-	await fireEvent.changeText(s.getByDisplayValue(""), "Toner");
-	await fireEvent.press(await s.findByLabelText("Colored Toner · 001"));
+	await fireEvent.press(s.getByText("Add items"));
+	await fireEvent.changeText(s.getByLabelText("Search items"), "Toner");
+	await fireEvent.press(await s.findByLabelText("Add Colored Toner"));
+	await fireEvent.press(s.getByLabelText("Cart, 1 items"));
+	await fireEvent.press(s.getByText("Confirm items"));
+	expect(mockWrite).not.toHaveBeenCalled();
 	await fireEvent.press(s.getByText("Send transfer request"));
 	await waitFor(() =>
 		expect(mockWrite).toHaveBeenCalledWith(
@@ -258,4 +277,68 @@ it("creates a transfer request from the stock catalogue rather than the selling 
 	);
 	expect(await s.findByText("Saved as draft")).toBeTruthy();
 	expect(s.queryByText("Submit stock entry")).toBeNull();
+});
+
+it("appends stock pages on scroll without losing earlier rows or repeating the lookahead record", async () => {
+  mockRead.mockImplementation(async (_site, _sid, method, args) => method.endsWith("capabilities")
+    ? { warehouse:"Depot",can_view_requests:true }
+    : Number(args?.start) === 0 ? Array.from({length:21},(_,i)=>({name:"MR-"+i,display_status:"Draft"})) : [{name:"MR-20",display_status:"Draft"}]);
+  const screen = await render(<StockWorkspace profile="Depot" close={jest.fn()}/>);
+  await screen.findByText("MR-0");
+  expect(screen.getByText("20 transactions loaded")).toBeTruthy();
+  await fireEvent(screen.getByTestId("stock-transactions-list"), "endReached");
+  await screen.findByText("21 transactions");
+  expect(screen.getByText("MR-0")).toBeTruthy();
+  expect(mockRead).toHaveBeenCalledWith("site", "sid", "vunapos.api.stock.list_requests", { pos_profile:"Depot", start:"20", docstatus:"0" }, expect.anything());
+  expect(screen.queryByText("Next")).toBeNull();
+});
+
+it("keeps section edits temporary and preserves parent draft fields and the other section",async()=>{
+  const item={name:"MILK",item_name:"Milk",stock_uom:"Nos"};
+  const input={item,qty:"2",uom:"Nos",rate:"",extra:{custom_shelf:"A"}};
+  const output={...input,item:{...item,name:"PACK",item_name:"Pack"},qty:"1"};
+  const read=jest.fn().mockResolvedValue([item,output.item]);
+  const write=jest.fn().mockRejectedValue(Error("Stop after payload inspection"));
+  const draft={name:"STE-9",modified:"v4",source:"Store",target:"Depot",notes:"Preserve me",
+    inputs:[input],outputs:[output],choice:{name:"Repack",purpose:"Repack",layout:"conversion" as const},
+    form:{choices:[{name:"Repack",purpose:"Repack",layout:"conversion" as const}],warehouses:["Store","Depot"],currency:"KES"}};
+  const s=await render(<Editor mode="entry" draft={draft} cap={{warehouse:"Depot",can_request:true,can_create_entry:true}} read={read} write={write} close={jest.fn()}/>);
+  await fireEvent.press(s.getAllByText("Add items")[0]);
+  await fireEvent.press(s.getByLabelText("Cart, 1 items"));
+  await fireEvent.changeText(s.getByLabelText("Quantity for Milk"),"5");
+  expect(s.queryByText("Cancel")).toBeNull();
+  await fireEvent.press(s.getByLabelText("Close cart"));
+  await fireEvent.press(s.getByLabelText("Cancel item selection"));
+  expect(s.getByDisplayValue("Preserve me")).toBeTruthy();
+  await fireEvent.press(s.getAllByText("Add items")[0]);
+  await fireEvent.press(s.getByLabelText("Cart, 1 items"));
+  expect(s.getByDisplayValue("2")).toBeTruthy();
+  await fireEvent.changeText(s.getByLabelText("Quantity for Milk"),"3");
+  await fireEvent.press(s.getByText("Confirm items"));
+  expect(write).not.toHaveBeenCalled();
+  await fireEvent.press(s.getAllByText("Add items")[1]);
+  await fireEvent.press(s.getByLabelText("Cart, 1 items"));
+  expect(s.getByDisplayValue("1")).toBeTruthy();
+  await fireEvent.press(s.getByText("Confirm items"));
+  await fireEvent.press(s.getByText("Save"));
+  expect(write).toHaveBeenCalledWith("update_stock_entry",expect.objectContaining({name:"STE-9",modified:"v4",source:"Store",target:"Depot",values:{remarks:"Preserve me"},
+    inputs:[{item_code:"MILK",qty:3,custom_shelf:"A"}],outputs:[{item_code:"PACK",qty:1,custom_shelf:"A"}]}));
+  expect(input.qty).toBe("2");
+});
+
+it.each([
+  ["Material Issue","issue","Outgoing items"],
+  ["Material Receipt","receipt","Incoming items"],
+  ["Material Transfer","transfer","Items to transfer"],
+  ["Material Transfer for Manufacture","transfer","Materials to transfer"],
+  ["Manufacture","conversion","Consumed materials"],
+  ["Repack","conversion","Consumed items"],
+] as const)("uses purpose-specific sections for %s without changing the custom type",async(purpose,layout,label)=>{
+  const choice={name:"Custom "+purpose,purpose,layout};
+  const s=await render(<Editor mode="entry" draft={{name:"STE",modified:"v1",source:"Depot",target:"Other",notes:"",inputs:[],outputs:[],choice,
+    form:{choices:[choice],warehouses:["Depot","Other"],currency:"KES"}}}
+    cap={{warehouse:"Depot",can_request:true,can_create_entry:true}} read={jest.fn().mockResolvedValue([])} write={jest.fn()} close={jest.fn()}/>);
+  expect(s.getByText(label)).toBeTruthy();
+  if(purpose==="Manufacture")expect(s.getByText("Finished goods")).toBeTruthy();
+  if(purpose==="Repack")expect(s.getByText("Produced items")).toBeTruthy();
 });

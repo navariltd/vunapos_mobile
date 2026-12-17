@@ -14,6 +14,8 @@ export type AppPalette = {
   errorSurface: string;
   onError: string;
   onNotification: string;
+  navActive: string;
+  navSelected: string;
   onPrimary: string;
   onSurface: string;
   onSurfaceMuted: string;
@@ -29,50 +31,58 @@ export type AppPalette = {
 };
 
 export const lightPalette: AppPalette = {
-  background: "#f8f8f8",
-  border: "#c7c7c7",
+  navActive: "#C54514", navSelected: "#FFF4ED",
+  background: "#F6F7F8",
+  border: "#E5E7EA",
   borderSubtle: "#ededed",
   disabled: "#a3a3a3",
-  error: "#cc2929",
+  error: "#B91C1C",
   errorSurface: "#fff0f0",
   onError: "#941f1f",
   onNotification: "#ffffff",
   onPrimary: "#ffffff",
-  onSurface: "#171717",
-  onSurfaceMuted: "#525252",
-  primary: "#16794c",
+  onSurface: "#191B1D",
+  onSurfaceMuted: "#656A70",
+  primary: "#C54514",
   notification: "#d32f2f",
   scrim: "rgba(23, 23, 23, 0.48)",
-  success: "#16794c",
+  success: "#15803D",
   surface: "#ffffff",
-  surfaceContainer: "#f3f3f3",
+  surfaceContainer: "#F6F7F8",
   surfaceContainerHigh: "#e9e9e9",
   warning: "#8a4b08",
   warningSurface: "#fff1e2",
 };
 
 export const darkPalette: AppPalette = {
-  background: "#171717",
-  border: "#383838",
+  navActive: "#F58C54", navSelected: "#382820",
+  background: "#181A1C",
+  border: "#44484D",
   borderSubtle: "#2a2a2a",
   disabled: "#8a8a8a",
-  error: "#eb9091",
+  error: "#FFA5A5",
   errorSurface: "#442126",
   onError: "#ffd9db",
   onNotification: "#ffffff",
   onPrimary: "#171717",
-  onSurface: "#f8f8f8",
-  onSurfaceMuted: "#c7c7c7",
-  primary: "#e2e2e2",
+  onSurface: "#F6F7F8",
+  onSurfaceMuted: "#B8BDC2",
+  primary: "#F58C54",
   notification: "#d32f2f",
   scrim: "rgba(0, 0, 0, 0.64)",
-  success: "#39b976",
-  surface: "#1c1c1c",
-  surfaceContainer: "#232323",
+  success: "#83D69D",
+  surface: "#202225",
+  surfaceContainer: "#292C30",
   surfaceContainerHigh: "#2a2a2a",
   warning: "#ffb77d",
   warningSurface: "#4b2a0d",
 };
+
+// Compatibility alias: every workspace uses the application palette.
+export const sellingPalettes = {
+  light: lightPalette,
+  dark: darkPalette,
+} satisfies Record<"light" | "dark", AppPalette>;
 
 export const spacing = {
   xs: 8,
@@ -108,4 +118,9 @@ export const typography = {
     small: 13,
     tiny: 11,
   },
+} as const;
+
+export const shiftActionColors = {
+  light: { background: "#F58C54", foreground: "#191B1D", focus: "#C54514" },
+  dark: { background: "#C54514", foreground: "#FFFFFF", focus: "#F58C54" },
 } as const;

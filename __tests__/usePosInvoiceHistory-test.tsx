@@ -59,6 +59,14 @@ describe("usePosInvoiceHistory", () => {
     await cleanup();
   });
 
+  it("does not fetch history while its tab is inactive", async () => {
+    const hook = await renderHook(() =>
+      usePosInvoiceHistory({ filters, posProfile: "POS-001", start: 0, enabled: false }),
+    );
+    await waitFor(() => expect(hook.result.current.isLoading).toBe(false));
+    expect(getVunaMethod).not.toHaveBeenCalled();
+  });
+
   it("sends every filter and page offset to the profile-scoped history endpoint", async () => {
     jest
       .mocked(getVunaMethod)
@@ -89,6 +97,13 @@ describe("usePosInvoiceHistory", () => {
       },
       expect.any(AbortSignal),
     );
+  });
+
+  it.each(["Invoice", "Order", "Draft Order"] as const)("sends combined %s search without replacing existing scope filters", async documentType => {
+    jest.mocked(getVunaMethod).mockResolvedValue({ invoices: [], summary: { invoice_count: 0 } });
+    const hook = await renderHook(() => usePosInvoiceHistory({ filters: { ...filters, documentType, search: "  Ruiru  " }, posProfile: "POS-001", start: 0 }));
+    await waitFor(() => expect(hook.result.current.isLoading).toBe(false));
+    expect(getVunaMethod).toHaveBeenCalledWith("https://vuna.example.com", "sid-1", "vunapos.api.sales.get_invoice_history", expect.objectContaining({ search: "Ruiru", pos_profile: "POS-001", current_shift: 0, customer: "CUST-001" }), expect.any(AbortSignal));
   });
 
   it("does not request history until an authenticated profile is available", async () => {

@@ -28,12 +28,13 @@ describe("PosCartDrawer", () => {
     const onClose = jest.fn();
     const timing = jest.spyOn(Reanimated, "withTiming");
     const screen = await render(
-      <PosCartDrawer onClose={onClose}>
+      <PosCartDrawer lines={3} onClose={onClose}>
         <Text>Cart contents</Text>
       </PosCartDrawer>,
     );
 
     expect(screen.getByText("Cart contents")).toBeTruthy();
+    expect(screen.getByText("3 lines")).toBeTruthy();
     const panelStyle = StyleSheet.flatten(screen.getByTestId("pos-cart-drawer-panel").props.style);
     expect(panelStyle.width).toBe(Math.min(Dimensions.get("window").width * 0.88, 512));
     expect(panelStyle.top).toBe(safeAreaMetrics.insets.top);

@@ -4,7 +4,12 @@ import {
   render,
   waitFor,
 } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { StyleSheet, useWindowDimensions } from "react-native";
+
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: jest.fn(() => ({ width: 1024, height: 768, scale: 1, fontScale: 1 })),
+}));
 
 jest.mock("react-native/Libraries/Lists/FlatList", () => {
   const React = require("react");
@@ -18,23 +23,27 @@ jest.mock("react-native/Libraries/Lists/FlatList", () => {
       ListFooterComponent,
       ListHeaderComponent,
       renderItem,
+      ...rest
     }: {
       data?: unknown[];
       ListEmptyComponent?: unknown;
       ListFooterComponent?: unknown;
       ListHeaderComponent?: unknown;
-      renderItem: ({ item }: { item: unknown }) => unknown;
+      renderItem: ({ item, index }: { item: unknown; index: number }) => unknown;
+      testID?: string;
+      onEndReached?: () => void;
+      onScroll?: unknown;
     }) =>
       React.createElement(
         View,
-        null,
+        { testID: rest.testID, onEndReached: rest.onEndReached, onScroll: rest.onScroll },
         ListHeaderComponent,
         data.length
           ? data.map((item, index) =>
               React.createElement(
                 React.Fragment,
                 { key: index },
-                renderItem({ item }),
+                renderItem({ item, index }),
               ),
             )
           : ListEmptyComponent,
@@ -64,13 +73,16 @@ jest.mock("@/features/pos/components/PosInvoiceListItem", () => ({
     compactSalesOrder,
     invoice,
     onPress,
+    actions,
   }: {
     compactSalesOrder?: boolean;
     invoice: { invoiceNumber: string; postedAt: string };
     onPress: () => void;
+    actions?: import("react").ReactNode;
   }) => {
-    const { Pressable, Text } = require("react-native");
+    const { Pressable, Text, View } = require("react-native");
     return (
+      <View>
       <Pressable
         accessibilityLabel={`Open ${invoice.invoiceNumber}`}
         onPress={onPress}
@@ -82,6 +94,8 @@ jest.mock("@/features/pos/components/PosInvoiceListItem", () => ({
           {invoice.postedAt}
         </Text>
       </Pressable>
+      {actions}
+      </View>
     );
   },
 }));
@@ -178,8 +192,44 @@ const historyResult = {
 };
 
 describe("PosInvoicesScreen", () => {
+  it("restores the selected document tab and filters after returning to Sales", async () => {
+    const remember = jest.fn();
+    const screen = await render(<PosInvoicesScreen onOpenInvoice={onOpenInvoice} onRestoreHeld={onRestoreHeld} onViewStateChange={remember} />);
+    await fireEvent.press(screen.getByRole("tab", { name: "Draft Orders" }));
+    const saved = remember.mock.calls.at(-1)?.[0];
+    expect(saved.filters.documentType).toBe("Draft Order");
+    await screen.unmount();
+    const restored = await render(<PosInvoicesScreen onOpenInvoice={onOpenInvoice} onRestoreHeld={onRestoreHeld} initialViewState={saved} />);
+    expect(restored.getByRole("tab", { name: "Draft Orders" }).props.accessibilityState.selected).toBe(true);
+    expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(expect.objectContaining({ filters: expect.objectContaining({ documentType: "Draft Order" }), start: 0 }));
+  });
+  it("omits the heading on phones while retaining document tabs and draft actions", async () => {
+    jest.mocked(useWindowDimensions).mockReturnValue({ width: 360, height: 720, scale: 1, fontScale: 1 });
+    const screen = await renderScreen();
+    expect(screen.queryByText("Sales history")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Sales Invoices" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("tab", { name: "Draft Invoices" }));
+    expect(screen.queryByText("Sales history")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Draft Invoices" }).props.accessibilityState.selected).toBe(true);
+    jest.mocked(useWindowDimensions).mockReturnValue({ width: 1024, height: 768, scale: 1, fontScale: 1 });
+  });
+  it("uses matching tab labels and shows directional scroll availability without changing the selected tab", async () => {
+    const screen = await renderScreen();
+    for (const name of ["Sales Invoices", "Draft Invoices", "Sales Orders", "Draft Orders", "Checkout Queue"]) {
+      expect(screen.getByRole("tab", { name })).toBeTruthy();
+    }
+    const tabs = screen.getByTestId("sales-document-tabs");
+    await fireEvent(tabs, "layout", { nativeEvent: { layout: { width: 260 } } });
+    await fireEvent(tabs, "contentSizeChange", 800, 44);
+    expect(screen.getByLabelText("Scroll tabs left").props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByLabelText("Scroll tabs right").props.accessibilityState.disabled).toBe(false);
+    await fireEvent.scroll(tabs, { nativeEvent: { contentOffset: { x: 540, y: 0 } } });
+    expect(screen.getByLabelText("Scroll tabs right").props.accessibilityState.disabled).toBe(true);
+    expect(screen.getByRole("tab", { name: "Sales Invoices" }).props.accessibilityState.selected).toBe(true);
+  });
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(useWindowDimensions).mockReturnValue({ width: 1024, height: 768, scale: 1, fontScale: 1 });
     mockUsePosBootstrap.mockReturnValue({
       data: {
         payment_modes: [{ mode_of_payment: "Cash" }],
@@ -218,6 +268,17 @@ describe("PosInvoicesScreen", () => {
     );
   }
 
+  it("keeps tabs available and reveals search when phone scrolling reverses", async () => {
+    jest.mocked(useWindowDimensions).mockReturnValue({ width: 360, height: 720, scale: 1, fontScale: 1 });
+    const screen = await renderScreen();
+    const list = screen.getByTestId("sales-history-list");
+    await fireEvent.scroll(list, { nativeEvent: { contentOffset: { y: 160 } } });
+    expect(screen.getByTestId("sales-search-controls", { includeHiddenElements: true })).toHaveStyle({ display: "none" });
+    expect(screen.getByTestId("sales-document-tabs")).toBeTruthy();
+    await fireEvent.scroll(list, { nativeEvent: { contentOffset: { y: 130 } } });
+    expect(screen.getByTestId("sales-search-controls")).toHaveStyle({ display: "flex" });
+  });
+
   it("starts with the current-shift invoice history and opens a selected invoice", async () => {
     const screen = await renderScreen();
 
@@ -227,17 +288,17 @@ describe("PosInvoicesScreen", () => {
       lineHeight: 21,
     });
     expect(
-      screen.getByText("Review completed sales from this POS workspace."),
-    ).toBeTruthy();
+      screen.queryByText("Review completed sales from this POS workspace."),
+    ).toBeNull();
     const renderedTabs = JSON.stringify(screen.toJSON());
-    expect(renderedTabs.indexOf("Invoices history")).toBeLessThan(
-      renderedTabs.indexOf("Draft invoices"),
+    expect(renderedTabs.indexOf("Sales Invoices")).toBeLessThan(
+      renderedTabs.indexOf("Draft Invoices"),
     );
-    expect(renderedTabs.indexOf("Draft invoices")).toBeLessThan(
-      renderedTabs.indexOf("Orders history"),
+    expect(renderedTabs.indexOf("Draft Invoices")).toBeLessThan(
+      renderedTabs.indexOf("Sales Orders"),
     );
-    expect(renderedTabs.indexOf("Orders history")).toBeLessThan(
-      renderedTabs.indexOf("Draft orders"),
+    expect(renderedTabs.indexOf("Sales Orders")).toBeLessThan(
+      renderedTabs.indexOf("Draft Orders"),
     );
     expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -249,14 +310,13 @@ describe("PosInvoicesScreen", () => {
         start: 0,
       }),
     );
-    expect(screen.getByTestId("sales-history-pagination")).toHaveStyle({
-      alignSelf: "flex-end",
-      flexDirection: "row",
-    });
-    expect(screen.getByText("Previous").parent).toHaveStyle({ minHeight: 36 });
+    expect(screen.queryByText("Previous")).toBeNull();
+    expect(screen.queryByText("Next")).toBeNull();
     expect(screen.getByTestId("invoice-date-POS-INV-0001")).toHaveTextContent(
       "12/09/2026 · 09:30",
     );
+    expect(screen.getByText("12/09/2026")).toBeTruthy();
+    expect(screen.queryByText(/September/)).toBeNull();
 
     fireEvent.press(screen.getByLabelText("Open POS-INV-0001"));
 
@@ -291,19 +351,19 @@ describe("PosInvoicesScreen", () => {
     const screen = await renderScreen();
 
     expect(
-      screen.getByRole("tab", { name: "Invoices history" }).props
+      screen.getByRole("tab", { name: "Sales Invoices" }).props
         .accessibilityState,
     ).toEqual({
       selected: true,
     });
     expect(
-      screen.getByRole("tab", { name: "Orders history" }).props
+      screen.getByRole("tab", { name: "Sales Orders" }).props
         .accessibilityState,
     ).toEqual({
       selected: false,
     });
 
-    fireEvent.press(screen.getByRole("tab", { name: "Orders history" }));
+    fireEvent.press(screen.getByRole("tab", { name: "Sales Orders" }));
 
     await waitFor(() =>
       expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
@@ -314,7 +374,7 @@ describe("PosInvoicesScreen", () => {
       ),
     );
     expect(
-      screen.getByRole("tab", { name: "Orders history" }).props
+      screen.getByRole("tab", { name: "Sales Orders" }).props
         .accessibilityState,
     ).toEqual({
       selected: true,
@@ -351,12 +411,12 @@ describe("PosInvoicesScreen", () => {
         }),
       ),
     );
-    expect(screen.getByRole("tab", { name: "Orders history" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Draft orders" })).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: "Invoices history" })).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Draft invoices" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Sales Orders" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Draft Orders" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Sales Invoices" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Draft Invoices" })).toBeNull();
 
-    fireEvent.press(screen.getByRole("tab", { name: "Draft orders" }));
+    fireEvent.press(screen.getByRole("tab", { name: "Draft Orders" }));
     await waitFor(() =>
       expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -385,10 +445,10 @@ describe("PosInvoicesScreen", () => {
 
     const screen = await renderScreen();
 
-    expect(screen.getByRole("tab", { name: "Invoices history" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Draft invoices" })).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: "Orders history" })).toBeNull();
-    expect(screen.queryByRole("tab", { name: "Draft orders" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Sales Invoices" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Draft Invoices" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Sales Orders" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Draft Orders" })).toBeNull();
   });
 
   it("shows each posted-history summary in a dismissible modal", async () => {
@@ -407,10 +467,10 @@ describe("PosInvoicesScreen", () => {
     );
   });
 
-  it("updates and dismisses the summary modal from Orders history", async () => {
+  it("updates and dismisses the summary modal from Sales Orders", async () => {
     const screen = await renderScreen();
 
-    fireEvent.press(screen.getByRole("tab", { name: "Orders history" }));
+    fireEvent.press(screen.getByRole("tab", { name: "Sales Orders" }));
     await screen.findByLabelText("View sales summary");
     fireEvent.press(screen.getByLabelText("View sales summary"));
 
@@ -429,11 +489,11 @@ describe("PosInvoicesScreen", () => {
     const screen = await renderScreen();
 
     expect(
-      screen.getByRole("tab", { name: "Draft orders" }).props
+      screen.getByRole("tab", { name: "Draft Orders" }).props
         .accessibilityState,
     ).toEqual({ selected: false });
 
-    fireEvent.press(screen.getByRole("tab", { name: "Draft orders" }));
+    fireEvent.press(screen.getByRole("tab", { name: "Draft Orders" }));
 
     await waitFor(() =>
       expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
@@ -444,7 +504,7 @@ describe("PosInvoicesScreen", () => {
       ),
     );
     expect(
-      screen.getByRole("tab", { name: "Draft orders" }).props
+      screen.getByRole("tab", { name: "Draft Orders" }).props
         .accessibilityState,
     ).toEqual({ selected: true });
     expect(
@@ -452,25 +512,25 @@ describe("PosInvoicesScreen", () => {
     ).toBeTruthy();
   });
 
-  it("applies draft filters, then clears active filters and closes the sheet without changing document type", async () => {
+  it("applies draft filters and waits for Apply after Clear without changing document type", async () => {
     const screen = await renderScreen();
 
-    fireEvent.press(screen.getByText("Next"));
+    await fireEvent(screen.getByTestId("sales-history-list"), "endReached");
     await waitFor(() =>
       expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
         expect.objectContaining({ start: 25 }),
       ),
     );
 
-    fireEvent.press(screen.getByLabelText("Open invoice filters"));
+    await fireEvent.press(screen.getByLabelText("Open invoice filters"));
     await screen.findByLabelText("Set draft invoice");
-    fireEvent.press(screen.getByLabelText("Set draft invoice"));
+    await fireEvent.press(screen.getByLabelText("Set draft invoice"));
     await screen.findByText("Draft invoice: SINV-0002");
-    fireEvent.press(screen.getByLabelText("Disable current shift"));
+    await fireEvent.press(screen.getByLabelText("Disable current shift"));
     await waitFor(() =>
       expect(screen.getByText("Draft invoice: SINV-0002")).toBeTruthy(),
     );
-    fireEvent.press(screen.getByLabelText("Apply draft filters"));
+    await fireEvent.press(screen.getByLabelText("Apply draft filters"));
 
     await waitFor(() =>
       expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
@@ -483,11 +543,13 @@ describe("PosInvoicesScreen", () => {
         }),
       ),
     );
-    expect(screen.getByText("2 active filters")).toBeTruthy();
+    expect(screen.getByLabelText("Open invoice filters").props.accessibilityHint).toBe("1 active filters");
 
-    fireEvent.press(screen.getByLabelText("Open invoice filters"));
+    await fireEvent.press(screen.getByLabelText("Open invoice filters"));
     await screen.findByLabelText("Clear draft filters");
-    fireEvent.press(screen.getByLabelText("Clear draft filters"));
+    await fireEvent.press(screen.getByLabelText("Clear draft filters"));
+    expect(screen.getByLabelText("Clear draft filters")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Apply draft filters"));
     await waitFor(() =>
       expect(screen.queryByLabelText("Clear draft filters")).toBeNull(),
     );
@@ -496,7 +558,7 @@ describe("PosInvoicesScreen", () => {
       expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
         expect.objectContaining({
           filters: expect.objectContaining({
-            currentShift: true,
+            currentShift: false,
             documentType: "Invoice",
             invoice: "",
           }),
@@ -504,22 +566,24 @@ describe("PosInvoicesScreen", () => {
         }),
       ),
     );
-    expect(screen.getByRole("tab", { name: "Invoices history" }).props.accessibilityState).toEqual({
+    expect(screen.getByRole("tab", { name: "Sales Invoices" }).props.accessibilityState).toEqual({
       selected: true,
     });
     expect(screen.queryByText("2 active filters")).toBeNull();
   });
 
-  it("keeps the Orders history tab selected when its filters are cleared", async () => {
+  it("keeps the Sales Orders tab selected when its filters are cleared", async () => {
     const screen = await renderScreen();
 
-    await fireEvent.press(screen.getByRole("tab", { name: "Orders history" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Sales Orders" }));
     await fireEvent.press(screen.getByLabelText("Open invoice filters"));
     await screen.findByLabelText("Clear draft filters");
     await fireEvent.press(screen.getByLabelText("Clear draft filters"));
+    expect(screen.getByLabelText("Clear draft filters")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Apply draft filters"));
 
     expect(screen.queryByLabelText("Clear draft filters")).toBeNull();
-    expect(screen.getByRole("tab", { name: "Orders history" }).props.accessibilityState).toEqual({
+    expect(screen.getByRole("tab", { name: "Sales Orders" }).props.accessibilityState).toEqual({
       selected: true,
     });
     expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
@@ -537,7 +601,7 @@ describe("PosInvoicesScreen", () => {
       expect.objectContaining({ enabled: false }),
     );
 
-    fireEvent.press(screen.getByText("Draft invoices"));
+    fireEvent.press(screen.getByText("Draft Invoices"));
 
     await waitFor(() =>
       expect(mockUsePosHeldInvoices).toHaveBeenLastCalledWith(
@@ -554,9 +618,9 @@ describe("PosInvoicesScreen", () => {
     const screen = await renderScreen();
     expect(
       StyleSheet.flatten(screen.getByLabelText("Open invoice filters").props.style),
-    ).toMatchObject({ minHeight: 38, paddingHorizontal: 16 });
+    ).toMatchObject({ minHeight: 44, paddingHorizontal: 16 });
 
-    fireEvent.press(screen.getByText("Draft invoices"));
+    fireEvent.press(screen.getByText("Draft Invoices"));
     await waitFor(() =>
       expect(
         StyleSheet.flatten(

@@ -1,3 +1,4 @@
+import {NavigationProvider,useRail} from "@/features/shell/components/NavigationMenu";
 import { Redirect } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
 
@@ -32,6 +33,7 @@ function RestaurantShell() {
   const { authState } = useAppSession();
   const snapshot = useRootPosBootstrapSnapshot();
   const restaurant = useOptionalRestaurant();
+  const rail=useRail();
   const { palette } = useAppearance();
 
   if (authState !== "signedIn") return <Redirect href="/(auth)/sign-in" />;
@@ -54,14 +56,14 @@ function RestaurantShell() {
     );
   }
 
-  const visible = visibleRestaurantTabs(restaurant.kitchenOnly);
+  const visible = visibleRestaurantTabs(restaurant.kitchenOnly, restaurant.profile.navigation_access?.kitchen === true);
   const workspace = (
     <LaunchReadyRoute>
-      <RestaurantChrome>
+      <NavigationProvider><RestaurantChrome>
         {!restaurant.kitchenOnly && <WaiterAlerts />}
         <Tabs
-          initialRouteName={restaurant.kitchenOnly ? "kitchen" : "sell"}
-          screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: palette.background } }}
+          initialRouteName={restaurant.kitchenOnly ? (visible.includes("kitchen") ? "kitchen" : "more") : "sell"}
+          screenOptions={{ headerShown: false, tabBarPosition:rail ? "left" : "bottom", sceneStyle: { backgroundColor: palette.background } }}
           tabBar={(props) => <RestaurantTabBar {...props} visible={visible} />}
         >
           {RESTAURANT_TABS.map((tab) => (
@@ -70,7 +72,7 @@ function RestaurantShell() {
             </Tabs.Protected>
           ))}
         </Tabs>
-      </RestaurantChrome>
+      </RestaurantChrome></NavigationProvider>
     </LaunchReadyRoute>
   );
   if (!restaurant.profile.enable_salesperson_pin || restaurant.kitchenOnly) return workspace;

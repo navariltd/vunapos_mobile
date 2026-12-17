@@ -52,6 +52,17 @@ describe('salesperson PIN session', () => {
     expect(hook.result.current.session).toBeNull();
   });
 
+  it('ignores a verification response that arrives after locking', async () => {
+    let finish!: (result: unknown) => void;
+    mockPostVunaMethod.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const hook = await renderHook(() => useSalespersonPin());
+    let pending!:Promise<boolean>;
+    await act(async () => { pending = hook.result.current.verify('POS-001','SP-001','1234'); });
+    await act(async () => { hook.result.current.lock(); });
+    await act(async () => { finish({token:'stale',expires_in:10}); expect(await pending).toBe(false); });
+    expect(hook.result.current.session).toBeNull();
+  });
+
   it('attempts PIN verification while explicitly offline', async () => {
     mockUseNetworkStatus.mockReturnValue({ connectionStatus: 'offline' });
     const hook = await renderHook(() => useSalespersonPin());

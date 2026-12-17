@@ -1,145 +1,222 @@
+import {resolveNavigation} from "@/features/shell/navigation";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useState, type ComponentProps } from "react";
+import { type ComponentProps } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { List, Text } from "react-native-paper";
-import { StockMoreSheet } from "@/features/stock/StockMoreSheet";
 
+import {
+	NavigationDrawer,
+	useRail,
+} from "@/features/shell/components/NavigationMenu";
+import { useStockAccess,hasStockAccess } from "@/features/stock/StockLauncher";
 import { PosNavigationTab } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { radii, spacing, typography } from "@/theme/tokens";
 
-const navigationItems = [
-  { icon: "home-outline", label: "Home", tab: "Home" },
-  { icon: "receipt-text-outline", label: "Sales", tab: "Invoices" },
-  { icon: "credit-card-outline", label: "Payments", tab: "Payments" },
-] as const;
-
-type PosBottomNavigationProps = {
-  onOpenSettings?: () => void;
-  stockProfile?: string;
-  activeTab: PosNavigationTab;
-  customersEnabled?: boolean;
-  onTabChange: (tab: PosNavigationTab) => void;
-  paymentsEnabled?: boolean;
-};
-
-export function PosBottomNavigation({
-  onOpenSettings,
-  stockProfile,
-  activeTab,
-  customersEnabled = false,
-  onTabChange,
-  paymentsEnabled = false,
-}: PosBottomNavigationProps) {
-  return <WorkspaceNavigation<PosNavigationTab> activeTab={activeTab} stockProfile={stockProfile}
-    primary={navigationItems.filter(item=>item.tab !== "Payments" || paymentsEnabled)}
-    closeShift="Close Shift" showMore onTabChange={onTabChange}
-    actions={[
-      ...(customersEnabled ? [{label:"Customers",icon:"account-group-outline" as const, run:()=>onTabChange("Customers")}] : []),
-      ...(onOpenSettings ? [{label:"Profile & settings",icon:"account-circle-outline" as const,run:onOpenSettings}] : []),
-    ]}/>;
-}
-
 type Icon = ComponentProps<typeof MaterialCommunityIcons>["name"];
-/** Shared order and behavior; each workspace supplies only authorized destinations. */
-export function WorkspaceNavigation<T extends string>({activeTab,primary,closeShift,showMore,
-  actions,onTabChange,stockProfile,bottomInset}:{
-  activeTab?:string; primary: readonly {tab:T;label:string;icon:Icon}[];
-  closeShift?:T; showMore:boolean; actions:{label:string;icon:Icon;run:()=>void}[];
-  onTabChange:(tab:T)=>void; stockProfile?:string; bottomInset?:number;
+type Destination<T> = { tab: T; label: string; icon: Icon };
+type Action = {
+	label: string;
+	icon: Icon;
+	run: () => void;
+	account?: boolean;
+	selected?: boolean;
+};
+type Props = {
+	onOpenSettings?: () => void;
+	stockProfile?: string;
+	activeTab: PosNavigationTab;
+	salesEnabled?: boolean;
+ customersEnabled?: boolean;
+	onTabChange: (tab: PosNavigationTab) => void;
+	paymentsEnabled?: boolean;
+};
+export function PosBottomNavigation(props: Props) {
+	return props.stockProfile ? (
+		<AuthorizedRetailNav
+			key={props.stockProfile}
+			{...props}
+			profile={props.stockProfile}
+		/>
+	) : (
+		<RetailNav {...props} />
+	);
+}
+function AuthorizedRetailNav(props: Props & { profile: string }) {
+	return <RetailNav {...props} stock={useHasStock(props.profile)} />;
+}
+function useHasStock(profile: string) {
+	const { cap, isOnline } = useStockAccess(profile);
+	return isOnline && hasStockAccess(cap);
+}
+function RetailNav({
+	activeTab,
+	onTabChange,
+ salesEnabled,
+	customersEnabled,
+	paymentsEnabled,
+	onOpenSettings,
+	stock,
+}: Props & { stock?: boolean }) {
+  const nav=resolveNavigation({mode:"Retail",stock,sales:salesEnabled,customers:customersEnabled,payments:paymentsEnabled});
+  return <WorkspaceNavigation activeTab={activeTab} onTabChange={onTabChange}
+    primary={nav.primary.map(d=>({tab:d.retailTab!,label:d.label,icon:d.icon}))}
+    actions={nav.secondary.flatMap(d=>d.retailTab ? [{...d,selected:activeTab===d.retailTab,run:()=>onTabChange(d.retailTab!)}]
+       : onOpenSettings ? [{...d,selected:false,account:true,run:onOpenSettings}] : [])}/>;
+}
+export function WorkspaceNavigation<T extends string>({
+	activeTab,
+	primary,
+	actions,
+	onTabChange,
+	bottomInset,
+}: {
+	activeTab?: string;
+	primary: readonly Destination<T>[];
+	actions: Action[];
+	onTabChange: (tab: T) => void;
+	stockProfile?: string;
+	bottomInset?: number;
 }) {
-  const [open,setOpen]=useState(false);
-  return <><WorkspaceBottomBar<T | "__more"> activeTab={activeTab} bottomInset={bottomInset}
-    items={[...primary,
-      ...(showMore ? [{tab:"__more" as const,label:"More",icon:"dots-horizontal" as const,menuExpanded:open}] : []),
-      ...(closeShift ? [{tab:closeShift,label:"Close Shift",icon:"logout-variant" as const}] : [])]}
-    onTabChange={tab=>tab==="__more" ? setOpen(true) : onTabChange(tab as T)} />
-    {showMore && <StockMoreSheet profile={stockProfile} visible={open} onClose={()=>setOpen(false)}>
-      {actions.map(({label,icon,run})=><List.Item key={label} title={label}
-        left={p=><List.Icon {...p} icon={icon}/>} onPress={()=>{setOpen(false);run()}}/>)}
-    </StockMoreSheet>}
-  </>;
+	const { palette } = useAppearance();
+	return (
+		<>
+			<WorkspaceBottomBar
+				activeTab={activeTab}
+				bottomInset={bottomInset}
+				items={primary}
+				onTabChange={onTabChange}
+			/>
+			<NavigationDrawer>
+				{(dismiss) =>
+					["Operations", "Account"].map((section) => {
+						const group = actions.filter(
+							(action) => Boolean(action.account) === (section === "Account")
+						);
+						if (!group.length)
+							return null;
+						return (
+							<View key={section}>
+								<Text style={{ padding: 12, color: palette.onSurfaceMuted }}>
+									{section}
+								</Text>
+								{group.map(({ label, icon, run, selected }) => (
+									<List.Item
+										key={label}
+										title={label}
+										accessibilityState={{ selected }}
+										style={
+											selected
+												? { backgroundColor: palette.navSelected }
+												: undefined
+										}
+										left={(p) => <List.Icon {...p} icon={icon} />}
+										onPress={() => {
+											dismiss();
+											run();
+										}}
+									/>
+								))}
+							</View>
+						);
+					})
+				}
+			</NavigationDrawer>
+		</>
+	);
 }
 
-export function WorkspaceBottomBar<T extends string>({ activeTab, items, onTabChange, bottomInset = 0 }: {
-  activeTab: string | undefined;
-  items: readonly { tab: T; label: string; icon: ComponentProps<typeof MaterialCommunityIcons>["name"]; disabled?: boolean; menuExpanded?: boolean }[];
-  onTabChange: (tab: T) => void;
-  bottomInset?: number;
+export function WorkspaceBottomBar<T extends string>({
+	activeTab,
+	items,
+	onTabChange,
+	bottomInset = 0,
+}: {
+	activeTab: string | undefined;
+	items: readonly {
+		tab: T;
+		label: string;
+		icon: ComponentProps<typeof MaterialCommunityIcons>["name"];
+	}[];
+	onTabChange: (tab: T) => void;
+	bottomInset?: number;
 }) {
-  const { palette } = useAppearance();
+	const { palette } = useAppearance();
+	const rail = useRail();
+	if (!items.length || (items.length === 1 && items[0].tab === activeTab)) {
+		return bottomInset && !rail ? <View style={{ height: bottomInset }} /> : null;
+	}
 
-  return (
-    <View
+	return (
+		<View
+			testID="workspace-primary-navigation"
       accessibilityRole="tablist"
-      style={[
-        styles.navigation,
-        { backgroundColor: palette.surface, borderTopColor: palette.border, paddingBottom: bottomInset },
-      ]}
-    >
-      {items.map(({ icon, label, tab, disabled, menuExpanded }) => {
-        const isActive = menuExpanded === undefined && tab === activeTab;
-        const color = isActive ? palette.onPrimary : palette.onSurfaceMuted;
-        const itemContent = (
-          <>
-            <MaterialCommunityIcons color={color} name={icon} size={19} />
-            <Text style={[styles.label, { color }]}>{label}</Text>
-          </>
-        );
+			style={[
+				styles.navigation,
+				rail && {
+					width: 88,
+					flexDirection: "column",
+					borderTopWidth: 0,
+					borderRightWidth: 1,
+					borderRightColor: palette.border,
+				},
+				{
+					backgroundColor: palette.surface,
+					borderTopColor: palette.border,
+					paddingBottom: bottomInset,
+				},
+			]}
+		>
+			{items.map(({ icon, label, tab }) => {
+				const isActive = tab === activeTab;
+				const color = isActive ? palette.navActive : palette.onSurfaceMuted;
+				const itemContent = (
+					<>
+						<MaterialCommunityIcons color={color} name={icon} size={19} />
+						<Text style={[styles.label, { color }]}>{label}</Text>
+					</>
+				);
 
-        if (!disabled) {
-          return (
-            <Pressable
-              accessibilityLabel={label}
-              accessibilityRole={menuExpanded === undefined ? "tab" : "button"}
-              accessibilityState={menuExpanded === undefined ? { selected: isActive } : { expanded: menuExpanded }}
-              key={tab}
-              onPress={() => onTabChange(tab)}
-              style={[
-                styles.item,
-                isActive && { backgroundColor: palette.primary },
-              ]}
-            >
-              {itemContent}
-            </Pressable>
-          );
-        }
-
-        return (
-          <View
-            accessibilityLabel={label}
-            accessibilityRole="tab"
-            accessibilityState={{ disabled: true }}
-            key={tab}
-            style={styles.item}
-          >
-            {itemContent}
-          </View>
-        );
-      })}
-    </View>
-  );
+				return (
+					<Pressable
+						accessibilityLabel={label}
+						accessibilityRole="tab"
+						accessibilityState={{ selected: isActive }}
+						key={tab}
+						onPress={() => onTabChange(tab)}
+						style={[
+							styles.item,
+							rail && { flex: 0 },
+							isActive && { backgroundColor: palette.navSelected },
+						]}
+					>
+						{itemContent}
+					</Pressable>
+				);
+			})}
+		</View>
+	);
 }
 
 const styles = StyleSheet.create({
-  item: {
-    alignItems: "center",
-    borderRadius: radii.md,
-    flex: 1,
-    gap: 2,
-    justifyContent: "center",
-    minHeight: 52,
-    paddingHorizontal: 2,
-  },
-  label: {
-    fontFamily: typography.fontFamily.medium,
-    fontSize: 10,
-  },
-  navigation: {
-    borderTopWidth: 1,
-    flexDirection: "row",
-    gap: 4,
-    paddingHorizontal: spacing.xs,
-    paddingTop: spacing.xs,
-  },
+	item: {
+		alignItems: "center",
+		borderRadius: radii.md,
+		flex: 1,
+		gap: 2,
+		justifyContent: "center",
+		minHeight: 52,
+		paddingHorizontal: 2,
+	},
+	label: {
+		fontFamily: typography.fontFamily.medium,
+		fontSize: 12,
+	},
+	navigation: {
+		borderTopWidth: 1,
+		flexDirection: "row",
+		gap: 4,
+		paddingHorizontal: spacing.xs,
+		paddingTop: spacing.xs,
+	},
 });

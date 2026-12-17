@@ -1,6 +1,9 @@
+import { QuantityStepper } from "../components/QuantityStepper";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
+import { OutlinedInput } from "@/components/forms/OutlinedInput";
+import { getCartLineId } from "../cartLineIdentity";
 import { Text } from "react-native-paper";
 
 import { ClearCartConfirmationDialog } from "@/features/pos/components/ClearCartConfirmationDialog";
@@ -15,6 +18,7 @@ import { formatPosCurrency } from "@/features/pos/currency";
 import { BatchAllocationEditor, SerialAllocationEditor } from "@/features/pos/components/StockAllocationEditors";
 import { usePosCustomerLoyalty } from "@/features/pos/hooks/usePosCustomerLoyalty";
 import { useToast } from "@/components/feedback/ToastProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import {
   PosBatchAllocation,
@@ -55,6 +59,7 @@ type PosCartScreenProps = {
   onClear: (managerPinToken?: string) => void | Promise<void>;
   onHold?: () => Promise<{ name: string } | null>;
   onRemove: (itemCode: string) => void;
+  onDuplicateItem?: (lineId: string) => void;
   onRetry: () => void;
   onUpdateBatchAllocations?: (
     itemCode: string,
@@ -120,8 +125,6 @@ function pricingOverrideLabel(
 function PricingEditor({
   allowDiscountChange,
   allowRateChange,
-  currency,
-  currencyPrecision,
   disabled,
   item,
   onUpdate,
@@ -134,7 +137,7 @@ function PricingEditor({
   item: PosCartItem;
   onUpdate: (override?: PosPricingOverride) => void;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const styles = createStyles(palette);
   const [rate, setRate] = useState(String(item.rate));
   const [discountPercentage, setDiscountPercentage] = useState(
@@ -161,6 +164,8 @@ function PricingEditor({
       return;
     }
     setError(null);
+    const current = type === "rate" ? item.rate : type === "discount_percentage" ? item.discount_percentage || 0 : item.discount_amount || 0;
+    if (value === Number(current)) return;
     onUpdate({ type, value });
   }
 
@@ -188,20 +193,10 @@ function PricingEditor({
   if (!allowRateChange && !allowDiscountChange) return null;
   return (
     <View style={styles.pricingEditor}>
-      <Text style={styles.pricingEditorTitle}>Manual pricing</Text>
-      <Text style={styles.pricingEditorMeta}>
-        Price-list rate:{" "}
-        {formatCurrency(
-          item.price_list_rate ?? item.rate,
-          currency,
-          currencyPrecision,
-        )}
-      </Text>
       {allowRateChange ? (
         <View style={styles.pricingField}>
-          <Text style={styles.pricingFieldLabel}>Selling rate</Text>
           <View style={styles.pricingInputRow}>
-            <TextInput
+            <OutlinedInput label="Selling rate" palette={palette}
               accessibilityLabel={`Selling rate for ${item.item_name}`}
               editable={!disabled}
               inputMode="decimal"
@@ -212,11 +207,11 @@ function PricingEditor({
             />
             <Pressable
               accessibilityLabel={`Apply selling rate for ${item.item_name}`}
-              disabled={disabled}
+              disabled={disabled || Number(rate) === Number(item.rate)}
               onPress={() => apply("rate", rate)}
               style={[
                 styles.pricingApplyButton,
-                disabled && styles.controlDisabled,
+                (disabled || Number(rate) === Number(item.rate)) && styles.controlDisabled,
               ]}
             >
               <Text style={styles.pricingApplyLabel}>Apply</Text>
@@ -227,9 +222,8 @@ function PricingEditor({
       {allowDiscountChange ? (
         <View style={styles.pricingFields}>
           <View style={styles.pricingField}>
-            <Text style={styles.pricingFieldLabel}>Discount %</Text>
             <View style={styles.pricingInputRow}>
-              <TextInput
+              <OutlinedInput label="Discount %" palette={palette}
                 accessibilityLabel={`Discount percentage for ${item.item_name}`}
                 editable={!disabled}
                 inputMode="decimal"
@@ -252,9 +246,8 @@ function PricingEditor({
             </View>
           </View>
           <View style={styles.pricingField}>
-            <Text style={styles.pricingFieldLabel}>Discount amount</Text>
             <View style={styles.pricingInputRow}>
-              <TextInput
+              <OutlinedInput label="Discount amount" palette={palette}
                 accessibilityLabel={`Discount amount for ${item.item_name}`}
                 editable={!disabled}
                 inputMode="decimal"
@@ -278,19 +271,6 @@ function PricingEditor({
           </View>
         </View>
       ) : null}
-      {item.pricing_override ? (
-        <Pressable
-          accessibilityLabel={`Reset manual price for ${item.item_name}`}
-          disabled={disabled}
-          onPress={() => onUpdate(undefined)}
-          style={[
-            styles.pricingResetButton,
-            disabled && styles.controlDisabled,
-          ]}
-        >
-          <Text style={styles.pricingResetLabel}>Reset to price-list rate</Text>
-        </Pressable>
-      ) : null}
       {error ? <Text style={styles.pricingError}>{error}</Text> : null}
     </View>
   );
@@ -306,6 +286,8 @@ function CartLine({
   item,
   orderType,
   onOpenUomPicker,
+  onDuplicate,
+  otherStockQty = 0,
   onRemove,
   onUpdateBatchAllocations,
   onUpdateNote,
@@ -322,6 +304,8 @@ function CartLine({
   item: PosCartItem;
   orderType: PosOrderType;
   onOpenUomPicker: () => void;
+  onDuplicate?: () => void;
+  otherStockQty?: number;
   onRemove: () => void;
   onUpdateBatchAllocations: (allocations: PosBatchAllocation[]) => void;
   onUpdateNote: (note: string) => void;
@@ -330,8 +314,10 @@ function CartLine({
   onUpdateSerialAllocations: (allocations: PosSerialAllocation[]) => void;
   posProfile?: string;
 }) {
-  const { palette } = useAppearance();
-  const styles = createStyles(palette);
+  const palette = useSellingPalette();
+  const { width } = useWindowDimensions();
+  const compact = width < 600;
+  const styles = createStyles(palette, compact);
   const [draftQuantity, setDraftQuantity] = useState(String(item.qty));
   const draftQuantityRef = useRef(String(item.qty));
   const quantityInputFocusedRef = useRef(false);
@@ -347,7 +333,8 @@ function CartLine({
     item.available_qty !== null
       ? item.available_qty / Number(item.conversion_factor || 1)
       : null;
-  const maximum = orderType === "Order" ? null : availableQuantity;
+  const maximum = orderType === "Order" || availableQuantity === null ? null
+    : Math.max(0, availableQuantity - otherStockQty / Number(item.conversion_factor || 1));
   const isCarton = item.uom?.trim().toLowerCase() === "carton";
   const displayedMaximum =
     availableQuantity === null
@@ -411,7 +398,13 @@ function CartLine({
     quantityDraftDirtyRef.current = false;
     if (quantity === item.qty) return;
     onUpdateQuantity(quantity);
-  }, [item.qty, onUpdateQuantity]);
+    // A locally rejected edit never changes item.qty, so restore its input
+    // here rather than waiting for a server response or a prop change.
+    if (maximum !== null && quantity > maximum) {
+      draftQuantityRef.current = String(item.qty);
+      setDraftQuantity(String(item.qty));
+    }
+  }, [item.qty, maximum, onUpdateQuantity]);
 
   useEffect(() => {
     const subscription = Keyboard.addListener("keyboardDidHide", () => {
@@ -437,7 +430,7 @@ function CartLine({
         >
           <View style={styles.itemMainText}>
             <View style={styles.itemNameRow}>
-              <Text style={styles.itemName}>
+              <Text numberOfLines={2} style={styles.itemName}>
                 {item.item_name}
               </Text>
               {item.is_free_item ? (
@@ -447,7 +440,7 @@ function CartLine({
                 <Text style={styles.bundleBadge}>Bundle</Text>
               ) : null}
             </View>
-            <Text style={styles.itemCode}>{item.item_code}</Text>
+            <Text numberOfLines={1} style={styles.itemCode}>{item.item_code}</Text>
           </View>
           {canExpandDetails ? (
             <MaterialCommunityIcons
@@ -470,6 +463,32 @@ function CartLine({
           />
         </Pressable>
       </View>
+      <View style={styles.itemFooter}>
+        <QuantityStepper name={item.item_name} disabled={itemDisabled}
+          increaseDisabled={maximum !== null && item.qty + 1 > maximum}
+          onDecrease={() => onUpdateQuantity(item.qty - 1)} onIncrease={() => onUpdateQuantity(item.qty + 1)}
+          value={draftQuantity} onChangeText={changeQuantity}
+          onBlur={() => {quantityInputFocusedRef.current = false;commitQuantity();}}
+          onFocus={() => {quantityInputFocusedRef.current = true;}}
+          onSubmitEditing={commitQuantity}/>
+        {canChangeUom ? <Pressable accessibilityRole="button" accessibilityLabel={`Change unit for ${item.item_name}`}
+          disabled={itemDisabled} onPress={onOpenUomPicker} style={styles.inlineUnit}>
+          <Text style={styles.uomValue}>{item.uom || item.stock_uom || "Unit"}</Text>
+          <MaterialCommunityIcons name="chevron-down" color={palette.onSurfaceMuted} size={16}/>
+        </Pressable> : <Text style={styles.uomValue}>{item.uom || item.stock_uom}</Text>}
+        <View style={styles.lineTotal}>
+          <Text style={styles.lineTotalLabel}>
+            {item.qty} × {formatCurrency(item.rate, currency, currencyPrecision)}
+          </Text>
+          <Text style={styles.lineTotalAmount}>
+            {formatCurrency(
+              item.amount ?? item.qty * item.rate,
+              currency,
+              currencyPrecision,
+            )}
+          </Text>
+        </View>
+      </View>
       {detailsExpanded ? (
         <View
           accessibilityLabel={`Details for ${item.item_name}`}
@@ -478,18 +497,10 @@ function CartLine({
           {item.description?.trim() ? (
             <Text style={styles.description}>{item.description.trim()}</Text>
           ) : null}
-          {displayedMaximum !== null ? (
-            <Text style={styles.stockHint}>
-              Available {availableUom}: {displayedMaximum}
+          {displayedMaximum !== null || item.item_tax_template ? (
+            <Text style={styles.itemContext}>
+              {[displayedMaximum !== null ? `Available: ${displayedMaximum} ${availableUom}` : null, item.item_tax_template ? `Tax: ${item.item_tax_template}` : null].filter(Boolean).join(" · ")}
             </Text>
-          ) : null}
-          {hasRuleDiscount ? (
-            <Text style={styles.originalRate}>
-              Price-list rate: {formatCurrency(item.price_list_rate || 0, currency, currencyPrecision)}
-            </Text>
-          ) : null}
-          {item.item_tax_template ? (
-            <Text style={styles.itemContext}>Tax: {item.item_tax_template}</Text>
           ) : null}
           {pricingRule ? (
             <Text style={styles.pricingRule}>
@@ -513,15 +524,34 @@ function CartLine({
             key={`${item.rate}-${item.discount_percentage || 0}-${item.discount_amount || 0}`}
             onUpdate={onUpdatePricing}
           />
+          <View style={styles.itemActions}>
+          {item.pricing_override && (allowRateChange || allowDiscountChange) ? (
+            <Pressable accessibilityRole="button"
+              accessibilityLabel={`Reset manual price for ${item.item_name}`}
+              disabled={itemDisabled} onPress={() => onUpdatePricing(undefined)}
+              style={[styles.pricingResetButton, itemDisabled && styles.controlDisabled]}>
+              <Text style={styles.pricingResetLabel}>Reset pricing</Text>
+            </Pressable>
+          ) : null}
+          {onDuplicate && !item.is_free_item ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Duplicate line for ${item.item_name}`}
+              disabled={itemDisabled} onPress={onDuplicate}
+              style={[styles.pricingResetButton, itemDisabled && styles.controlDisabled]}>
+              <View style={styles.itemActionContent}>
+                <MaterialCommunityIcons name="content-copy" size={16} color={palette.onSurfaceMuted} />
+                <Text style={styles.noteLabel}>Duplicate line</Text>
+              </View>
+            </Pressable>
+          ) : null}
+          </View>
           {item.pricing_override ? (
             <Text style={styles.pricingAudit}>
-              Manual price override:{" "}
+              Custom price ·{" "}
               {pricingOverrideLabel(
                 item.pricing_override,
                 currency,
                 currencyPrecision,
-              )}{" "}
-              · {item.pricing_override_by || "current cashier"}
+              )}
             </Text>
           ) : null}
           {isBatchTracked ? (
@@ -533,7 +563,7 @@ function CartLine({
                 style={styles.batchSectionHeader}
               >
                 <View style={styles.batchHeading}>
-                  <Text style={styles.batchSectionTitle}>Batch allocation</Text>
+                  <Text style={styles.batchSectionTitle}>Batches</Text>
                   <Text style={styles.batchSectionMeta}>
                     {item.batch_allocations?.length
                       ? `${item.batch_allocations.length} batch${item.batch_allocations.length === 1 ? "" : "es"} selected`
@@ -597,10 +627,8 @@ function CartLine({
               style={styles.noteHeader}
             >
               <View style={styles.noteHeaderContent}>
-                <Text style={styles.noteLabel}>Item note</Text>
-                <Text numberOfLines={1} style={styles.notePreview}>
-                  {draftNote.trim() || "No note added"}
-                </Text>
+                <Text style={styles.noteLabel}>{draftNote.trim() ? "Note" : "Add note"}</Text>
+                {draftNote.trim() ? <Text numberOfLines={1} style={styles.notePreview}>{draftNote.trim()}</Text> : null}
               </View>
               <MaterialCommunityIcons
                 color={palette.onSurfaceMuted}
@@ -648,76 +676,6 @@ function CartLine({
           ) : null}
         </View>
       ) : null}
-      <View style={styles.itemFooter}>
-        <View style={styles.quantityControl}>
-          <Pressable
-            accessibilityLabel={`Decrease quantity for ${item.item_name}`}
-            disabled={itemDisabled}
-            onPress={() => onUpdateQuantity(item.qty - 1)}
-            style={[
-              styles.quantityButton,
-              itemDisabled && styles.controlDisabled,
-            ]}
-          >
-            <MaterialCommunityIcons
-              color={palette.onSurface}
-              name="minus"
-              size={18}
-            />
-          </Pressable>
-          <TextInput
-            accessibilityLabel={`Quantity for ${item.item_name}`}
-            inputMode="decimal"
-            keyboardType="decimal-pad"
-            editable={!itemDisabled}
-            onBlur={() => {
-              quantityInputFocusedRef.current = false;
-              commitQuantity();
-            }}
-            onChangeText={changeQuantity}
-            onFocus={() => {
-              quantityInputFocusedRef.current = true;
-            }}
-            onSubmitEditing={commitQuantity}
-            selectTextOnFocus
-            style={styles.quantityInput}
-            value={draftQuantity}
-          />
-          <Pressable
-            accessibilityLabel={`Increase quantity for ${item.item_name}`}
-            disabled={itemDisabled || (maximum !== null && item.qty + 1 > maximum)}
-            onPress={() => onUpdateQuantity(item.qty + 1)}
-            style={[
-              styles.quantityButton,
-              (itemDisabled || (maximum !== null && item.qty + 1 > maximum)) &&
-                styles.quantityButtonDisabled,
-            ]}
-          >
-            <MaterialCommunityIcons
-              color={palette.onSurface}
-              name="plus"
-              size={18}
-            />
-          </Pressable>
-        </View>
-        {canChangeUom ? <Pressable accessibilityRole="button" accessibilityLabel={`Change unit for ${item.item_name}`}
-          disabled={itemDisabled} onPress={onOpenUomPicker} style={styles.inlineUnit}>
-          <Text style={styles.uomValue}>{item.uom || item.stock_uom || "Unit"}</Text>
-          <MaterialCommunityIcons name="chevron-down" color={palette.onSurfaceMuted} size={16}/>
-        </Pressable> : <Text style={styles.uomValue}>{item.uom || item.stock_uom}</Text>}
-        <View style={styles.lineTotal}>
-          <Text style={styles.lineTotalLabel}>
-            {item.qty} × {formatCurrency(item.rate, currency, currencyPrecision)}
-          </Text>
-          <Text style={styles.lineTotalAmount}>
-            {formatCurrency(
-              item.amount ?? item.qty * item.rate,
-              currency,
-              currencyPrecision,
-            )}
-          </Text>
-        </View>
-      </View>
     </View>
   );
 }
@@ -749,6 +707,7 @@ export function PosCartScreen({
   onSelectShippingAddress,
   onUpdateBatchAllocations,
   onUpdateItemNote,
+  onDuplicateItem,
   onUpdatePricing,
   onUpdateQuantity,
   onUpdateSerialAllocations,
@@ -769,7 +728,8 @@ export function PosCartScreen({
   taxes,
   totals,
 }: PosCartScreenProps) {
-  const { appearance, palette } = useAppearance();
+  const { appearance } = useAppearance();
+  const palette = useSellingPalette();
   const toast = useToast();
   const styles = createStyles(palette);
   useEffect(() => {
@@ -810,6 +770,7 @@ export function PosCartScreen({
   const [showRequiredFields, setShowRequiredFields] = useState(false);
   const [shippingAddressQuery, setShippingAddressQuery] = useState("");
   const shippingAddressInputRef = useRef<TextInput>(null);
+  const phoneLayout = useWindowDimensions().width < 600;
   const customerComboRef = useRef<PosCustomerComboBoxHandle>(null);
   const [priceListPickerVisible, setPriceListPickerVisible] = useState(false);
   const [uomPickerItem, setUomPickerItem] = useState<PosCartItem | null>(null);
@@ -861,15 +822,13 @@ export function PosCartScreen({
       }}
       style={styles.screen}
     >
-      {showHeader && <PosCartHeader subtitle={orderType} onBack={onBack} />}
-      <PosCartBody>
-      {items.length ? (
-        <>
+      {showHeader && <PosCartHeader subtitle={`${items.length} ${items.length === 1 ? "line" : "lines"}`} onBack={onBack} />}
+      <PosCartBody stickyHeader>
+          <View style={styles.customerSection}>
           <View style={styles.requiredField}>
-            <Text style={styles.requiredFieldLabel} testID="cart-customer-label">
-              Customer <Text style={styles.requiredStar}>*</Text>
-            </Text>
             <PosCustomerComboBox
+              borderLabel={<Text style={styles.customerBorderLabel} testID="cart-customer-label">Customer <Text style={styles.requiredStar}>*</Text></Text>}
+              showIcon
               accessibilityLabel="Search cart customers"
               allowCustomerCreation={allowCustomerCreation}
               disabled={isCartBusy}
@@ -893,9 +852,11 @@ export function PosCartScreen({
               customerComboRef.current?.dismiss();
               event.stopPropagation();
             }}
-            style={styles.shippingAddressCombo}
+            style={[styles.shippingAddressCombo, phoneLayout && styles.shippingAddressCompact]}
           >
-            <Text style={styles.requiredFieldLabel} testID="cart-shipping-address-label">
+            <Text pointerEvents="none" numberOfLines={1}
+              style={[styles.requiredFieldLabel, phoneLayout && styles.customerBorderLabel, phoneLayout && styles.shippingAddressBorderLabel]}
+              testID="cart-shipping-address-label">
               Shipping address
             </Text>
             <View
@@ -922,7 +883,7 @@ export function PosCartScreen({
                 placeholder={saleCustomer ? "Search and select an address" : "Select a customer first"}
                 placeholderTextColor={palette.onSurfaceMuted}
                 selection={shippingAddressPickerVisible ? undefined : { start: 0, end: 0 }}
-                style={styles.shippingAddressSearchInput}
+                style={[styles.shippingAddressSearchInput, phoneLayout && { fontSize: typography.size.small }]}
                 value={
                   shippingAddressPickerVisible
                     ? shippingAddressQuery
@@ -1051,6 +1012,9 @@ export function PosCartScreen({
               />
             </Pressable>
           ) : null}
+          </View>
+      {items.length ? (
+        <>
           <View style={styles.itemList}>
             {items.map((item) => (
               <CartLine
@@ -1060,28 +1024,31 @@ export function PosCartScreen({
                 currencyPrecision={currencyPrecision}
                 disabled={isCartBusy}
                 item={item}
+                otherStockQty={items.filter(row => row !== item && row.item_code === item.item_code && !row.is_free_item)
+                  .reduce((total, row) => total + row.qty * Number(row.conversion_factor || 1), 0)}
                 orderType={orderType}
-                key={item.item_code}
+                key={getCartLineId(item)}
                 onOpenUomPicker={() => setUomPickerItem(item)}
+                onDuplicate={onDuplicateItem ? () => onDuplicateItem(getCartLineId(item)) : undefined}
                 onRemove={() =>
                   requireManagerPinForItemRemoval
                     ? setManagerPinItem(item)
-                    : onRemove(item.item_code)
+                    : onRemove(getCartLineId(item))
                 }
                 onUpdateBatchAllocations={(allocations) =>
-                  onUpdateBatchAllocations?.(item.item_code, allocations)
+                  onUpdateBatchAllocations?.(getCartLineId(item), allocations)
                 }
                 onUpdateNote={(note) =>
-                  onUpdateItemNote?.(item.item_code, note)
+                  onUpdateItemNote?.(getCartLineId(item), note)
                 }
                 onUpdatePricing={(override) =>
-                  onUpdatePricing?.(item.item_code, override)
+                  onUpdatePricing?.(getCartLineId(item), override)
                 }
                 onUpdateQuantity={(quantity) =>
-                  onUpdateQuantity(item.item_code, quantity)
+                  onUpdateQuantity(getCartLineId(item), quantity)
                 }
                 onUpdateSerialAllocations={(allocations) =>
-                  onUpdateSerialAllocations?.(item.item_code, allocations)
+                  onUpdateSerialAllocations?.(getCartLineId(item), allocations)
                 }
                 posProfile={posProfile}
               />
@@ -1129,12 +1096,11 @@ export function PosCartScreen({
           <MaterialCommunityIcons
             color={palette.onSurfaceMuted}
             name="cart-outline"
-            size={42}
+            size={24}
           />
           <Text style={styles.emptyTitle}>Your cart is empty</Text>
           <Text style={styles.emptyText}>
-            Add items from the catalogue to start this {orderType.toLowerCase()}
-            .
+            Select a product or scan a barcode to begin.
           </Text>
           {error ? (
             <View style={styles.errorState}>
@@ -1149,17 +1115,9 @@ export function PosCartScreen({
               </Pressable>
             </View>
           ) : null}
-          <Pressable
-            accessibilityLabel="Browse items"
-            onPress={onBack}
-            style={styles.browseButton}
-          >
-            <Text style={styles.browseButtonLabel}>Browse items</Text>
-          </Pressable>
         </View>
       )}
       </PosCartBody>
-      {items.length ? (
         <PosCartFooter>
           <ScrollView
             contentContainerStyle={styles.footerSummaryContent}
@@ -1192,16 +1150,18 @@ export function PosCartScreen({
             <View style={styles.secondaryActions} testID="cart-secondary-actions">
               {canHold ? (
                 <Pressable
+                  accessibilityRole="button"
+                  android_ripple={{ color: palette.surfaceContainerHigh }}
                   accessibilityLabel="Hold cart"
-                  disabled={isCartBusy}
+                  disabled={isCartBusy || !items.length}
                   onPress={() => void holdCart()}
                   style={[
                     styles.holdButton,
-                    isCartBusy && styles.controlDisabled,
+                    (isCartBusy || !items.length) && styles.controlDisabled,
                   ]}
                 >
                   <MaterialCommunityIcons
-                    color="#ffffff"
+                    color={palette.onSurface}
                     name="pause"
                     size={18}
                   />
@@ -1209,17 +1169,19 @@ export function PosCartScreen({
                 </Pressable>
               ) : null}
               <Pressable
+                accessibilityRole="button"
+                android_ripple={{ color: palette.errorSurface }}
                 accessibilityLabel="Clear cart"
-                disabled={isCartBusy}
+                disabled={isCartBusy || !items.length}
                 onPress={() => {
                   if (clearing) return;
                   if (requireManagerPinForItemRemoval) setClearApproval(true);
                   else setClearConfirmationVisible(true);
                 }}
-                style={[styles.clearButton, isCartBusy && styles.controlDisabled]}
+                style={[styles.clearButton, (isCartBusy || !items.length) && styles.controlDisabled]}
               >
                 <MaterialCommunityIcons
-                  color="#ffffff"
+                  color={palette.error}
                   name="delete-outline"
                   size={18}
                   testID="clear-cart-icon"
@@ -1234,31 +1196,32 @@ export function PosCartScreen({
             ) : null}
             <Pressable
               accessibilityLabel={
-                sourceInvoice ? "Continue checkout" : "Proceed to checkout"
+                sourceInvoice ? "Continue checkout" : "Checkout"
               }
+              accessibilityRole="button"
+              android_ripple={{ color: palette.navSelected }}
               accessibilityHint={missingCustomer ? "Select a customer to continue" : undefined}
-              disabled={isCartBusy || Boolean(error) || needsPricing}
+              disabled={!items.length || isCartBusy || Boolean(error) || needsPricing}
               onPress={proceedToCheckout}
               style={[
                 styles.checkoutButton,
-                (isCartBusy || error || missingCustomer || needsPricing) &&
+                (!items.length || isCartBusy || error || missingCustomer || needsPricing) &&
                   styles.checkoutButtonDisabled,
               ]}
             >
               <Text
                 style={[
                   styles.checkoutButtonLabel,
-                  (isCartBusy || error || missingCustomer || needsPricing) && {
+                  (!items.length || isCartBusy || error || missingCustomer || needsPricing) && {
                     color: appearance === "dark" ? palette.surface : palette.onSurface,
                   },
                 ]}
               >
-                {sourceInvoice ? "Continue checkout" : "Proceed to checkout"}
+                {sourceInvoice ? "Continue checkout" : "Checkout"}
               </Text>
             </Pressable>
           </View>
         </PosCartFooter>
-      ) : null}
       <PosPriceListPickerSheet
         defaultPriceList={defaultPriceList}
         isOffline={false}
@@ -1273,7 +1236,7 @@ export function PosCartScreen({
         itemName={uomPickerItem?.item_name || ""}
         onDismiss={() => setUomPickerItem(null)}
         onSelect={(uom) => {
-          if (uomPickerItem) onUpdateUom?.(uomPickerItem.item_code, uom);
+          if (uomPickerItem) onUpdateUom?.(getCartLineId(uomPickerItem), uom);
           setUomPickerItem(null);
         }}
         options={(uomPickerItem?.uoms || []).filter(
@@ -1293,7 +1256,7 @@ export function PosCartScreen({
             void discard(token);
             return;
           }
-          if (managerPinItem) onRemove(managerPinItem.item_code);
+          if (managerPinItem) onRemove(getCartLineId(managerPinItem));
           setManagerPinItem(null);
         }}
         onDismiss={() => { setClearApproval(false); setManagerPinItem(null); }}
@@ -1313,13 +1276,12 @@ export function PosCartScreen({
   );
 }
 
-function createStyles(palette: AppPalette) {
+function createStyles(palette: AppPalette, compact = false) {
   return StyleSheet.create({
-  batchHeading: { flex: 1, gap: 2 },
+  batchHeading: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs },
   batchSection: {
     borderColor: palette.border,
-    borderRadius: radii.sm,
-    borderWidth: 1,
+    borderTopWidth: 1,
     overflow: "hidden",
   },
   batchSectionHeader: {
@@ -1339,7 +1301,6 @@ function createStyles(palette: AppPalette) {
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.tiny,
-    textTransform: "uppercase",
   },
   browseButton: {
     borderColor: palette.border,
@@ -1391,7 +1352,7 @@ function createStyles(palette: AppPalette) {
   },
   checkoutButton: {
     alignItems: "center",
-    backgroundColor: palette.onSurface,
+    backgroundColor: palette.primary,
     borderRadius: radii.md,
     justifyContent: "center",
     minHeight: 48,
@@ -1401,7 +1362,7 @@ function createStyles(palette: AppPalette) {
     backgroundColor: palette.disabled,
   },
   checkoutButtonLabel: {
-    color: palette.surface,
+    color: palette.onPrimary,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.body,
   },
@@ -1412,7 +1373,9 @@ function createStyles(palette: AppPalette) {
   },
   clearButton: {
     alignItems: "center",
-    backgroundColor: "#b4232b",
+    borderColor: palette.border,
+    borderWidth: 1,
+    backgroundColor: palette.surface,
     borderRadius: radii.md,
     flex: 1,
     flexDirection: "row",
@@ -1422,12 +1385,12 @@ function createStyles(palette: AppPalette) {
     paddingHorizontal: spacing.md,
   },
   clearButtonLabel: {
-    color: "#ffffff",
+    color: palette.error,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.small,
   },
-  cartActions: { gap: spacing.xs, paddingTop: spacing.sm },
-  footerSummaryContent: { gap: spacing.xs, paddingTop: spacing.sm },
+  cartActions: { gap: spacing.xs, paddingTop: spacing.xs },
+  footerSummaryContent: { gap: 4, paddingTop: spacing.xs },
   footerSummaryScroll: { flexShrink: 1 },
   secondaryActions: { flexDirection: "row", gap: spacing.xs },
   controlDisabled: { opacity: 0.5 },
@@ -1437,6 +1400,7 @@ function createStyles(palette: AppPalette) {
     fontSize: typography.size.tiny,
   },
   requiredField: { gap: spacing.xs, zIndex: 2 },
+  customerBorderLabel: { color: palette.onSurfaceMuted, fontFamily: typography.fontFamily.regular, fontSize: 12, lineHeight: 16 },
   requiredFieldLabel: {
     color: palette.onSurfaceMuted,
     fontFamily: typography.fontFamily.semibold,
@@ -1447,6 +1411,11 @@ function createStyles(palette: AppPalette) {
   shippingAddressCombo: {
     gap: spacing.xs,
     zIndex: 1,
+  },
+  shippingAddressCompact: { marginTop: spacing.xs, gap: 0 },
+  shippingAddressBorderLabel: {
+    position: "absolute", top: -8, left: 12, zIndex: 2, maxWidth: "90%",
+    paddingHorizontal: 4, backgroundColor: palette.surfaceContainer,
   },
   shippingAddressSelector: {
     alignItems: "center",
@@ -1509,9 +1478,12 @@ function createStyles(palette: AppPalette) {
     padding: spacing.sm,
   },
   emptyState: {
+    flex: 1,
+    justifyContent: "center",
     alignItems: "center",
     gap: spacing.sm,
-    paddingTop: spacing.xxl,
+    minHeight: 144,
+    paddingVertical: spacing.md,
   },
   errorState: {
     alignItems: "center",
@@ -1538,17 +1510,17 @@ function createStyles(palette: AppPalette) {
   emptyTitle: {
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
-    fontSize: 20,
+    fontSize: typography.size.body,
   },
   item: {
-    backgroundColor: palette.surfaceContainer,
+    backgroundColor: palette.surface,
     borderColor: palette.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    gap: spacing.sm,
-    padding: spacing.sm,
+    borderBottomWidth: 1,
+    gap: 8,
+    paddingVertical: 12,
   },
   itemCode: {
+    lineHeight: 16,
     color: palette.onSurfaceMuted,
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.tiny,
@@ -1558,12 +1530,12 @@ function createStyles(palette: AppPalette) {
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.tiny,
   },
-  inlineUnit: {flexDirection:"row",alignItems:"center",minHeight:44,paddingHorizontal:spacing.xs,borderWidth:1,borderColor:palette.border,borderRadius:radii.md},
+  inlineUnit: {maxWidth:"100%",flexShrink:1,flexDirection:"row",alignItems:"center",minHeight:44,paddingHorizontal:spacing.xs,borderWidth:1,borderColor:palette.border,borderRadius:radii.md},
   itemFooter: {
     flexWrap:"wrap",
     alignItems: "center",
     flexDirection: "row",
-    gap: spacing.sm,
+    gap: compact ? spacing.xs : spacing.sm,
     justifyContent: "space-between",
   },
   itemHeader: {
@@ -1572,7 +1544,8 @@ function createStyles(palette: AppPalette) {
     gap: spacing.sm,
     justifyContent: "space-between",
   },
-  itemList: { gap: spacing.xs },
+  itemList: { gap: 0 },
+  customerSection: { gap: spacing.sm, backgroundColor: palette.surface, zIndex: 2 },
   itemMain: { alignItems: "center", flex: 1, flexDirection: "row", gap: spacing.xs },
   itemMainText: { flex: 1, gap: 2 },
   itemNameRow: {
@@ -1628,8 +1601,7 @@ function createStyles(palette: AppPalette) {
   },
   noteEditor: {
     borderColor: palette.border,
-    borderRadius: radii.sm,
-    borderWidth: 1,
+    borderTopWidth: 1,
     overflow: "hidden",
   },
   noteHeader: {
@@ -1640,7 +1612,7 @@ function createStyles(palette: AppPalette) {
     minHeight: 48,
     paddingHorizontal: spacing.sm,
   },
-  noteHeaderContent: { flex: 1, gap: 2 },
+  noteHeaderContent: { flex: 1, flexDirection: "row", alignItems: "center", gap: spacing.xs },
   noteInput: {
     borderColor: palette.border,
     borderRadius: radii.sm,
@@ -1656,7 +1628,6 @@ function createStyles(palette: AppPalette) {
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.tiny,
-    textTransform: "uppercase",
   },
   notePreview: {
     color: palette.onSurfaceMuted,
@@ -1691,35 +1662,27 @@ function createStyles(palette: AppPalette) {
   },
   pricingApplyButton: {
     alignItems: "center",
-    backgroundColor: palette.primary,
+    backgroundColor: palette.surface,
+    borderColor: palette.border,
+    borderWidth: 1,
     borderRadius: radii.sm,
     justifyContent: "center",
-    minHeight: 36,
+    minHeight: 44,
     paddingHorizontal: spacing.sm,
   },
   pricingApplyLabel: {
-    color: palette.onPrimary,
+    color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.tiny,
   },
   pricingAudit: {
-    backgroundColor: palette.surfaceContainer,
-    borderColor: palette.primary,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    color: palette.onSurface,
-    fontFamily: typography.fontFamily.medium,
+    color: palette.onSurfaceMuted,
+    fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.tiny,
-    lineHeight: typography.lineHeight.body,
-    padding: spacing.sm,
+    lineHeight: 16,
   },
   pricingEditor: {
-    backgroundColor: palette.surface,
-    borderColor: palette.border,
-    borderRadius: radii.sm,
-    borderWidth: 1,
     gap: spacing.sm,
-    padding: spacing.sm,
   },
   pricingEditorMeta: {
     color: palette.onSurfaceMuted,
@@ -1736,13 +1699,13 @@ function createStyles(palette: AppPalette) {
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.tiny,
   },
-  pricingField: { flex: 1, gap: spacing.xs },
+  pricingField: { flex: 1, minWidth: 180, gap: spacing.xs },
   pricingFieldLabel: {
     color: palette.onSurfaceMuted,
     fontFamily: typography.fontFamily.medium,
     fontSize: typography.size.tiny,
   },
-  pricingFields: { flexDirection: "row", gap: spacing.sm },
+  pricingFields: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   pricingInput: {
     borderColor: palette.border,
     borderRadius: radii.sm,
@@ -1762,12 +1725,24 @@ function createStyles(palette: AppPalette) {
     flexDirection: "row",
     gap: spacing.xs,
   },
+  itemActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  itemActionContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
   pricingResetButton: {
     alignItems: "center",
     borderColor: palette.border,
     borderRadius: radii.sm,
     borderWidth: 1,
-    minHeight: 36,
+    minHeight: 44,
+    justifyContent: "center",
     paddingHorizontal: spacing.sm,
   },
   pricingResetLabel: {
@@ -1776,41 +1751,28 @@ function createStyles(palette: AppPalette) {
     fontSize: typography.size.tiny,
   },
   itemName: {
+    lineHeight: 20,
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.body,
+    fontSize: typography.size.small,
   },
   originalRate: {
     color: palette.onSurfaceMuted,
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.tiny,
   },
-  lineTotal: { alignItems: "flex-end", gap: 2 },
+  lineTotal: { alignItems: "flex-end", marginLeft: "auto", maxWidth: "100%", flexShrink: 1, gap: 2 },
   lineTotalAmount: {
+    lineHeight: 20,
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.body,
+    fontSize: typography.size.small,
   },
   lineTotalLabel: {
+    lineHeight: 16,
     color: palette.onSurfaceMuted,
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.tiny,
-  },
-  quantityButton: {
-    alignItems: "center",
-    borderColor: palette.border,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    backgroundColor: palette.surface,
-    height: 40,
-    justifyContent: "center",
-    width: 40,
-  },
-  quantityButtonDisabled: { opacity: 0.4 },
-  quantityControl: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 0,
   },
   retryButton: {
     borderColor: palette.border,
@@ -1824,28 +1786,11 @@ function createStyles(palette: AppPalette) {
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.tiny,
   },
-  quantityInput: {
-    backgroundColor: palette.surface,
-    borderColor: palette.border,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    color: palette.onSurface,
-    fontFamily: typography.fontFamily.medium,
-    fontSize: typography.size.small,
-    height: 40,
-    includeFontPadding: false,
-    lineHeight: typography.lineHeight.compact,
-    minWidth: 52,
-    paddingHorizontal: spacing.xs,
-    paddingVertical: 0,
-    textAlign: "center",
-    textAlignVertical: "center",
-  },
   removeButton: {
     alignItems: "center",
-    height: 32,
+    height: 44,
     justifyContent: "center",
-    width: 32,
+    width: 44,
   },
   stockHint: {
     color: palette.onSurfaceMuted,
@@ -1866,8 +1811,7 @@ function createStyles(palette: AppPalette) {
   screen: { flex: 1 },
   serialSection: {
     borderColor: palette.border,
-    borderRadius: radii.sm,
-    borderWidth: 1,
+    borderTopWidth: 1,
     overflow: "hidden",
   },
   serialSectionHeader: {
@@ -1887,29 +1831,35 @@ function createStyles(palette: AppPalette) {
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.tiny,
-    textTransform: "uppercase",
   },
   summary: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
     justifyContent: "space-between",
   },
   summaryLabel: {
     color: palette.onSurfaceMuted,
     fontFamily: typography.fontFamily.regular,
-    fontSize: typography.size.body,
+    fontSize: 12,
+    lineHeight: 16,
   },
-  summaryRow: { flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
+  summaryRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, justifyContent: "space-between" },
   summaryRowAmount: {
-    color: palette.onSurface,
-    fontFamily: typography.fontFamily.medium,
-    fontSize: typography.size.small,
+    fontVariant: ["tabular-nums"],
+    textAlign: "right",
+    color: palette.onSurfaceMuted,
+    fontFamily: typography.fontFamily.regular,
+    fontSize: 12,
+    lineHeight: 16,
     flexShrink: 0,
   },
   summaryRowLabel: {
     color: palette.onSurfaceMuted,
     flex: 1,
     fontFamily: typography.fontFamily.regular,
-    fontSize: typography.size.small,
+    fontSize: 12,
+    lineHeight: 16,
   },
   updatingText: {
     color: palette.onSurfaceMuted,
@@ -1933,31 +1883,41 @@ function createStyles(palette: AppPalette) {
     paddingHorizontal: spacing.sm,
   },
   uomValue: {
+    flexShrink: 1,
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.small,
+    fontSize: compact ? 13 : typography.size.small,
     marginTop: 2,
   },
   grandTotal: {
+    flexWrap: "wrap",
+    gap: spacing.xs,
     borderTopColor: palette.border,
     borderTopWidth: 1,
     flexDirection: "row",
     justifyContent: "space-between",
-    paddingTop: spacing.sm,
+    paddingTop: 4,
+    alignItems: "baseline",
   },
   grandTotalAmount: {
+    fontVariant: ["tabular-nums"],
+    textAlign: "right",
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
-    fontSize: 20,
+    fontSize: 18,
+    lineHeight: 24,
   },
   grandTotalLabel: {
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.body,
+    fontSize: 14,
+    lineHeight: 24,
   },
   holdButton: {
     alignItems: "center",
-    backgroundColor: "#9a4a0a",
+    borderColor: palette.border,
+    borderWidth: 1,
+    backgroundColor: palette.surface,
     borderRadius: radii.md,
     flex: 1,
     flexDirection: "row",
@@ -1968,7 +1928,7 @@ function createStyles(palette: AppPalette) {
     paddingHorizontal: spacing.sm,
   },
   holdButtonLabel: {
-    color: "#ffffff",
+    color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.small,
   },

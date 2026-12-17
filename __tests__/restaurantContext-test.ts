@@ -9,7 +9,7 @@ const reload = jest.fn();
 
 function bootstrap(profile: Record<string, unknown>, pos_session?: Record<string, unknown>) {
   return {
-    pos_profile: { name: "Nairobi", pos_mode: "Restaurant" as const, ...profile },
+    pos_profile: { name: "Nairobi", pos_mode: "Restaurant" as const, navigation_access:{kitchen:true,sales:true,customers:true,receive:true,history:true,reconcile:true}, ...profile },
     pos_session: pos_session as never,
   };
 }
@@ -78,20 +78,20 @@ describe("restaurant context", () => {
 
 describe("restaurant navigation", () => {
   it("anchors Home first and the More menu last, with Close Shift still directly accessible", () => {
-    expect(RESTAURANT_TABS.map(tab => tab.label)).toEqual(["Home", "Open Orders", "Kitchen", "Close Shift", "More"]);
+    expect(RESTAURANT_TABS.map(tab => tab.label)).toEqual(["Home", "Open Orders", "Kitchen", "Shift", "Profile & settings"]);
   });
 
   it("gates shared destinations by role and profile even when opened directly", () => {
-    const profile = { name: "Cafe", allow_customer_payments: true, allow_customer_management: true };
+    const profile = { name: "Cafe", navigation_access:{sales:true, customers:true, receive:true, history:true, reconcile:true}, allow_customer_payments: true, allow_customer_management: true };
     expect(moreDestinations({ kitchenOnly: true, canTakePayment: false, profile })).toEqual({
       sales: false, payments: false, customers: false,
     });
     expect(moreDestinations({ kitchenOnly: false, canTakePayment: false, profile })).toEqual({
-      sales: true, payments: false, customers: true,
+      sales: true, payments: true, customers: true,
     });
     expect(moreDestinations({ kitchenOnly: false, canTakePayment: true, profile }).payments).toBe(true);
     expect(moreDestinations({ kitchenOnly: false, canTakePayment: true, profile: { name: "Cafe" } })).toEqual({
-      sales: true, payments: false, customers: false,
+      sales: false, payments: false, customers: false,
     });
   });
   it("sends kitchen-only staff to the kitchen and everyone else to Sell", () => {

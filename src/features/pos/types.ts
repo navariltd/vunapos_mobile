@@ -2,9 +2,11 @@ export type PosOrderType = "Invoice" | "Order";
 
 /** Tabs enabled in the native increment. The remaining shell tabs are visual only. */
 export type PosNavigationTab =
-  "Home" | "Invoices" | "Payments" | "Customers" | "Close Shift";
+  "Home" | "Invoices" | "Payments" | "Customers" | "Stock" | "Close Shift";
 
 export type PosCatalogueItem = {
+  /** Transfer-only quantity, not a warehouse balance lookup. */
+  stock_info_disabled?: boolean;
   item_group?: string;
   barcodes?: string[];
   is_qsr?: boolean;
@@ -16,11 +18,14 @@ export type PosCatalogueItem = {
   barcode?: string | null;
   image?: string | null;
   has_variants?: boolean | number | null;
+  variant_price_range?: { min: number; max: number } | null;
   is_product_bundle?: boolean | number | null;
   is_stock_item?: boolean | number | null;
   item_code: string;
   item_name: string;
   item_tax?: {
+    tax_rate?: number | null;
+    gross_rate?: number | null;
     exclusive_tax_rate?: number | null;
     inclusive?: boolean | null;
     inclusive_tax_rate?: number | null;
@@ -54,6 +59,8 @@ export type PosProductBundle = {
 };
 
 export type PosCartItem = {
+  /** Local stable identity; not an ERPNext item code or document row name. */
+  cart_line_id?: string;
   amount?: number;
   allow_negative_stock: boolean;
   available_qty: number | null;
@@ -262,7 +269,10 @@ export type PosBootstrapData = {
     warehouse?: string;
     allow_customer_creation?: boolean;
     enable_home_customer_selection?: boolean;
-    allow_customer_management?: boolean;
+    restaurant_roles?: string[];
+    can_manage_restaurant?: boolean;
+    navigation_access?: { kitchen?: boolean; sales: boolean; customers: boolean; receive: boolean; history: boolean; reconcile: boolean };
+	allow_customer_management?: boolean;
     allow_customer_payments?: boolean;
     allow_payment_history?: boolean;
     allow_returns?: boolean;
@@ -343,6 +353,7 @@ export type PosCheckoutFieldDefinition = {
 };
 
 export type PosSession = {
+  cashier_full_name?: string | null;
   closing_entry?: string | null;
   has_opening_entry: boolean;
   opening_entry?: string | null;
@@ -378,6 +389,7 @@ export type PosPaymentMode = {
 };
 
 export type PosGatewayPaymentLink = {
+  transaction_reference?: string | null;
   consumed?: boolean;
   handover_required?: boolean;
   amount: number;
@@ -446,6 +458,7 @@ export type PosCheckoutResult = {
 };
 
 export type PosInvoiceHistoryFilters = {
+  search?: string;
   currentShift: boolean;
   customer: string;
   documentType: "Invoice" | "Order" | "Draft Order";
@@ -458,6 +471,8 @@ export type PosInvoiceHistoryFilters = {
 };
 
 export type PosInvoiceHistoryPayment = {
+  reference_no?: string;
+  transaction_date?: string;
   amount: number;
   ke_payment_request?: string;
   mode_of_payment: string;
@@ -513,6 +528,8 @@ export type PosInvoiceDetail = {
   selling_price_list?: string | null;
   taxes?: PosInvoiceDetailTax[];
   totals: {
+    total_taxes_and_charges?: number;
+    change_amount?: number;
     grand_total?: number;
     net_total?: number;
     outstanding_amount?: number;
@@ -556,6 +573,11 @@ export type PosCreatedInvoiceReturn = {
 };
 
 export type PosInvoiceDetailItem = {
+  serial_allocations?: { serial_no: string; batch_no?: string | null }[];
+  warehouse?: string;
+  discount_amount?: number;
+  discount_percentage?: number;
+  item_note?: string | null;
   amount: number;
   batch_allocations?: PosInvoiceBatchAllocation[];
   batch_no?: string | null;
@@ -719,6 +741,7 @@ export type PosReceivedPayment = {
 };
 
 export type PosPaymentReconciliationCandidate = {
+  reference_no?: string | null;
   amount: number;
   currency?: string | null;
   name: string;
@@ -817,6 +840,11 @@ export type PosClosingPreviewInvoice = {
 };
 
 export type PosClosingPreview = import("./cashDrops").CashPreviewFields & {
+  can_close?: boolean;
+  checkout_blockers?: { name: string; doctype: string; status: string; error?: string }[];
+  checkout_blockers_more?: boolean;
+  checkout_blockers_restricted?: boolean;
+  cashier_full_name?: string | null;
   cashier: string;
   grand_total: number;
   invoice_count: number;

@@ -7,11 +7,11 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Sheet } from "@/features/restaurant/components/Sheet";
 import { Text } from "react-native-paper";
 
 import { PosCustomerDirectoryFilters } from "@/features/pos/types";
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
 type FilterField = keyof PosCustomerDirectoryFilters;
@@ -50,7 +50,7 @@ function FilterSelect({
   options: FilterOption[];
   value: string;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const styles = createStyles(palette);
   const selectedLabel = options.find((option) => option.value === value)?.label ?? label;
   return (
@@ -84,7 +84,7 @@ function FilterSelectionDialog({
   onSelect: (value: string) => void;
   selection: FilterSelection | null;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const styles = createStyles(palette);
   if (!selection) return null;
   return (
@@ -151,9 +151,9 @@ export function PosCustomerFiltersSheet({
   territories,
   visible,
 }: PosCustomerFiltersSheetProps) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const styles = createStyles(palette);
-  const insets = useSafeAreaInsets();
+
   const [selection, setSelection] = useState<FilterSelection | null>(null);
   const groupOptions = [
     { label: "All groups", value: "" },
@@ -187,47 +187,12 @@ export function PosCustomerFiltersSheet({
     setSelection(null);
   }
 
-  return (
-    <Modal
-      animationType="slide"
-      onRequestClose={() => (selection ? setSelection(null) : onDismiss())}
-      presentationStyle="overFullScreen"
-      statusBarTranslucent
-      transparent
-      visible={visible}
-    >
-      <View style={styles.modalRoot}>
-        <Pressable
-          accessibilityLabel="Dismiss customer filters"
-          onPress={onDismiss}
-          style={styles.backdrop}
-        />
-        <View
-          accessibilityViewIsModal
-          style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}
-        >
-          <View style={styles.handle} />
-          <View style={styles.sheetHeader}>
-            <View style={styles.sheetHeading}>
-              <Text style={styles.title}>Filter customers</Text>
-              <Text style={styles.subtitle}>
-                Choose criteria, then apply them to the customer directory.
-              </Text>
-            </View>
-            <Pressable
-              accessibilityLabel="Close customer filters"
-              onPress={onDismiss}
-              style={styles.closeButton}
-            >
-              <MaterialCommunityIcons
-                color={palette.onSurface}
-                name="close"
-                size={20}
-              />
-            </Pressable>
-          </View>
-          <View style={styles.content}>
-            <FilterSelect
+  return <>
+    <Sheet visible={visible} title="Filters" maxWidth={440} onClose={onDismiss} footer={<>
+      <Pressable accessibilityRole="button" onPress={onClear} style={styles.clearButton}><Text style={styles.clearButtonLabel}>Clear</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={onApply} style={styles.applyButton}><Text style={styles.applyButtonLabel}>Apply</Text></Pressable>
+    </>}>
+                  <FilterSelect
               accessibilityLabel="Select customer group"
               label="Customer group"
               onPress={() => openSelection("customerGroup", "Customer group", groupOptions)}
@@ -248,24 +213,13 @@ export function PosCustomerFiltersSheet({
               options={territoryOptions}
               value={filters.territory}
             />
-          </View>
-          <View style={styles.footer}>
-            <Pressable onPress={onClear} style={styles.clearButton}>
-              <Text style={styles.clearButtonLabel}>Clear filters</Text>
-            </Pressable>
-            <Pressable onPress={onApply} style={styles.applyButton}>
-              <Text style={styles.applyButtonLabel}>Apply filters</Text>
-            </Pressable>
-          </View>
-        </View>
-      </View>
-      <FilterSelectionDialog
-        onDismiss={() => setSelection(null)}
-        onSelect={selectOption}
-        selection={selection}
-      />
+
+    </Sheet>
+    <Modal transparent visible={visible && Boolean(selection)} onRequestClose={() => setSelection(null)}>
+      <FilterSelectionDialog onDismiss={() => setSelection(null)} onSelect={selectOption} selection={selection} />
     </Modal>
-  );
+  </>;
+
 }
 
 function createStyles(palette: AppPalette) {

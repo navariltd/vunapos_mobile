@@ -1,5 +1,6 @@
 import {
   ActivityIndicator,
+  useWindowDimensions,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -20,11 +21,14 @@ import {
   PosCustomerDirectoryRow,
 } from "@/features/pos/types";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { CustomerCreateSheet } from "../components/CustomerCreateSheet";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosCustomersScreenProps = {
   customerManagementEnabled: boolean;
+  allowCustomerCreation?: boolean;
   currencyPrecision?: number;
   directoryState?: PosCustomerDirectoryViewState;
   /** Retained for call-site compatibility; Home navigation is used instead. */
@@ -55,13 +59,15 @@ export const initialCustomerDirectoryViewState: PosCustomerDirectoryViewState = 
 /** Customer-tab access boundary and live first page of the POS directory. */
 export function PosCustomersScreen({
   customerManagementEnabled,
+  allowCustomerCreation = false,
   currencyPrecision = 2,
   directoryState,
   onDirectoryStateChange,
   onOpenCustomer,
   posProfile,
 }: PosCustomersScreenProps) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
+  const [createOpen, setCreateOpen] = useState(false);
   const toast = useToast();
   const { connectionStatus } = useNetworkStatus();
   const [localDirectoryState, setLocalDirectoryState] =
@@ -110,8 +116,6 @@ export function PosCustomersScreen({
 
   function clearFilters() {
     setDraftFilters(initialFilters);
-    updateDirectoryState({ ...currentDirectoryState, filters: initialFilters, start: 0 });
-    setFilterSheetVisible(false);
   }
 
   function updateDraftFilter<Key extends keyof PosCustomerDirectoryFilters>(
@@ -133,7 +137,7 @@ export function PosCustomersScreen({
     return (
       <View
         accessibilityRole="progressbar"
-        style={[styles.state, { backgroundColor: palette.background }]}
+        style={[styles.state, { backgroundColor: palette.surface }]}
       >
         <ActivityIndicator color={palette.primary} />
         <Text style={[styles.stateText, { color: palette.onSurfaceMuted }]}>
@@ -145,7 +149,7 @@ export function PosCustomersScreen({
 
   if (!customerManagementEnabled) {
     return (
-      <View style={[styles.state, { backgroundColor: palette.background }]}>
+      <View style={[styles.state, { backgroundColor: palette.surface }]}>
         <View
           accessibilityRole="alert"
           style={[
@@ -166,7 +170,7 @@ export function PosCustomersScreen({
 
   return (
     <>
-      <View style={[styles.screen, { backgroundColor: palette.background }]}>
+      <View style={[styles.screen, { backgroundColor: palette.surface }]}>
         <ScrollView
           contentContainerStyle={styles.content}
           refreshControl={
@@ -186,11 +190,10 @@ export function PosCustomersScreen({
               <Text style={[styles.title, { color: palette.onSurface }]}>
                 Customers
               </Text>
-              <Text style={[styles.description, { color: palette.onSurfaceMuted }]}>
-                Customers and balances you are permitted to view.
-              </Text>
             </View>
+            {allowCustomerCreation && <Pressable accessibilityRole="button" onPress={() => setCreateOpen(true)} style={[styles.filtersButton, { minHeight: 44, flexDirection: "row", gap: 8, backgroundColor: palette.primary, borderColor: palette.primary }]}><MaterialCommunityIcons name="plus" size={18} color={palette.onPrimary} /><Text style={{ color: palette.onPrimary }}>New customer</Text></Pressable>}
           </View>
+          <View style={styles.filterActionRow}>
           <TextInput
             accessibilityLabel="Search customers"
             autoCapitalize="none"
@@ -207,14 +210,6 @@ export function PosCustomersScreen({
             ]}
             value={query}
           />
-          <View style={styles.filterActionRow}>
-            <Text style={[styles.filterSummary, { color: palette.onSurfaceMuted }]}>
-              {activeFilterCount
-                ? `${activeFilterCount} active filter${
-                    activeFilterCount === 1 ? "" : "s"
-                  }`
-                : "All customers"}
-            </Text>
             <Pressable
               accessibilityLabel="Open customer filters"
               accessibilityRole="button"
@@ -224,9 +219,8 @@ export function PosCustomersScreen({
                 { borderColor: palette.border, backgroundColor: palette.surface },
               ]}
             >
-              <Text style={[styles.filtersButtonLabel, { color: palette.onSurface }]}>
-                {activeFilterCount ? `Filters (${activeFilterCount})` : "Filters"}
-              </Text>
+              <MaterialCommunityIcons name="tune-variant" size={20} color={palette.onSurface} />
+              {!!activeFilterCount && <Text style={{ color: palette.primary }}>{activeFilterCount}</Text>}
             </Pressable>
           </View>
           {connectionStatus === "offline" && !directory.data ? (
@@ -305,6 +299,7 @@ export function PosCustomersScreen({
           ) : null}
         </ScrollView>
       </View>
+      {createOpen && <CustomerCreateSheet posProfile={posProfile} onClose={() => setCreateOpen(false)} onCreated={customer => { setCreateOpen(false); void directory.reload(); onOpenCustomer?.(customer); }} />}
       <PosCustomerFiltersSheet
         customerGroups={directory.data?.customer_groups ?? []}
         filters={draftFilters}
@@ -330,7 +325,7 @@ function DirectoryPagination({
   onNext: () => void;
   onPrevious: () => void;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const atFirstPage = start === 0;
   const atLastPage = start + directory.limit >= directory.total_count;
   return (
@@ -378,12 +373,10 @@ function CustomerDirectoryCard({
   customer: PosCustomerDirectoryRow;
   onPress?: () => void;
 }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const identifier =
     customer.mobile_no || customer.email_id || customer.customer;
-  const category = `${customer.customer_type || "-"} · ${
-    customer.territory || "No territory"
-  }`;
+  const { width } = useWindowDimensions();
 
   return (
     <Pressable
@@ -407,25 +400,18 @@ function CustomerDirectoryCard({
         </View>
         <Text style={[styles.balance, { color: palette.onSurface }]}>
           {customer.outstanding_balance == null
-            ? "Restricted"
+            ? "Unavailable"
             : formatPosCurrency(
                 customer.outstanding_balance,
                 customer.currency || "KES",
                 currencyPrecision,
               )}
         </Text>
+        <MaterialCommunityIcons name="chevron-right" size={18} color={palette.onSurfaceMuted} />
       </View>
-      <View style={styles.customerDetails}>
+      {width >= 768 && <View style={styles.customerDetails}>
         <DirectoryValue label="Group" value={customer.customer_group || "Uncategorized"} />
-        <DirectoryValue label="Category" value={category} />
-        <DirectoryValue
-          label="Loyalty"
-          value={
-            customer.loyalty_points == null
-              ? "Unavailable"
-              : customer.loyalty_points.toLocaleString()
-          }
-        />
+
         <DirectoryValue
           label="Last purchase"
           value={
@@ -434,13 +420,13 @@ function CustomerDirectoryCard({
               : "No purchases"
           }
         />
-      </View>
+      </View>}
     </Pressable>
   );
 }
 
 function DirectoryValue({ label, value }: { label: string; value: string }) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   return (
     <View style={styles.directoryValue}>
       <Text style={[styles.valueLabel, { color: palette.onSurfaceMuted }]}>
@@ -459,7 +445,7 @@ function DirectoryStateCard({
 }: {
   children?: React.ReactNode;
   message: string;
-  palette: ReturnType<typeof useAppearance>["palette"];
+  palette: ReturnType<typeof useSellingPalette>;
   tone: "error" | "neutral";
 }) {
   return (
@@ -510,6 +496,8 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.small,
     textAlign: "right",
+    maxWidth: "45%",
+    fontVariant: ["tabular-nums"],
   },
   card: {
     borderRadius: radii.lg,
@@ -520,15 +508,14 @@ const styles = StyleSheet.create({
   },
   content: { flexGrow: 1, gap: spacing.md, padding: spacing.md },
   customerCard: {
-    borderRadius: radii.md,
-    borderWidth: 1,
+    borderBottomWidth: 1,
     gap: spacing.sm,
-    padding: spacing.md,
+    paddingVertical: spacing.md,
   },
   customerDetails: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   customerHeading: { flexDirection: "row", gap: spacing.md, justifyContent: "space-between" },
   customerIdentity: { flex: 1, gap: 2 },
-  customerList: { gap: spacing.sm },
+  customerList: { gap: 0 },
   customerName: { fontFamily: typography.fontFamily.semibold, fontSize: typography.size.body },
   description: {
     fontFamily: typography.fontFamily.regular,
@@ -560,7 +547,7 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.small,
   },
-  header: { alignItems: "flex-start", flexDirection: "row", gap: spacing.md },
+  header: { alignItems: "center", flexDirection: "row", gap: spacing.md },
   heading: { flex: 1, gap: 4 },
   loadingState: { alignItems: "center", gap: spacing.sm, padding: spacing.xxl },
   meta: { fontFamily: typography.fontFamily.regular, fontSize: typography.size.small },
@@ -589,6 +576,9 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   searchInput: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
     borderRadius: radii.md,
     borderWidth: 1,
     fontFamily: typography.fontFamily.regular,

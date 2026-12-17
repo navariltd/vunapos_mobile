@@ -159,7 +159,7 @@ export function ShiftForm({
 }
 
 export function ShiftClosingTotals({ payments, counted, money }: {
-  payments: ReadonlyArray<{ mode_of_payment: string; expected_amount: number }>;
+  payments: readonly { mode_of_payment: string; expected_amount: number }[];
   counted: (name: string, expected: number) => number | null;
   money: (amount: number) => string;
 }) {

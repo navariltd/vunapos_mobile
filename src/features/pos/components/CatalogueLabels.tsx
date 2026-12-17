@@ -16,7 +16,7 @@ export function AvailabilityBadge({item}:{item:PosCatalogueItem}) {
     <View style={{height:8,width:8,borderRadius:4,backgroundColor:out?palette.error:unknown?palette.onSurfaceMuted:palette.success}}/>
     <Text numberOfLines={1} variant="labelMedium" accessibilityLabel={item.is_qsr ? out?"QSR unavailable":unknown?"Recipe availability not confirmed":"QSR ingredients available":undefined}
       style={{flexShrink:1,fontVariant:["tabular-nums"],color:palette.onSurface}}>{out?"Out":item.is_qsr?"QSR":formatAvailableStock(item, true)}</Text>
-    {!item.is_qsr && tracked ? <PosStockBalanceInfo item={item}/> : null}
+    {!item.is_qsr && tracked && !item.stock_info_disabled ? <PosStockBalanceInfo item={item}/> : null}
   </View>;
 }
 

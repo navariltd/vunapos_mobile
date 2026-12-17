@@ -104,18 +104,44 @@ it("uses the workflow action and modified timestamp rather than direct submissio
 		? {warehouse:"Depot",can_view_entries:true} : {items:[],docstatus:0,modified:"v1",can_submit:true,workflow:{state:"Draft",actions:[{action:"Send for approval",next_state:"Pending"}]}});
 	const alert=jest.spyOn(Alert,"alert").mockImplementation((_title,_message,buttons)=>buttons?.[1]?.onPress?.());
 	try {
-		const s=await render(<StockDocumentScreen profile="Depot" kind="entry" name="STE-2" close={jest.fn()}/>);
+		const s=await render(<PaperProvider><StockDocumentScreen profile="Depot" kind="entry" name="STE-2" close={jest.fn()}/></PaperProvider>);
+		await fireEvent.press(await s.findByText("Actions"));
 		await fireEvent.press(await s.findByText("Send for approval"));
 		expect(s.queryByText("Submit")).toBeNull();
+		expect(alert).not.toHaveBeenCalled();
 		expect(mockWrite).toHaveBeenCalledWith("site","sid","vunapos.api.stock.stock_entry_workflow_action",{pos_profile:"Depot",name:"STE-2",action:"Send for approval",modified:"v1"});
 	}finally{alert.mockRestore()}
+});
+it("keeps confirmation for a custom-named cancelling transition",async()=>{
+  mockRead.mockImplementation(async (_site,_sid,method)=>method.endsWith("capabilities")
+    ? {warehouse:"Depot",can_view_entries:true} : {items:[],docstatus:0,modified:"v1",workflow:{state:"Draft",actions:[{action:"Retire document",next_state:"Retired",next_docstatus:2}]}});
+  const alert=jest.spyOn(Alert,"alert").mockImplementation(()=>{});
+  try {
+    const screen=await render(<PaperProvider><StockDocumentScreen profile="Depot" kind="entry" name="STE-2" close={jest.fn()}/></PaperProvider>);
+    await fireEvent.press(await screen.findByText("Actions"));
+    await fireEvent.press(screen.getByText("Retire document"));
+    expect(alert).toHaveBeenCalled();
+    expect(mockWrite).not.toHaveBeenCalled();
+  } finally {alert.mockRestore()}
+});
+it("dismisses the footer workflow menu on Android Back without leaving or applying a transition",async()=>{
+  mockRead.mockImplementation(async (_site,_sid,method)=>method.endsWith("capabilities")
+    ? {warehouse:"Depot",can_view_entries:true} : {items:[],docstatus:0,modified:"v1",workflow:{state:"Draft",actions:[{action:"Approve",next_state:"Approved"}]}});
+  const close=jest.fn();
+  const screen=await render(<PaperProvider><StockDocumentScreen profile="Depot" kind="entry" name="STE-2" close={close}/></PaperProvider>);
+  await fireEvent.press(await screen.findByText("Actions"));
+  expect(screen.getByText("Approve")).toBeTruthy();
+  await fireEvent(screen.getByText("Approve"),"requestClose");
+  expect(screen.queryByText("Approve")).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  expect(mockWrite).not.toHaveBeenCalled();
 });
 it("opens a submitted material request for read-only access without actions",async()=>{
 	mockRead.mockImplementation(async (_site,_sid,method)=>method.endsWith("capabilities")?
 		{warehouse:"Depot",can_view_requests:true}: {result:{docstatus:1,status:"Approved",modified:"v2"},items:[{item_code:"MILK",qty:2,uom:"Box"}]});
 	const s=await render(<StockDocumentScreen profile="Depot" kind="request" name="MR-8" close={jest.fn()}/>);
 	expect(await s.findByText("Approved")).toBeTruthy();
-	expect(s.getByText("MILK · 2 Box")).toBeTruthy();
+	expect(s.getByText("2 Box")).toBeTruthy();
 	expect(s.queryByText("Submit")).toBeNull();
 	expect(s.queryByText("Edit")).toBeNull();
 });

@@ -5,10 +5,10 @@ import { spacing } from "@/theme/tokens";
 
 /** The retail catalogue layout. Each selling mode supplies its own rows, header and cart. */
 export function PosSellingWorkspace<T extends { item_code: string }>({
-  cartItemCount, onOpenCart, columns, ...list
+  cartItemCount, onOpenCart, columns, keyExtractor, ...list
 }: Pick<FlatListProps<T>, "data" | "extraData" | "renderItem" | "ListHeaderComponent" |
   "ListHeaderComponentStyle" | "ListEmptyComponent" | "refreshControl" | "stickyHeaderIndices" |
-  "onEndReached" | "onEndReachedThreshold" | "ListFooterComponent"> & {
+  "onEndReached" | "onEndReachedThreshold" | "ListFooterComponent" | "keyExtractor"> & {
   columns: 1 | 2 | 3 | 4;
   cartItemCount: number;
   onOpenCart?: () => void;
@@ -22,7 +22,7 @@ export function PosSellingWorkspace<T extends { item_code: string }>({
         contentContainerStyle={styles.listContent}
         initialNumToRender={columns === 1 ? 12 : 8}
         keyboardShouldPersistTaps="handled"
-        keyExtractor={(item) => item.item_code}
+        keyExtractor={keyExtractor ?? ((item) => item.item_code)}
         maxToRenderPerBatch={8}
         numColumns={columns}
         removeClippedSubviews={!list.stickyHeaderIndices?.length}

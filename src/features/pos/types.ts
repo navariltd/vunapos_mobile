@@ -5,6 +5,8 @@ export type PosNavigationTab =
   "Home" | "Invoices" | "Payments" | "Customers" | "Stock" | "Close Shift";
 
 export type PosCatalogueItem = {
+  /** Transfer-only quantity, not a warehouse balance lookup. */
+  stock_info_disabled?: boolean;
   item_group?: string;
   barcodes?: string[];
   is_qsr?: boolean;

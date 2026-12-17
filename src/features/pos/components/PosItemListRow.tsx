@@ -133,7 +133,7 @@ export const PosItemListRow = memo(function PosItemListRow({
                 ? formatAvailableStock(item, true)
                 : "Non-stock item"}
           </Text>
-          {item.actual_qty !== undefined && item.actual_qty !== null ? (
+          {!item.stock_info_disabled && item.actual_qty !== undefined && item.actual_qty !== null ? (
             <PosStockBalanceInfo item={item} />
           ) : null}
         </View>)}

@@ -1,5 +1,7 @@
 import {StockRouteGuard} from "@/features/shell/components/NavigationAccessBoundary";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
+import { useLayoutEffect } from "react";
+import { useAppearance } from "@/theme/AppearanceProvider";
 import { LaunchReadyRoute } from "@/components/splash/LaunchReadiness";
 import { StockDocumentScreen } from "@/features/stock/StockDocumentScreen";
 import { TransferScreen } from "@/features/stock/TransferScreen";
@@ -7,6 +9,11 @@ import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { posWorkspaceScopeKey, useRootPosBootstrapSnapshot } from "@/sync/PosBootstrapSnapshot";
 
 export default function StockDocumentRoute() {
+  const navigation=useNavigation();
+  const {appearance}=useAppearance();
+  useLayoutEffect(()=>{
+    navigation.setOptions({statusBarStyle:appearance==="dark"?"light":"dark"});
+  },[navigation,appearance]);
   const data=useRootPosBootstrapSnapshot()?.data;
   const {kind,name}=useLocalSearchParams<{kind:string;name:string}>();
   const {companyUrl}=useAppSession();

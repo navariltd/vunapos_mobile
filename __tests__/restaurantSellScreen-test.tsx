@@ -189,6 +189,7 @@ describe("restaurant Sell screen", () => {
     expect(mockApi.createSessionRound.mock.calls[0][1]).toMatchObject({
       session: "VISIT-1", items: [expect.objectContaining({ item_code: "BURGER", qty: 1, uom:"Pair", batch_allocations:[{batch_no:"LOT-1",qty:2}] })],
     });
+    await waitFor(() => expect(require("expo-router").router.setParams).toHaveBeenCalledWith({session:"VISIT-1",view:"orders"}));
   });
 
   it("keeps the cart on cancel or wrong PIN, and clears only after server approval", async () => {
@@ -244,6 +245,7 @@ describe("restaurant Sell screen", () => {
   it("opens an existing visit without looping", async () => {
     mockRestaurant.profile.allow_price_list_switching = true;
     mockParams.session = "VRS-1";
+    mockParams.view = "menu";
     mockApi.getSession.mockResolvedValue({
       name: "VRS-1", status: "Open", pos_profile: "WL - Waiter Tablet", service_type: "Dine In", customer: "Walk-in",
       customer_name: "Walk-in", guest_count: 2, waiter: "w", waiter_name: "Waiter", opened_at: "2026-11-20 09:00:00",
@@ -260,6 +262,7 @@ describe("restaurant Sell screen", () => {
     await flushListLayout();
     expect(screen.queryByLabelText("Change restaurant price list")).toBeNull();
     delete mockParams.session;
+    delete mockParams.view;
   });
 
   it("shows a visit's placed orders when opened from Orders", async () => {
@@ -280,7 +283,37 @@ describe("restaurant Sell screen", () => {
     );
     await waitFor(() => expect(screen.getByText("Placed orders")).toBeTruthy());
     expect(screen.getByText("Round 1")).toBeTruthy();
+    expect(screen.getByText("Waiter: Waiter")).toBeTruthy();
+    expect(screen.queryByText("Assign waiter")).toBeNull();
+    expect(screen.queryByLabelText("Visit actions")).toBeNull();
+    expect(screen.queryByPlaceholderText("Search the menu")).toBeNull();
+    expect(screen.queryByLabelText("Add Beef Burger")).toBeNull();
+    await fireEvent.press(screen.getByText("Add items"));
+    expect(require("expo-router").router.setParams).toHaveBeenCalledWith({view:"menu"});
+    mockParams.view = "menu";
+    await screen.rerender(<PaperProvider><RestaurantSellScreen /></PaperProvider>);
+    await waitFor(() => expect(screen.getByPlaceholderText("Search the menu")).toBeTruthy());
     await flushListLayout();
+    delete mockParams.session;
+    delete mockParams.view;
+  });
+
+  it("keeps manager waiter reassignment in the visit actions menu", async () => {
+    mockParams.session = "VRS-3";
+    mockParams.view = "orders";
+    mockApi.getSession.mockResolvedValue({
+      name: "VRS-3", status: "Open", pos_profile: "Cashier", service_type: "Takeaway", customer: "Walk-in",
+      customer_name: "Walk-in", guest_count: 1, waiter: "w", waiter_name: "Waiter", opened_at: "2026-11-20 09:00:00",
+      modified: "m", restaurant: "Java", branch: "B", company: "C", tables: [], kitchen_tickets: [],
+      available_waiters: [{name:"w",full_name:"Waiter"}],
+      rounds: [{name:"SO-1",status:"Open",items:[]}],
+    });
+    await render(<PaperProvider><RestaurantSellScreen /></PaperProvider>);
+    await waitFor(() => expect(screen.getByLabelText("Visit actions")).toBeTruthy());
+    expect(screen.queryByText("Change waiter")).toBeNull();
+    expect(screen.queryByText("Assign waiter")).toBeNull();
+    // Paper's portal measures native views before revealing a menu. That layout
+    // is not available reliably in the renderer; opening is covered on-device.
     delete mockParams.session;
     delete mockParams.view;
   });

@@ -6,7 +6,7 @@ import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspa
 import { PosItemSearch } from "@/features/pos/components/PosItemSearch";
 import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScannerModal";
 import { receiptPin } from "@/features/pos/receiptPin";
-import { Alert, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Button, IconButton, ProgressBar, Text } from "react-native-paper";
 
 import { useToast } from "@/components/feedback/ToastProvider";
@@ -89,7 +89,6 @@ export function RestaurantSellScreen() {
   const variantRequest = useRef(0);
   const [tableAction, setTableAction] = useState<{ kind: "join" | "transfer"; selection: string[]; version?: string } | null>(null);
   const pickerVersion = useRef<string | undefined>(undefined);
-  const [roundsOpen, setRoundsOpen] = useState(false);
   const [cancelOrder, setCancelOrder] = useState<string | null>(null);
   const [waiterOpen, setWaiterOpen] = useState(false);
   const [customerOpen, setCustomerOpen] = useState(false);
@@ -99,28 +98,16 @@ export function RestaurantSellScreen() {
   const pending = settled && pendingBill(settled.invoice);
   const receipt = useReceipt();
 
-  // Opened from Orders: show the visit's placed orders once Sell is focused and the
-  // tab switch has settled. iOS can fail to present a modal mid-transition yet leave
-  // its invisible window over the screen, which swallows every touch.
-  const wantsOrders = params.view === "orders" && Boolean(session);
-  useFocusEffect(
-    useCallback(() => {
-      if (!wantsOrders) return;
-      const timer = setTimeout(() => {
-        setRoundsOpen(true);
-        router.setParams({ view: "" });
-      }, MODAL_SETTLE_MS);
-      return () => clearTimeout(timer);
-    }, [wantsOrders]),
-  );
-  function closeRounds() {
-    setRoundsOpen(false);
-  }
-  /** Present the next sheet only after the current one has finished dismissing. */
-  function afterRoundsClose(next: () => void) {
-    setRoundsOpen(false);
-    setTimeout(next, MODAL_SETTLE_MS);
-  }
+  // Existing visits open on their placed rounds; entering the catalogue is explicit.
+  const viewingOrders = Boolean(sessionName && params.view !== "menu");
+  useFocusEffect(useCallback(() => {
+    if (!viewingOrders) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      router.navigate("/(restaurant)/orders");
+      return true;
+    });
+    return () => subscription.remove();
+  }, [viewingOrders]));
   const { draft, menu, serviceType, setError } = sell;
   const [searchTerm,setSearchTerm] = useState("");
   useEffect(()=>{
@@ -149,7 +136,7 @@ export function RestaurantSellScreen() {
     setQuery("");toast.success("KRA PIN added to this visit.");return null;
   }
   const readOnly = Boolean(session && session.status !== "Open");
-  useRestaurantHeaderMode(draft ? {
+  useRestaurantHeaderMode(draft && !viewingOrders ? {
     label: "Service mode", value: serviceType?.name || "",
     options: sell.serviceTypes.map(row => ({ value: row.name, label: row.service_type_name })),
     disabled: Boolean(session) || sell.busy || sell.checking,
@@ -262,7 +249,6 @@ export function RestaurantSellScreen() {
         onPress: () => {
           void visit.cancelEmpty().then((done) => {
             if (!done) return;
-            closeRounds();
             toast.info("Visit cancelled.");
             startNewSale();
           });
@@ -278,8 +264,8 @@ export function RestaurantSellScreen() {
     if (!name) return;
     setSheetOpen(false);
     toast.success("Order sent to the kitchen.");
-    if (name !== sessionName) router.setParams({ session: name });
-    else void sessionResult.refresh();
+    router.setParams({ session: name, view: "orders" });
+    if (name === sessionName) void sessionResult.refresh();
   }
 
   const matchedItems = useMemo(() => {
@@ -305,7 +291,7 @@ export function RestaurantSellScreen() {
     const previous = sell.protectedOtherDraft.restaurant_session ?? "";
     return <RestaurantPlaceholder icon="cart-outline" title="Your cart has unplaced items"
       description="Place or clear those items before switching visits.">
-      <Button mode="contained" onPress={() => router.setParams({ session: previous, view: "" })}>Return to cart</Button>
+      <Button mode="contained" onPress={() => router.setParams({ session: previous, view: "menu" })}>Return to cart</Button>
     </RestaurantPlaceholder>;
   }
   if (sessionName && !session) {
@@ -424,7 +410,7 @@ export function RestaurantSellScreen() {
 
   return (
     <View style={styles.root}>
-      <View style={[styles.context, { backgroundColor: palette.surface, borderBottomColor: palette.borderSubtle }]}>
+      {!viewingOrders ? <View style={[styles.context, { backgroundColor: palette.surface, borderBottomColor: palette.borderSubtle }]}>
         <View style={styles.contextRow}>
           {serviceType?.requires_table ? (
             <Pressable
@@ -444,7 +430,7 @@ export function RestaurantSellScreen() {
         {session ? (
           // More actions than fit a phone's width: the row scrolls sideways.
           <ScrollView contentContainerStyle={styles.actionRow} horizontal showsHorizontalScrollIndicator={false} style={styles.actionScroller}>
-            <Button compact icon="clipboard-text-outline" mode="text" onPress={() => setRoundsOpen(true)}>
+            <Button compact icon="clipboard-text-outline" mode="text" onPress={() => router.setParams({view:"orders"})}>
               Orders ({session.rounds.filter((round) => round.status !== "Cancelled").length})
             </Button>
             {session.rounds.some((round) => round.status !== "Cancelled") && (!readOnly || session.status === "Settling") ? (
@@ -477,9 +463,9 @@ export function RestaurantSellScreen() {
             This visit is {session?.status.toLowerCase()} and can no longer take orders.
           </Text>
         ) : null}
-      </View>
+      </View> : null}
 
-      {showTablePicker ? (
+      {viewingOrders ? null : showTablePicker ? (
         <>
           <TablePicker
             onCancel={
@@ -662,25 +648,29 @@ export function RestaurantSellScreen() {
           {receipt.error ? <Text style={{ color: palette.error }}>{receipt.error}</Text> : null}
         </Sheet>
       ) : null}
-      {session ? (
+      {session && viewingOrders ? (
         <RoundsSheet
+          presentation="page"
+          onAddItems={!readOnly && viewingOrders ? () => router.setParams({view:"menu"}) : undefined}
+          addItemsLabel={draft.unsent.length ? `Continue adding items (${draft.unsent.length})` : "Add items"}
           identity={guestIdentity}
+          onViewBill={session.rounds.some(round => round.status !== "Cancelled") && (!readOnly || session.status === "Settling") ? () => setBillOpen(true) : undefined}
           busy={visit.busy}
           canCancel={!readOnly && !session.rounds.some((round) => round.status !== "Cancelled")}
           currency={currency}
-          onAssignWaiter={() => { pickerVersion.current = session.modified; afterRoundsClose(() => setWaiterOpen(true)); }}
+          onAssignWaiter={() => { pickerVersion.current = session.modified; setWaiterOpen(true); }}
           onCancelVisit={cancelVisit}
-          onCancelItems={name => afterRoundsClose(() => setCancelOrder(name))}
+          onCancelItems={setCancelOrder}
           hasPendingCancellation={name => {
             if (!restaurant.shift?.cashier) return false;
             try { return cancellationJournal(restaurant.connection.companyUrl, restaurant.shift.cashier, restaurant.posProfile, name).exists(); }
             catch { return true; } // Allow the review to explain a storage failure.
           }}
-          onClose={closeRounds}
-          onOpenTicket={(name) => afterRoundsClose(() => setTicket(name))}
+          onClose={() => router.navigate("/(restaurant)/orders")}
+          onOpenTicket={setTicket}
           precision={precision}
           session={session}
-          visible={roundsOpen}
+          visible
         />
       ) : null}
       {cancelOrder && session && <PlacedCancellationSheet key={cancelOrder} order={cancelOrder}
@@ -689,7 +679,7 @@ export function RestaurantSellScreen() {
           toast.success("Items cancelled. The remaining order and bill have been updated.");
         }} />}
       {waiterOpen && session ? (
-        <Sheet onClose={() => setWaiterOpen(false)} title="Assign waiter" visible>
+        <Sheet onClose={() => setWaiterOpen(false)} title="Change waiter" visible>
           {(session.available_waiters ?? []).map((user) => (
             <Button
               disabled={visit.busy}

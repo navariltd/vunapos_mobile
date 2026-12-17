@@ -19,6 +19,13 @@ export type PaymentSummary = {
   payments: PaymentInput[];
 };
 
+/** Credit checkout cannot silently discard or include an existing receipt. */
+export function creditPaymentError(isCreditSale: boolean, rows: PaymentRow[], receiptCount: number): string | null {
+  return isCreditSale && (receiptCount > 0 || rows.some(row => row.amount.trim() && Number(row.amount.replace(/,/g, "")) !== 0))
+    ? "Credit sales cannot collect payments at checkout. Resolve the existing payment before continuing."
+    : null;
+}
+
 const round = (value: number, precision: number) => Math.round(value * 10 ** precision) / 10 ** precision;
 
 export function isCashMode(mode: RestaurantPaymentMode | undefined) {

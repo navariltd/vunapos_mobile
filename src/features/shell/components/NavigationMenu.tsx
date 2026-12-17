@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useAppearance } from "@/theme/AppearanceProvider";
+import { useRootPosBootstrapSnapshot } from "@/sync/PosBootstrapSnapshot";
 
 const Menu = createContext({ open: false, setOpen: (_open: boolean) => {} });
 export function NavigationProvider({ children }: PropsWithChildren) {
@@ -44,6 +45,8 @@ export function NavigationDrawer({
 	children: (dismiss: () => void) => React.ReactNode;
 }) {
 	const { open, setOpen } = useContext(Menu);
+	const snapshot = useRootPosBootstrapSnapshot();
+	const profileName = snapshot?.data?.pos_profile?.name;
 	const { palette } = useAppearance();
 	const insets = useSafeAreaInsets();
 	const dismiss = () => setOpen(false);
@@ -83,10 +86,12 @@ export function NavigationDrawer({
 							style={{
 								fontWeight: "600",
 								fontSize: 18,
+								flex: 1,
+								paddingRight: 12,
 								color: palette.onSurface,
 							}}
 						>
-							Navigation
+							{profileName || "POS Profile"}
 						</Text>
 						<Pressable
 							accessibilityRole="button"

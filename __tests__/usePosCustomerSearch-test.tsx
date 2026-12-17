@@ -71,7 +71,7 @@ describe("usePosCustomerSearch", () => {
       "https://vuna.example.com",
       "sid-1",
       "vunapos.api.customer.search_customers",
-      { limit: 20, query: "acme" },
+      { limit: 20, query: "acme", pos_profile: "POS-001" },
       expect.any(AbortSignal),
     );
   });

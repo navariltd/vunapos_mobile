@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { forwardRef, useImperativeHandle, useRef, useState } from "react";
-import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from "react";
+import { BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
 import { Text } from "react-native-paper";
 
 import { useCreatePosCustomer } from "@/features/pos/hooks/useCreatePosCustomer";
@@ -8,13 +8,16 @@ import { usePosCustomerSearch } from "@/features/pos/hooks/usePosCustomerSearch"
 import type { PosCustomerSearchResult, PosSaleCustomer } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
+import { useKeyboardPickerSpace } from "@/components/layout/KeyboardAwareFormScroll";
 
 type PosCustomerComboBoxProps = {
+  borderLabel?: ReactNode;
   accessibilityLabel: string;
   allowCustomerCreation: boolean;
   disabled?: boolean;
   floatingOptions?: boolean;
   invalid?: boolean;
+  showIcon?: boolean;
   onOpen?: () => void;
   onSelect: (customer: PosCustomerSearchResult) => void;
   optionAccessibilityPrefix?: string;
@@ -27,11 +30,13 @@ export type PosCustomerComboBoxHandle = { dismiss: () => void };
 
 /** Search permitted customers inline; typed text never changes the active sale. */
 export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCustomerComboBoxProps>(function PosCustomerComboBox({
+  borderLabel = "Customer",
   accessibilityLabel,
   allowCustomerCreation,
   disabled = false,
   floatingOptions = false,
   invalid = false,
+  showIcon = false,
   onOpen,
   onSelect,
   optionAccessibilityPrefix = "Select customer",
@@ -42,20 +47,42 @@ export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCust
   const { palette } = useAppearance();
   const styles = createStyles(palette);
   const inputRef = useRef<TextInput>(null);
+  const rowRef = useRef<View>(null);
+  const { height, width } = useWindowDimensions();
+  const [keyboardTop, setKeyboardTop] = useState<number | null>(null);
+  const [optionsHeight, setOptionsHeight] = useState(240);
+  const [optionsAbove, setOptionsAbove] = useState(false);
   const [query, setQuery] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const search = usePosCustomerSearch(query, isOpen && !showCreate, posProfile);
   const customerCreation = useCreatePosCustomer();
-  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const rows = search.rows.filter((customer) => {
-    const text = [customer.customer, customer.customerName, customer.mobile, customer.email, customer.taxId]
-      .filter(Boolean)
-      .join(" ")
-      .toLocaleLowerCase();
-    return terms.every((term) => text.includes(term));
-  });
+  // The server normalizes phone numbers and applies profile restrictions.
+  // Filtering those results again with literal text loses valid matches.
+  const rows = search.rows;
+  useKeyboardPickerSpace(isOpen && !disabled && width < 768);
+
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", event => setKeyboardTop(event.endCoordinates.screenY));
+    const hidden = Keyboard.addListener("keyboardDidHide", () => setKeyboardTop(null));
+    return () => { shown.remove(); hidden.remove(); };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const frame = requestAnimationFrame(() => rowRef.current?.measureInWindow((_x, y, _width, rowHeight) => {
+      const below = (keyboardTop ?? height) - y - rowHeight - 16;
+      const above = y - 16;
+      const flip = width >= 768 && floatingOptions && below < 144 && above > below;
+      setOptionsAbove(flip);
+      setOptionsHeight(Math.max(width < 768 ? 144 : floatingOptions ? 48 : 144, Math.min(width < 768 ? 192 : 240, flip ? above : below)));
+    }));
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      setIsOpen(false); setShowCreate(false); setQuery(""); Keyboard.dismiss(); return true;
+    });
+    return () => { cancelAnimationFrame(frame); back.remove(); };
+  }, [isOpen, keyboardTop, height, width, floatingOptions]);
 
   function close() {
     setIsOpen(false);
@@ -79,12 +106,16 @@ export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCust
   }
 
   return (
-    <View onTouchStart={(event) => event.stopPropagation()} style={[styles.container, floatingOptions && styles.floatingContainer]}>
-      <View style={[styles.inputRow, invalid && styles.invalid, disabled && styles.disabled]} testID="customer-combobox-input-row">
+    <View onTouchStart={(event) => event.stopPropagation()} style={[styles.container, floatingOptions && styles.floatingContainer, Boolean(borderLabel) && styles.labelledContainer]}>
+      {borderLabel && <View pointerEvents="none" style={styles.borderLabel}>{typeof borderLabel === "string" ? <Text style={styles.optionMeta}>{borderLabel}</Text> : borderLabel}</View>}
+      <View ref={rowRef} style={[styles.inputRow, invalid && styles.invalid, disabled && styles.disabled]} testID="customer-combobox-input-row">
+        {showIcon && <MaterialCommunityIcons name="account-outline" size={20} color={palette.onSurfaceMuted} />}
         <TextInput
           ref={inputRef}
           accessibilityLabel={accessibilityLabel}
           autoCorrect={false}
+          autoCapitalize="none"
+          autoComplete="off"
           editable={!disabled}
           onChangeText={(value) => {
             if (disabled) return;
@@ -101,12 +132,13 @@ export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCust
           }}
           placeholder={placeholder}
           placeholderTextColor={palette.onSurfaceMuted}
-          style={styles.input}
+          style={[styles.input, Boolean(borderLabel) && styles.labelledInput]}
           value={isOpen ? query : selectedCustomer?.customerName || ""}
         />
         <Pressable
           accessibilityLabel={isOpen ? "Close customer options" : "Show customer options"}
           disabled={disabled}
+          style={{ minWidth: 44, minHeight: 48, alignItems: "center", justifyContent: "center" }}
           onPress={() => {
             if (isOpen) close();
             else inputRef.current?.focus();
@@ -121,7 +153,7 @@ export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCust
       </View>
       {isOpen && !disabled ? (
         <View
-          style={[styles.options, floatingOptions && styles.floatingOptions]}
+          style={[styles.options, floatingOptions && styles.floatingOptions, floatingOptions && optionsAbove && styles.optionsAbove]}
           testID="customer-combobox-options"
         >
           {!showCreate ? (
@@ -129,10 +161,11 @@ export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCust
               contentContainerStyle={styles.optionsContent}
               keyboardShouldPersistTaps="always"
               nestedScrollEnabled
-              style={styles.optionsList}
+              style={[styles.optionsList, { maxHeight: optionsHeight }]}
             >
               {search.isLoading ? <Text style={styles.stateText}>Loading customers…</Text> : null}
               {search.error ? <Text style={styles.errorText}>{search.error}</Text> : null}
+              {search.error ? <Pressable accessibilityRole="button" onPress={() => void search.reload()} style={styles.createToggle}><Text style={styles.createToggleLabel}>Retry</Text></Pressable> : null}
               {!search.isLoading && !search.error && !rows.length ? (
                 <Text style={styles.stateText}>No customers found.</Text>
               ) : null}
@@ -204,6 +237,9 @@ export const PosCustomerComboBox = forwardRef<PosCustomerComboBoxHandle, PosCust
 
 function createStyles(palette: AppPalette) {
   return StyleSheet.create({
+    labelledContainer: { marginTop: 8 },
+    borderLabel: { position: "absolute", top: -8, left: 12, maxWidth: "90%", zIndex: 3, paddingHorizontal: 4, backgroundColor: palette.surfaceContainer },
+    labelledInput: { fontSize: typography.size.small },
     container: { gap: spacing.xs },
     floatingContainer: { zIndex: 2 },
     inputRow: {
@@ -243,11 +279,11 @@ function createStyles(palette: AppPalette) {
       zIndex: 2,
     },
     optionsList: { maxHeight: 240 },
-    optionsContent: { gap: spacing.xs },
+    optionsAbove: { top: undefined, bottom: "100%", marginBottom: spacing.sm },
+    optionsContent: {},
     option: {
       borderColor: palette.border,
-      borderRadius: radii.md,
-      borderWidth: 1,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       minHeight: 48,
       padding: spacing.sm,
     },

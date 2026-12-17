@@ -1,3 +1,4 @@
+import { MobileField } from "@/components/forms/MobileField";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -18,6 +19,7 @@ import { Text } from "react-native-paper";
 import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { PosInvoiceHistoryFilters } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
 const invoiceStatusOptions: {
@@ -98,6 +100,7 @@ function formatDateLabel(value: string, placeholder: string) {
 }
 
 type PosInvoiceFiltersSheetProps = {
+  draftInvoices?: boolean;
   documentType?: PosInvoiceHistoryFilters["documentType"];
   filters: PosInvoiceHistoryFilters;
   onApply: () => void;
@@ -112,6 +115,7 @@ type PosInvoiceFiltersSheetProps = {
 };
 
 type FilterSelectProps<Value extends string> = {
+  inline?: boolean;
   accessibilityLabel: string;
   label: string;
   onPress: () => void;
@@ -120,6 +124,7 @@ type FilterSelectProps<Value extends string> = {
 };
 
 function FilterSelect<Value extends string>({
+  inline = false,
   accessibilityLabel,
   label,
   onPress,
@@ -132,16 +137,16 @@ function FilterSelect<Value extends string>({
     options.find((option) => option.value === value)?.label ?? label;
 
   return (
-    <View style={styles.selectWrapper}>
-      <Text style={styles.label}>{label}</Text>
+    <View style={inline ? styles.inlineSelect : styles.selectWrapper}>
+      <Text style={[styles.label, inline && { flex: 1, fontFamily: typography.fontFamily.regular }]}>{label}</Text>
       <Pressable
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="button"
         onPress={onPress}
-        style={styles.selectButton}
+        style={[styles.selectButton, inline && { flex: 1, backgroundColor: palette.surface }]}
       >
         <Text numberOfLines={1} style={styles.selectValue}>
-          {selectedLabel}
+          {inline && !value ? "All" : selectedLabel}
         </Text>
         <MaterialCommunityIcons
           color={palette.onSurfaceMuted}
@@ -154,17 +159,20 @@ function FilterSelect<Value extends string>({
 }
 
 type FilterSelectionDialogProps = {
+  paletteOverride?: AppPalette;
   onDismiss: () => void;
   onSelect: (value: string) => void;
   selection: FilterSelection | null;
 };
 
 function FilterSelectionDialog({
+  paletteOverride,
   onDismiss,
   onSelect,
   selection,
 }: FilterSelectionDialogProps) {
-  const { palette } = useAppearance();
+  const { palette: defaultPalette } = useAppearance();
+  const palette = paletteOverride || defaultPalette;
   const styles = createStyles(palette);
   if (!selection) {
     return null;
@@ -261,6 +269,7 @@ function DatePickerField({
 }
 
 export function PosInvoiceFiltersSheet({
+  draftInvoices = false,
   documentType = "Invoice",
   filters,
   onApply,
@@ -270,12 +279,16 @@ export function PosInvoiceFiltersSheet({
   paymentModes,
   visible,
 }: PosInvoiceFiltersSheetProps) {
-  const { palette } = useAppearance();
+  const { palette: legacyPalette } = useAppearance();
+  const sellingPalette = useSellingPalette();
+  const compact = true;
+  const palette = compact ? sellingPalette : legacyPalette;
   const styles = createStyles(palette);
   const insets = useSafeAreaInsets();
   const [datePickerField, setDatePickerField] =
     useState<DateFilterField | null>(null);
   const [selection, setSelection] = useState<FilterSelection | null>(null);
+  const [moreFilters, setMoreFilters] = useState(false);
   const statusOptions =
     documentType === "Invoice" ? invoiceStatusOptions : orderStatusOptions;
   const paymentModeOptions: {
@@ -297,6 +310,11 @@ export function PosInvoiceFiltersSheet({
       onChange(datePickerField, formatFilterDate(selectedDate));
     }
     setDatePickerField(null);
+  }
+
+  function clearDraftFilters() {
+    onChange("currentShift", false);
+    for (const field of ["invoice", "customer", "fromDate", "toDate", "status", "paymentMode", "saleType"] as const) onChange(field, "");
   }
 
   function openSelection(
@@ -343,19 +361,20 @@ export function PosInvoiceFiltersSheet({
           behavior={Platform.select({ ios: "padding", default: undefined })}
           style={styles.keyboardView}
         >
-          <View accessibilityViewIsModal style={styles.sheet}>
+          <View accessibilityViewIsModal style={[styles.sheet, compact && { height: "auto", maxHeight: "90%" }]}>
             <View style={styles.handle} />
             <View style={styles.sheetHeader}>
               <View>
-                <Text style={styles.title}>Filter invoices</Text>
-                <Text style={styles.subtitle}>
+                <Text style={[styles.title, compact && { fontSize: 18 }]}>{compact ? "Filters" : "Filter invoices"}</Text>
+                {!compact ? <Text style={styles.subtitle}>
                   Choose criteria, then apply them to sales history.
-                </Text>
+                </Text> : null}
               </View>
+              {compact ? <Pressable accessibilityRole="button" onPress={clearDraftFilters} style={{ marginLeft: "auto", minHeight: 44, justifyContent: "center" }}><Text style={{ fontSize: 13, color: palette.onSurfaceMuted }}>Clear</Text></Pressable> : null}
               <Pressable
                 accessibilityLabel="Close filters"
                 onPress={onDismiss}
-                style={styles.closeButton}
+                style={[styles.closeButton, compact && { borderWidth: 0, height: 44, width: 44 }]}
               >
                 <MaterialCommunityIcons
                   color={palette.onSurface}
@@ -366,12 +385,30 @@ export function PosInvoiceFiltersSheet({
             </View>
 
             <KeyboardAwareFormScroll
-              contentContainerStyle={styles.content}
+              contentContainerStyle={[styles.content, compact && { padding: spacing.md, gap: spacing.sm }]}
               showsVerticalScrollIndicator={false}
-              style={styles.formScroll}
+              style={[styles.formScroll, compact && { flex: undefined, flexGrow: 0, flexShrink: 1 }]}
             >
-              <Text style={styles.label}>Invoice number</Text>
-              <TextInput
+              {compact ? <>
+                {!draftInvoices ? <View style={styles.inlineSelect}>
+                  <Text style={{ color: palette.onSurface, flex: 1, fontSize: 14 }}>Current shift only</Text>
+                  <Switch accessibilityLabel="Current shift only" value={filters.currentShift} onValueChange={value => onChange("currentShift", value)} trackColor={{ false: palette.surfaceContainerHigh, true: palette.primary }} thumbColor={filters.currentShift ? palette.onPrimary : palette.onSurfaceMuted}/>
+                </View> : null}
+                <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>Date range</Text>
+                <View style={[styles.dateRow, { marginBottom: spacing.sm }]}>
+                  <DatePickerField accessibilityLabel="Select from date" onPress={() => setDatePickerField("fromDate")} placeholder="From" value={filters.fromDate}/>
+                  <DatePickerField accessibilityLabel="Select to date" onPress={() => setDatePickerField("toDate")} placeholder="To" value={filters.toDate}/>
+                </View>
+                {!draftInvoices ? <View style={{ borderTopWidth: 1, borderTopColor: palette.border, paddingTop: spacing.sm, gap: spacing.sm }}>
+                  <FilterSelect inline accessibilityLabel="Select invoice status" label="Status" onPress={() => openSelection("status", "Status", statusOptions, filters.status)} options={statusOptions} value={filters.status}/>
+                  {documentType !== "Draft Order" ? <FilterSelect inline accessibilityLabel="Select payment mode" label="Payment mode" onPress={() => openSelection("paymentMode", "Payment mode", paymentModeOptions, filters.paymentMode)} options={paymentModeOptions} value={filters.paymentMode}/> : null}
+                  {documentType === "Invoice" ? <FilterSelect inline accessibilityLabel="Select sale type" label="Sale type" onPress={() => openSelection("saleType", "Sale type", saleTypeOptions, filters.saleType)} options={saleTypeOptions} value={filters.saleType}/> : null}
+                </View> : null}
+                {!draftInvoices ? <Pressable accessibilityRole="button" accessibilityState={{expanded:moreFilters}} onPress={() => setMoreFilters(value => !value)} style={{minHeight:44,justifyContent:"center"}}><Text style={{color:palette.onSurfaceMuted,fontSize:12}}>More filters{filters.invoice || filters.customer ? " · Active" : ""}</Text></Pressable> : null}
+              </> : null}
+              {!compact || moreFilters ? <>
+              <MobileField label={<Text style={styles.label}>Invoice number</Text>}>
+<TextInput
                 accessibilityLabel="Filter by invoice number"
                 autoCapitalize="characters"
                 onChangeText={(value) => onChange("invoice", value)}
@@ -380,9 +417,10 @@ export function PosInvoiceFiltersSheet({
                 style={styles.input}
                 value={filters.invoice}
               />
+</MobileField>
 
-              <Text style={styles.label}>Customer ID</Text>
-              <TextInput
+              <MobileField label={<Text style={styles.label}>Customer ID</Text>}>
+<TextInput
                 accessibilityLabel="Filter by customer ID"
                 autoCapitalize="none"
                 onChangeText={(value) => onChange("customer", value)}
@@ -391,7 +429,9 @@ export function PosInvoiceFiltersSheet({
                 style={styles.input}
                 value={filters.customer}
               />
-
+</MobileField>
+              </> : null}
+              {!compact ? <>
               <Text style={styles.label}>Date range</Text>
               <View style={styles.dateRow}>
                 <DatePickerField
@@ -477,6 +517,7 @@ export function PosInvoiceFiltersSheet({
                   </View>
                 </View>
               </View>
+              </> : null}
             </KeyboardAwareFormScroll>
 
             {datePickerField ? (
@@ -508,16 +549,17 @@ export function PosInvoiceFiltersSheet({
                 { paddingBottom: Math.max(insets.bottom, spacing.lg) },
               ]}
             >
-              <Pressable onPress={onClear} style={styles.clearButton}>
-                <Text style={styles.clearButtonLabel}>Clear filters</Text>
-              </Pressable>
+              {!compact ? <Pressable onPress={onClear} style={styles.clearButton}>
+                <Text style={styles.clearButtonLabel}>Clear</Text>
+              </Pressable> : null}
               <Pressable onPress={onApply} style={styles.applyButton}>
-                <Text style={styles.applyButtonLabel}>Apply filters</Text>
+                <Text style={styles.applyButtonLabel}>Apply</Text>
               </Pressable>
             </View>
           </View>
         </KeyboardAvoidingView>
         <FilterSelectionDialog
+          paletteOverride={palette}
           onDismiss={() => setSelection(null)}
           onSelect={selectFilterOption}
           selection={selection}
@@ -529,6 +571,7 @@ export function PosInvoiceFiltersSheet({
 
 function createStyles(palette: AppPalette) {
   return StyleSheet.create({
+    inlineSelect: { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 },
     applyButton: {
       alignItems: "center",
       backgroundColor: palette.primary,

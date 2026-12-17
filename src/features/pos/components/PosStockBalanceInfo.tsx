@@ -5,7 +5,7 @@ import { Text } from "react-native-paper";
 
 import { formatStockBalanceDetails } from "@/features/pos/stockBalance";
 import { PosCatalogueItem } from "@/features/pos/types";
-import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 type Props = {
@@ -17,7 +17,7 @@ type Props = {
 
 /** Native equivalent of the SPA's hover stock-conversion tooltip. */
 export function PosStockBalanceInfo({ item }: Props) {
-  const { palette } = useAppearance();
+  const palette = useSellingPalette();
   const [visible, setVisible] = useState(false);
   const details = formatStockBalanceDetails(item);
   if (!details) return null;
@@ -48,7 +48,10 @@ export function PosStockBalanceInfo({ item }: Props) {
       >
         <Pressable
           accessibilityLabel="Dismiss stock balance details"
-          onPress={() => setVisible(false)}
+          onPress={(event) => {
+            event.stopPropagation();
+            setVisible(false);
+          }}
           style={[styles.scrim, { backgroundColor: palette.scrim }]}
         >
           <Pressable

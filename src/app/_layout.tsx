@@ -62,7 +62,7 @@ function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
   usePosQueueRealtime();
   usePosRefreshTriggers();
   const { authState, isBootstrapping, signOut } = useAppSession();
-  const { isReady: isAppearanceReady } = useAppearance();
+  const { isReady: isAppearanceReady, appearance } = useAppearance();
   const [launchVisible, setLaunchVisible] = useState(true);
   const nativeSplashHidden = useRef(false);
   const destinationReady = useRef(false);
@@ -93,11 +93,12 @@ function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
               onSignOut={signOut}
               value={posBootstrap}
             >
-              <NavigationAccessBoundary><Stack screenOptions={{ headerShown: false }}>
+              <NavigationAccessBoundary><Stack screenOptions={{ headerShown: false, statusBarStyle: appearance === "dark" ? "light" : "dark" }}>
                 <Stack.Screen name="index" />
                 <Stack.Screen name="(auth)" />
                 <Stack.Protected guard={authState === "signedIn"}>
                   <Stack.Screen name="(app)" />
+<Stack.Screen name="profile" options={{ gestureEnabled: false }} />
                   <Stack.Screen name="stock" options={{ gestureEnabled: false }} />
                   <Stack.Screen name="stock-new" options={{ gestureEnabled: false }} />
                   <Stack.Screen name="stock-document" options={{gestureEnabled:false}} />

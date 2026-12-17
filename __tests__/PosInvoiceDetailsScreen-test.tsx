@@ -1,35 +1,35 @@
 import { cleanup, fireEvent, render } from "@testing-library/react-native";
 
 jest.mock("react-native-paper", () => ({
-  Text: require("react-native").Text,
+	Text: require("react-native").Text,
 }));
 
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ bottom: 0 }),
+	useSafeAreaInsets: () => ({ bottom: 0 }),
 }));
 
 jest.mock("@/services/NetworkStatusProvider", () => ({
-  useNetworkStatus: () => ({ connectionStatus: "online" }),
+	useNetworkStatus: () => ({ connectionStatus: "online" }),
 }));
 
 jest.mock("@/features/pos/hooks/usePosBootstrap", () => ({
-  usePosBootstrap: jest.fn(),
+	usePosBootstrap: jest.fn(),
 }));
 
 jest.mock("@/features/pos/hooks/usePosInvoiceDetails", () => ({
-  usePosInvoiceDetails: jest.fn(),
+	usePosInvoiceDetails: jest.fn(),
 }));
 
 jest.mock("@/features/pos/hooks/usePosWorkflowActions", () => ({
-  usePosWorkflowActions: jest.fn(),
+	usePosWorkflowActions: jest.fn(),
 }));
 
 jest.mock("@/features/pos/hooks/useInvoiceReceipt", () => ({
-  useInvoiceReceipt: jest.fn(),
+	useInvoiceReceipt: jest.fn(),
 }));
 
 jest.mock("@/features/pos/hooks/useErpNextRecord", () => ({
-  useErpNextRecord: jest.fn(),
+	useErpNextRecord: jest.fn(),
 }));
 
 import { usePosBootstrap } from "@/features/pos/hooks/usePosBootstrap";
@@ -53,518 +53,667 @@ const onReceivePayment = jest.fn();
 const onStartSale = jest.fn();
 
 describe("PosInvoiceDetailsScreen", () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockUseInvoiceReceipt.mockReturnValue({
-      activeAction: null,
-      error: null,
-      isWorking: false,
-      printReceipt: jest.fn(),
-      shareReceipt: jest.fn(),
-    });
-    mockUseErpNextRecord.mockReturnValue({
-      error: null,
-      isOpening: false,
-      openRecord: jest.fn(),
-    });
-    mockUsePosBootstrap.mockReturnValue({
-      data: {
-        payment_modes: [{ default: true, mode_of_payment: "Cash" }],
-        pos_profile: {
-          allow_customer_payments: true,
-          currency: "KES",
-          name: "POS-001",
-        },
-      },
-      error: null,
-      isLoading: false,
-      reload: jest.fn(),
-    });
-    mockUsePosInvoiceDetails.mockReturnValue({
-      data: {
-        customer: "CUST-001",
-        customer_name: "Example customer",
-        currency: "KES",
-        docstatus: 1,
-        doctype: "POS Invoice",
-        is_return: false,
-        items: [
-          {
-            amount: 375,
-            batch_allocations: [
-              { batch_no: "BATCH-001", qty: 2 },
-              { batch_no: "BATCH-002", qty: 1 },
-            ],
-            item_code: "ITEM-BATCHED",
-            item_name: "Batched item",
-            qty: 3,
-            rate: 125,
-            row_name: "row-batched",
-            uom: "Nos",
-          },
-          {
-            amount: 200,
-            batch_no: "LEGACY-BATCH",
-            item_code: "ITEM-LEGACY",
-            item_name: "Legacy batch item",
-            qty: 1,
-            rate: 200,
-            row_name: "row-legacy",
-            uom: "Nos",
-          },
-          {
-            amount: 50,
-            item_code: "ITEM-PLAIN",
-            item_name: "Plain item",
-            qty: 1,
-            rate: 50,
-            row_name: "row-plain",
-            uom: "Nos",
-          },
-        ],
-        name: "POS-INV-0001",
-        payment_entries: [
-          {
-            allocated_amount: 150,
-            docstatus: 1,
-            mode_of_payment: "Cash",
-            name: "ACC-PAY-0001",
-            posting_date: "2026-09-07",
-            received_amount: 150,
-            unallocated_amount: 0,
-          },
-        ],
-        returns: [
-          {
-            docstatus: 1,
-            grand_total: -125,
-            name: "POS-INV-RET-0001",
-            posting_date: "2026-09-06",
-          },
-        ],
-        status: "Paid",
-        totals: { grand_total: 625, outstanding_amount: 150, paid_amount: 475 },
-      },
-      error: null,
-      isLoading: false,
-      reload: jest.fn(),
-    });
-    mockUsePosWorkflowActions.mockReturnValue({
-      actions: [],
-      apply: jest.fn(),
-      error: null,
-      isApplying: null,
-      isLoading: false,
-      reload: jest.fn(),
-    });
-  });
+	beforeEach(() => {
+		jest.clearAllMocks();
+		mockUseInvoiceReceipt.mockReturnValue({
+			activeAction: null,
+			error: null,
+			isWorking: false,
+			printReceipt: jest.fn(),
+			shareReceipt: jest.fn(),
+		});
+		mockUseErpNextRecord.mockReturnValue({
+			error: null,
+			isOpening: false,
+			openRecord: jest.fn(),
+		});
+		mockUsePosBootstrap.mockReturnValue({
+			data: {
+				payment_modes: [{ default: true, mode_of_payment: "Cash" }],
+				pos_profile: {
+					allow_customer_payments: true,
+					currency: "KES",
+					name: "POS-001",
+				},
+			},
+			error: null,
+			isLoading: false,
+			reload: jest.fn(),
+		});
+		mockUsePosInvoiceDetails.mockReturnValue({
+			data: {
+				customer: "CUST-001",
+				customer_name: "Example customer",
+				currency: "KES",
+				docstatus: 1,
+				doctype: "POS Invoice",
+				is_return: false,
+				items: [
+					{
+						amount: 375,
+						batch_allocations: [
+							{ batch_no: "BATCH-001", qty: 2 },
+							{ batch_no: "BATCH-002", qty: 1 },
+						],
+						item_code: "ITEM-BATCHED",
+						item_name: "Batched item",
+						qty: 3,
+						rate: 125,
+						row_name: "row-batched",
+						uom: "Nos",
+					},
+					{
+						amount: 200,
+						batch_no: "LEGACY-BATCH",
+						item_code: "ITEM-LEGACY",
+						item_name: "Legacy batch item",
+						qty: 1,
+						rate: 200,
+						row_name: "row-legacy",
+						uom: "Nos",
+					},
+					{
+						amount: 50,
+						item_code: "ITEM-PLAIN",
+						item_name: "Plain item",
+						qty: 1,
+						rate: 50,
+						row_name: "row-plain",
+						uom: "Nos",
+					},
+				],
+				name: "POS-INV-0001",
+				cashier: "QA Cashier",
+				pos_profile: "POS-001",
+				opening_entry: "POS-OPE-001",
+				warehouse: "Depot Warehouse",
+				payment_entries: [
+					{
+						allocated_amount: 150,
+						docstatus: 1,
+						mode_of_payment: "Cash",
+						name: "ACC-PAY-0001",
+						posting_date: "2026-09-07",
+						received_amount: 150,
+						unallocated_amount: 0,
+					},
+				],
+				returns: [
+					{
+						docstatus: 1,
+						grand_total: -125,
+						name: "POS-INV-RET-0001",
+						posting_date: "2026-09-06",
+					},
+				],
+				status: "Paid",
+				totals: { grand_total: 625, outstanding_amount: 150, paid_amount: 475 },
+			},
+			error: null,
+			isLoading: false,
+			reload: jest.fn(),
+		});
+		mockUsePosWorkflowActions.mockReturnValue({
+			actions: [],
+			apply: jest.fn(),
+			error: null,
+			isApplying: null,
+			isLoading: false,
+			reload: jest.fn(),
+		});
+	});
 
-  afterEach(async () => {
-    await cleanup();
-  });
+	afterEach(async () => {
+		await cleanup();
+	});
 
-  it("renders item quantities, rates, amounts, and batch allocations", async () => {
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+	it("renders item quantities, rates, amounts, and batch allocations", async () => {
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-    expect(screen.getByText("Batched item")).toBeTruthy();
-    expect(screen.getByText("ITEM-BATCHED")).toBeTruthy();
-    expect(screen.getByText("3 Nos · KES 125.00")).toBeTruthy();
-    expect(screen.getByText("KES 375.00")).toBeTruthy();
-    expect(
-      screen.getByText("Batch · BATCH-001 (2), BATCH-002 (1)"),
-    ).toBeTruthy();
-    expect(screen.getByText("Batch · LEGACY-BATCH")).toBeTruthy();
-    expect(screen.queryByText("Batch ·")).toBeNull();
-    expect(screen.queryByText("POS audit")).toBeNull();
-    expect(screen.getByLabelText("Print receipt")).toBeTruthy();
-    expect(screen.getByLabelText("Share receipt")).toBeTruthy();
-    expect(screen.getByLabelText("Open in Desk")).toBeTruthy();
-    expect(screen.getByLabelText("Return items")).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText("Return items"));
-    expect(onStartReturn).toHaveBeenCalledWith("POS-INV-0001");
-  });
+		expect(screen.getByText("Batched item")).toBeTruthy();
+		expect(screen.getByText("ITEM-BATCHED")).toBeTruthy();
+		expect(screen.getByText("3 Nos · KES 125.00")).toBeTruthy();
+		expect(screen.getByText("KES 375.00")).toBeTruthy();
+		await fireEvent.press(screen.getByLabelText("Item details ITEM-BATCHED"));
+		await fireEvent.press(screen.getByLabelText("Item details ITEM-LEGACY"));
+		expect(
+			screen.getByText("Batch · BATCH-001 (2), BATCH-002 (1)"),
+		).toBeTruthy();
+		expect(screen.getByText("Batch · LEGACY-BATCH")).toBeTruthy();
+		expect(screen.queryByText("Batch ·")).toBeNull();
+		expect(screen.getByText("POS audit")).toBeTruthy();
+		expect(screen.getByLabelText("Print receipt")).toBeTruthy();
+		await fireEvent.press(screen.getByLabelText("More invoice actions"));
+		expect(screen.getByLabelText("Share receipt")).toBeTruthy();
+		expect(screen.queryByLabelText("Open in Desk")).toBeNull();
+		await fireEvent.press(screen.getByLabelText("Close"));
+		expect(screen.getByLabelText("Return items")).toBeTruthy();
+		await fireEvent.press(screen.getByLabelText("Return items"));
+		expect(onStartReturn).toHaveBeenCalledWith("POS-INV-0001");
+	});
 
-  it("uses the current POS Profile format for print and share actions", async () => {
-    const bootstrap = mockUsePosBootstrap();
-    mockUsePosBootstrap.mockReturnValue({
-      ...bootstrap,
-      data: {
-        ...bootstrap.data!,
-        pos_profile: {
-          ...bootstrap.data!.pos_profile,
-          print_format: "Thermal Receipt 58mm",
-        },
-      },
-    });
-    const printReceipt = jest.fn();
-    const shareReceipt = jest.fn();
-    mockUseInvoiceReceipt.mockReturnValue({
-      activeAction: null,
-      error: null,
-      isWorking: false,
-      printReceipt,
-      shareReceipt,
-    });
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+	it("reveals the complete POS audit without truncating references", async () => {
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenReturn={onOpenReturn}
+			/>,
+		);
+		expect(screen.queryByText("POS-OPE-001")).toBeNull();
+		await fireEvent.press(screen.getByLabelText("POS audit"));
+		expect(screen.getByText("POS-OPE-001")).toBeTruthy();
+		expect(screen.getByText("Depot Warehouse")).toBeTruthy();
+		await fireEvent.press(screen.getByLabelText("POS audit"));
+		expect(screen.queryByText("POS-OPE-001")).toBeNull();
+	});
 
-    await fireEvent.press(screen.getByLabelText("Print receipt"));
-    await fireEvent.press(screen.getByLabelText("Share receipt"));
+	it("does not offer payment when the profile disallows it or the balance is paid", async () => {
+		const bootstrap = mockUsePosBootstrap();
+		mockUsePosBootstrap.mockReturnValue({
+			...bootstrap,
+			data: {
+				...bootstrap.data!,
+				pos_profile: {
+					...bootstrap.data!.pos_profile,
+					allow_customer_payments: false,
+				},
+			},
+		});
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenReturn={onOpenReturn}
+				onReceivePayment={onReceivePayment}
+			/>,
+		);
+		expect(screen.queryByLabelText("Receive payment")).toBeNull();
+		expect(screen.getByLabelText("Print receipt")).toBeTruthy();
+		mockUsePosBootstrap.mockReturnValue(bootstrap);
+		const state = mockUsePosInvoiceDetails({
+			invoiceName: "POS-INV-0001",
+			posProfile: "POS-001",
+		});
+		mockUsePosInvoiceDetails.mockReturnValue({
+			...state,
+			data: {
+				...state.data!,
+				totals: { grand_total: 625, paid_amount: 625, outstanding_amount: 0 },
+			},
+		});
+		await screen.rerender(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenReturn={onOpenReturn}
+				onReceivePayment={onReceivePayment}
+			/>,
+		);
+		expect(screen.queryByLabelText("Receive payment")).toBeNull();
+	});
 
-    expect(printReceipt).toHaveBeenCalledWith({
-      invoiceDoctype: "POS Invoice",
-      invoiceName: "POS-INV-0001",
-      printFormat: "Thermal Receipt 58mm",
-    });
-    expect(shareReceipt).toHaveBeenCalledWith({
-      invoiceDoctype: "POS Invoice",
-      invoiceName: "POS-INV-0001",
-      printFormat: "Thermal Receipt 58mm",
-    });
-  });
+	it("uses the current POS Profile format for print and share actions", async () => {
+		const bootstrap = mockUsePosBootstrap();
+		mockUsePosBootstrap.mockReturnValue({
+			...bootstrap,
+			data: {
+				...bootstrap.data!,
+				pos_profile: {
+					...bootstrap.data!.pos_profile,
+					print_format: "Thermal Receipt 58mm",
+				},
+			},
+		});
+		const printReceipt = jest.fn();
+		const shareReceipt = jest.fn();
+		mockUseInvoiceReceipt.mockReturnValue({
+			activeAction: null,
+			error: null,
+			isWorking: false,
+			printReceipt,
+			shareReceipt,
+		});
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-  it("keeps loaded invoice details visible when background configuration refresh fails", async () => {
-    const bootstrap = mockUsePosBootstrap();
-    mockUsePosBootstrap.mockReturnValue({
-      ...bootstrap,
-      error: "Temporary refresh failure",
-    });
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+		await fireEvent.press(screen.getByLabelText("Print receipt"));
+		await fireEvent.press(screen.getByLabelText("More invoice actions"));
+		await fireEvent.press(screen.getByLabelText("Share receipt"));
 
-    expect(screen.getByText("Batched item")).toBeTruthy();
-    expect(screen.queryByText("Temporary refresh failure")).toBeNull();
-  });
+		expect(printReceipt).toHaveBeenCalledWith({
+			invoiceDoctype: "POS Invoice",
+			invoiceName: "POS-INV-0001",
+			printFormat: "Thermal Receipt 58mm",
+		});
+		expect(shareReceipt).toHaveBeenCalledWith({
+			invoiceDoctype: "POS Invoice",
+			invoiceName: "POS-INV-0001",
+			printFormat: "Thermal Receipt 58mm",
+		});
+	});
 
-  it("keeps loaded invoice details visible after a recoverable detail refresh failure", async () => {
-    const details = mockUsePosInvoiceDetails({
-      invoiceName: "POS-INV-0001",
-      posProfile: "POS-001",
-    });
-    mockUsePosInvoiceDetails.mockReturnValue({
-      ...details,
-      error: "Connection interrupted",
-      isRecoverableError: true,
-    } as never);
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+	it("keeps loaded invoice details visible when background configuration refresh fails", async () => {
+		const bootstrap = mockUsePosBootstrap();
+		mockUsePosBootstrap.mockReturnValue({
+			...bootstrap,
+			error: "Temporary refresh failure",
+		});
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-    expect(screen.getByText("Batched item")).toBeTruthy();
-    expect(screen.queryByText("Connection interrupted")).toBeNull();
-  });
+		expect(screen.getByText("Batched item")).toBeTruthy();
+		expect(screen.queryByText("Temporary refresh failure")).toBeNull();
+	});
 
-  it("hides loaded invoice details after confirmed profile invalidation", async () => {
-    const bootstrap = mockUsePosBootstrap();
-    mockUsePosBootstrap.mockReturnValue({
-      ...bootstrap, error: "POS access was revoked.", isScopeInvalidated: true,
-    });
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
-    expect(screen.queryByText("Batched item")).toBeNull();
-    expect(screen.getByText("POS access was revoked.")).toBeTruthy();
-  });
+	it("keeps loaded invoice details visible after a recoverable detail refresh failure", async () => {
+		const details = mockUsePosInvoiceDetails({
+			invoiceName: "POS-INV-0001",
+			posProfile: "POS-001",
+		});
+		mockUsePosInvoiceDetails.mockReturnValue({
+			...details,
+			error: "Connection interrupted",
+			isRecoverableError: true,
+		} as never);
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-  it("returns to the invoice list from the detail header", async () => {
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+		expect(screen.getByText("Batched item")).toBeTruthy();
+		expect(screen.queryByText("Connection interrupted")).toBeNull();
+	});
 
-    await fireEvent.press(screen.getByLabelText("Back to invoices"));
+	it("hides loaded invoice details after confirmed profile invalidation", async () => {
+		const bootstrap = mockUsePosBootstrap();
+		mockUsePosBootstrap.mockReturnValue({
+			...bootstrap,
+			error: "POS access was revoked.",
+			isScopeInvalidated: true,
+		});
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
+		expect(screen.queryByText("Batched item")).toBeNull();
+		expect(screen.getByText("POS access was revoked.")).toBeTruthy();
+	});
 
-    expect(onBack).toHaveBeenCalledTimes(1);
-  });
+	it("returns to the invoice list from the detail header", async () => {
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-  it("replaces the active receipt or ERPNext action label with a spinner", async () => {
-    mockUseInvoiceReceipt.mockReturnValue({
-      activeAction: "print",
-      error: null,
-      isWorking: true,
-      printReceipt: jest.fn(),
-      shareReceipt: jest.fn(),
-    });
-    mockUseErpNextRecord.mockReturnValue({
-      error: null,
-      isOpening: true,
-      openRecord: jest.fn(),
-    });
+		await fireEvent.press(screen.getByLabelText("Back to invoices"));
 
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+		expect(onBack).toHaveBeenCalledTimes(1);
+	});
 
-    expect(screen.getByText("Share")).toBeTruthy();
-    expect(screen.getByTestId("receipt-print-loading")).toBeTruthy();
-    expect(screen.getByTestId("erp-next-opening")).toBeTruthy();
-    expect(screen.queryByText("Print receipt")).toBeNull();
-    expect(screen.queryByText("Open in Desk")).toBeNull();
-  });
+	it("replaces the active receipt or ERPNext action label with a spinner", async () => {
+		mockUseInvoiceReceipt.mockReturnValue({
+			activeAction: "print",
+			error: null,
+			isWorking: true,
+			printReceipt: jest.fn(),
+			shareReceipt: jest.fn(),
+		});
+		mockUseErpNextRecord.mockReturnValue({
+			error: null,
+			isOpening: true,
+			openRecord: jest.fn(),
+		});
 
-  it("offers draft editing only when ERPNext says the workflow state is editable", async () => {
-    const detailsState = mockUsePosInvoiceDetails({
-      invoiceDoctype: "POS Invoice",
-      invoiceName: "POS-INV-0001",
-      posProfile: "POS-001",
-    });
-    mockUsePosInvoiceDetails.mockReturnValue({
-      ...detailsState,
-      data: {
-        ...detailsState.data!,
-        can_edit: true,
-        docstatus: 0,
-        workflow_enabled: true,
-        workflow_state: "Pending approval",
-      },
-    });
-    const onEditDraft = jest.fn().mockResolvedValue(undefined);
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceDoctype="POS Invoice"
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onEditDraft={onEditDraft}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-    expect(screen.getByText(/Pending approval/)).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText("Edit draft invoice"));
-    expect(onEditDraft).toHaveBeenCalledWith({
-      doctype: "POS Invoice",
-      name: "POS-INV-0001",
-    });
+		expect(screen.getByTestId("receipt-print-loading")).toBeTruthy();
+		expect(screen.queryByText("Print receipt")).toBeNull();
+		await fireEvent.press(screen.getByLabelText("More invoice actions"));
+		expect(screen.getByText("Share")).toBeTruthy();
+		expect(screen.queryByTestId("erp-next-opening")).toBeNull();
+		expect(screen.queryByText("Open in Desk")).toBeNull();
+	});
 
-    mockUsePosInvoiceDetails.mockReturnValue({
-      ...detailsState,
-      data: { ...detailsState.data!, can_edit: false, docstatus: 0 },
-    });
-    await screen.rerender(
-      <PosInvoiceDetailsScreen
-        invoiceDoctype="POS Invoice"
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onEditDraft={onEditDraft}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
-    expect(screen.queryByLabelText("Edit draft invoice")).toBeNull();
-  });
+	it("offers draft editing only when ERPNext says the workflow state is editable", async () => {
+		const detailsState = mockUsePosInvoiceDetails({
+			invoiceDoctype: "POS Invoice",
+			invoiceName: "POS-INV-0001",
+			posProfile: "POS-001",
+		});
+		mockUsePosInvoiceDetails.mockReturnValue({
+			...detailsState,
+			data: {
+				...detailsState.data!,
+				can_edit: true,
+				docstatus: 0,
+				workflow_enabled: true,
+				workflow_state: "Pending approval",
+			},
+		});
+		const onEditDraft = jest.fn().mockResolvedValue(undefined);
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceDoctype="POS Invoice"
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onEditDraft={onEditDraft}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-  it("renders a sales order workflow state as a status summary", async () => {
-    const detailsState = mockUsePosInvoiceDetails({
-      invoiceDoctype: "Sales Order",
-      invoiceName: "SAL-ORD-0001",
-      posProfile: "POS-001",
-    });
-    mockUsePosInvoiceDetails.mockReturnValue({
-      ...detailsState,
-      data: {
-        ...detailsState.data!,
-        docstatus: 0,
-        doctype: "Sales Order",
-        status: "Draft",
-        workflow_enabled: true,
-        workflow_state: "Pending approval",
-      },
-    });
+		expect(screen.getByText(/Pending approval/)).toBeTruthy();
+		await fireEvent.press(screen.getByLabelText("Edit draft invoice"));
+		expect(onEditDraft).toHaveBeenCalledWith({
+			doctype: "POS Invoice",
+			name: "POS-INV-0001",
+		});
 
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceDoctype="Sales Order"
-        invoiceName="SAL-ORD-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+		mockUsePosInvoiceDetails.mockReturnValue({
+			...detailsState,
+			data: { ...detailsState.data!, can_edit: false, docstatus: 0 },
+		});
+		await screen.rerender(
+			<PosInvoiceDetailsScreen
+				invoiceDoctype="POS Invoice"
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onEditDraft={onEditDraft}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
+		expect(screen.queryByLabelText("Edit draft invoice")).toBeNull();
+	});
 
-    expect(screen.getByText("Status")).toBeTruthy();
-    expect(screen.getByText("Pending approval")).toBeTruthy();
-    expect(screen.queryByText("Outstanding")).toBeNull();
-  });
+	it("renders an order with the shared summary and authoritative workflow status", async () => {
+		const detailsState = mockUsePosInvoiceDetails({
+			invoiceDoctype: "Sales Order",
+			invoiceName: "SAL-ORD-0001",
+			posProfile: "POS-001",
+		});
+		mockUsePosInvoiceDetails.mockReturnValue({
+			...detailsState,
+			data: {
+				...detailsState.data!,
+				docstatus: 0,
+				doctype: "Sales Order",
+				status: "Draft",
+				workflow_enabled: true,
+				workflow_state: "Pending approval",
+			},
+		});
 
-  it("opens the linked customer profile", async () => {
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceDoctype="Sales Order"
+				invoiceName="SAL-ORD-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-    await fireEvent.press(screen.getByLabelText("View customer"));
+		expect(screen.getByText("Advance paid")).toBeTruthy();
+		expect(screen.queryByText("Returns and credit notes")).toBeNull();
+		expect(screen.queryByLabelText("Receive payment")).toBeNull();
+		expect(screen.getByText("Pending approval")).toBeTruthy();
+		expect(screen.queryByText("Outstanding")).toBeNull();
+	});
 
-    expect(onOpenCustomer).toHaveBeenCalledWith("CUST-001");
-  });
+	it("opens the linked customer profile", async () => {
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-  it("starts a new sale for the invoice customer", async () => {
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+		await fireEvent.press(screen.getByLabelText("More invoice actions"));
+		await fireEvent.press(screen.getByLabelText("View customer"));
 
-    await fireEvent.press(screen.getByLabelText("Start new sale"));
+		expect(onOpenCustomer).toHaveBeenCalledWith("CUST-001");
+	});
 
-    expect(onStartSale).toHaveBeenCalledWith({
-      customer: "CUST-001",
-      customerName: "Example customer",
-    });
-  });
+	it("starts a new sale for the invoice customer", async () => {
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-  it("offers payment only for an outstanding eligible invoice", async () => {
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onReceivePayment={onReceivePayment}
-        onStartSale={onStartSale}
-      />,
-    );
+		await fireEvent.press(screen.getByLabelText("More invoice actions"));
+		await fireEvent.press(screen.getByLabelText("Start new sale"));
 
-    expect(screen.getByLabelText("Receive payment")).toBeTruthy();
+		expect(onStartSale).toHaveBeenCalledWith({
+			customer: "CUST-001",
+			customerName: "Example customer",
+		});
+	});
 
-    await fireEvent.press(screen.getByLabelText("Receive payment"));
-    expect(onReceivePayment).toHaveBeenCalledWith(
-      { customer: "CUST-001", customerName: "Example customer" },
-      "POS-INV-0001",
-    );
-  });
+	it("offers payment only for an outstanding eligible invoice", async () => {
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onReceivePayment={onReceivePayment}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-  it("lists linked Payment Entries and opens the selected payment", async () => {
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+		expect(screen.getByLabelText("Receive payment")).toBeTruthy();
 
-    expect(screen.getByText("Linked Payment Entries")).toBeTruthy();
-    expect(screen.getByText("ACC-PAY-0001")).toBeTruthy();
-    expect(screen.getByText("Allocated KES 150.00")).toBeTruthy();
+		await fireEvent.press(screen.getByLabelText("Receive payment"));
+		expect(onReceivePayment).toHaveBeenCalledWith(
+			{ customer: "CUST-001", customerName: "Example customer" },
+			"POS-INV-0001",
+		);
+	});
 
-    await fireEvent.press(screen.getByLabelText("View payment ACC-PAY-0001"));
+	it("lists linked Payment Entries and opens the selected payment", async () => {
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-    expect(onOpenPaymentEntry).toHaveBeenCalledWith(
-      expect.objectContaining({ allocated_amount: 150, name: "ACC-PAY-0001" }),
-      "KES",
-    );
-  });
+		expect(screen.getByText("Linked Payment Entries")).toBeTruthy();
+		expect(screen.getByText("ACC-PAY-0001")).toBeTruthy();
+		expect(screen.getByText("Allocated KES 150.00")).toBeTruthy();
 
-  it("lists linked credit notes and opens the selected return", async () => {
-    const screen = await render(
-      <PosInvoiceDetailsScreen
-        invoiceName="POS-INV-0001"
-        onBack={onBack}
-        onOpenCustomer={onOpenCustomer}
-        onOpenPaymentEntry={onOpenPaymentEntry}
-        onOpenReturn={onOpenReturn}
-        onStartReturn={onStartReturn}
-        onStartSale={onStartSale}
-      />,
-    );
+		await fireEvent.press(screen.getByLabelText("View payment ACC-PAY-0001"));
 
-    expect(screen.getByText("Returns and credit notes")).toBeTruthy();
-    expect(screen.getByText("POS-INV-RET-0001")).toBeTruthy();
-    expect(screen.getAllByText(/KES.*125\.00/).length).toBeGreaterThan(0);
+		expect(onOpenPaymentEntry).toHaveBeenCalledWith(
+			expect.objectContaining({ allocated_amount: 150, name: "ACC-PAY-0001" }),
+			"KES",
+		);
+	});
 
-    await fireEvent.press(
-      screen.getByLabelText("View credit note POS-INV-RET-0001"),
-    );
+	it("lists linked credit notes and opens the selected return", async () => {
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceName="POS-INV-0001"
+				onBack={onBack}
+				onOpenCustomer={onOpenCustomer}
+				onOpenPaymentEntry={onOpenPaymentEntry}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onStartSale={onStartSale}
+			/>,
+		);
 
-    expect(onOpenReturn).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "POS-INV-RET-0001" }),
-    );
-  });
+		expect(screen.getByText("Returns and credit notes")).toBeTruthy();
+		expect(screen.getByText("POS-INV-RET-0001")).toBeTruthy();
+		expect(screen.getAllByText(/KES.*125\.00/).length).toBeGreaterThan(0);
+
+		await fireEvent.press(
+			screen.getByLabelText("View credit note POS-INV-RET-0001"),
+		);
+
+		expect(onOpenReturn).toHaveBeenCalledWith(
+			expect.objectContaining({ name: "POS-INV-RET-0001" }),
+		);
+	});
+
+	it("resumes an editable order as a Sales Order without exposing invoice actions", async () => {
+		const state = mockUsePosInvoiceDetails({
+			invoiceDoctype: "Sales Order",
+			invoiceName: "SAL-ORD-1",
+			posProfile: "POS-001",
+		});
+		mockUsePosInvoiceDetails.mockReturnValue({
+			...state,
+			data: {
+				...state.data!,
+				name: "SAL-ORD-1",
+				doctype: "Sales Order",
+				docstatus: 0,
+				can_edit: true,
+			},
+		});
+		const edit = jest.fn().mockResolvedValue(undefined);
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceDoctype="Sales Order"
+				invoiceName="SAL-ORD-1"
+				onBack={jest.fn()}
+				onOpenReturn={jest.fn()}
+				onEditDraft={edit}
+			/>,
+		);
+		expect(screen.getByText("Resume order")).toBeTruthy();
+		await fireEvent.press(screen.getByLabelText("Edit draft order"));
+		expect(edit).toHaveBeenCalledWith({
+			doctype: "Sales Order",
+			name: "SAL-ORD-1",
+		});
+	});
+
+	it("prints a submitted order and does not offer invoice collection or returns", async () => {
+		const state = mockUsePosInvoiceDetails({
+			invoiceDoctype: "Sales Order",
+			invoiceName: "SAL-ORD-1",
+			posProfile: "POS-001",
+		});
+		mockUsePosInvoiceDetails.mockReturnValue({
+			...state,
+			data: {
+				...state.data!,
+				doctype: "Sales Order",
+				name: "SAL-ORD-1",
+				docstatus: 1,
+				status: "To Deliver and Bill",
+			},
+		});
+		const screen = await render(
+			<PosInvoiceDetailsScreen
+				invoiceDoctype="Sales Order"
+				invoiceName="SAL-ORD-1"
+				onBack={onBack}
+				onOpenReturn={onOpenReturn}
+				onStartReturn={onStartReturn}
+				onReceivePayment={onReceivePayment}
+			/>,
+		);
+		expect(screen.getByText("Advance paid")).toBeTruthy();
+		expect(screen.queryByLabelText("Receive payment")).toBeNull();
+		expect(screen.queryByLabelText("Return items")).toBeNull();
+		await fireEvent.press(screen.getByLabelText("Print receipt"));
+		expect(mockUseInvoiceReceipt().printReceipt).toHaveBeenCalledWith(
+			expect.objectContaining({
+				invoiceDoctype: "Sales Order",
+				invoiceName: "SAL-ORD-1",
+			}),
+		);
+	});
 });

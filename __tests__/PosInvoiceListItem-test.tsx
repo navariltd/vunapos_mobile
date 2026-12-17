@@ -1,5 +1,5 @@
 import { fireEvent, render } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { Pressable, StyleSheet, Text } from "react-native";
 
 jest.mock("react-native-paper", () => ({
   Text: require("react-native").Text,
@@ -35,6 +35,26 @@ function makeInvoice(
 }
 
 describe("PosInvoiceListItem", () => {
+  it("keeps draft actions separate from opening document details", async () => {
+    const open = jest.fn();
+    const edit = jest.fn();
+    const screen = await render(<PosInvoiceListItem compactInvoice invoice={makeInvoice({ status: "Draft" })} onPress={open}
+      actions={<Pressable accessibilityLabel="Edit draft" onPress={edit}><Text>Edit</Text></Pressable>}/>);
+    expect(screen.getByText("Draft")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Edit draft"));
+    expect(edit).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+  it("keeps submitted invoice rows compact and opens details", async () => {
+    const screen = await render(<PosInvoiceListItem compactInvoice invoice={makeInvoice()} onPress={onPress}/>);
+    expect(screen.getByText("Example customer")).toBeTruthy();
+    expect(screen.getByText("POS-INV-0001")).toBeTruthy();
+    expect(screen.getByText("12/09/2026 · 09:30")).toBeTruthy();
+    expect(screen.queryByText(/Cashier:/)).toBeNull();
+    expect(screen.queryByText(/Shift:/)).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Open POS-INV-0001"));
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
   beforeEach(() => {
     jest.clearAllMocks();
   });

@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ScrollableTabs } from "@/components/layout/ScrollableTabs";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Modal,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
+  TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { Text } from "react-native-paper";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 
 import { PosCacheStatus } from "@/features/pos/components/PosCacheStatus";
 import { CheckoutQueue } from "@/features/pos/components/CheckoutQueue";
@@ -26,6 +29,7 @@ import {
   PosInvoiceListRow,
 } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
@@ -43,12 +47,16 @@ const initialFilters: PosInvoiceHistoryFilters = {
 
 function formatPostedAt(row: PosInvoiceHistoryRow) {
   const date = row.posting_date
-    ? row.posting_date.split("-").reverse().join("/")
+    ? row.posting_date.slice(0, 10).split("-").reverse().join("/")
     : "-";
-  const rawTime = row.posting_time?.split(".")[0];
+  const rawTime = row.posting_time?.split(/[T ]/).pop()?.split(".")[0];
   const [hour, minute] = rawTime?.split(":") ?? [];
   const time = hour && minute ? `${hour}:${minute}` : rawTime;
   return time ? `${date} · ${time}` : date;
+}
+
+function formatDateGroup(postedAt: string) {
+  return postedAt.split(" · ")[0];
 }
 
 function toListRow(row: PosInvoiceHistoryRow): PosInvoiceListRow {
@@ -76,34 +84,6 @@ function toListRow(row: PosInvoiceHistoryRow): PosInvoiceListRow {
     workflowEnabled: Boolean(row.workflow_enabled),
     workflowState: row.workflow_state,
   };
-}
-
-type DocumentTabProps = {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-};
-
-function DocumentTab({ active, label, onPress }: DocumentTabProps) {
-  const { palette } = useAppearance();
-  const styles = createStyles(palette);
-  return (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={[styles.documentTab, active && styles.documentTabActive]}
-    >
-      <Text
-        style={[
-          styles.documentTabLabel,
-          { color: active ? palette.primary : palette.onSurfaceMuted },
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
 }
 
 type SummaryCardProps = {
@@ -212,7 +192,16 @@ function HistorySummaryDialog({
   );
 }
 
+export type SalesHistoryViewState = {
+  tab: "history" | "held" | "queue";
+  filters: PosInvoiceHistoryFilters;
+  heldFilters: PosInvoiceHistoryFilters;
+  search: string;
+};
 type PosInvoicesScreenProps = {
+  initialViewState?: SalesHistoryViewState;
+  onViewStateChange?: (state: SalesHistoryViewState) => void;
+  initialTab?: "history" | "held";
   posProfile?: string;
   heldRefreshKey?: number;
   /** Retained for call-site compatibility; Home navigation is used instead. */
@@ -222,37 +211,43 @@ type PosInvoicesScreenProps = {
   onCheckoutHeld?: (invoice: PosHeldInvoice) => Promise<void>;
 };
 
-function formatModified(value?: string | null) {
-  if (!value) return "Modified recently";
-  const date = new Date(value.replace(" ", "T"));
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, {
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    month: "short",
-  });
-}
-
 export function PosInvoicesScreen({
+  initialTab = "history",
+  initialViewState,
+  onViewStateChange,
   posProfile,
   heldRefreshKey = 0,
   onOpenInvoice,
   onRestoreHeld,
   onCheckoutHeld,
 }: PosInvoicesScreenProps) {
-  const { palette } = useAppearance();
+  const { width } = useWindowDimensions();
+  const palette = useSellingPalette();
   const toast = useToast();
   const { connectionStatus } = useNetworkStatus();
   const styles = createStyles(palette);
-  const [activeTab, setActiveTab] = useState<"history" | "held" | "queue">("history");
+  const [activeTab, setActiveTab] = useState<"history" | "held" | "queue">(initialTab === "held" ? "held" : initialViewState?.tab ?? initialTab);
   const [filters, setFilters] =
-    useState<PosInvoiceHistoryFilters>(initialFilters);
+    useState<PosInvoiceHistoryFilters>(initialViewState?.filters ?? initialFilters);
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [summaryVisible, setSummaryVisible] = useState(false);
   const [draftFilters, setDraftFilters] =
     useState<PosInvoiceHistoryFilters>(initialFilters);
+  const [heldFilters, setHeldFilters] = useState<PosInvoiceHistoryFilters>(initialViewState?.heldFilters ?? { ...initialFilters, currentShift: false });
   const [start, setStart] = useState(0);
+  const [search, setSearch] = useState(initialViewState?.search ?? "");
+  useEffect(() => {
+    onViewStateChange?.({ tab: activeTab, filters, heldFilters, search });
+  }, [activeTab, filters, heldFilters, onViewStateChange, search]);
+  useEffect(() => {
+    if (search === (filters.search || "")) return;
+    const timer = setTimeout(() => {
+      setFilters(current => ({ ...current, search }));
+      setStart(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, filters.search]);
+
   const bootstrap = usePosBootstrap({
     manageFreshness: false,
   });
@@ -280,9 +275,11 @@ export function PosInvoicesScreen({
       ? "history"
       : activeTab;
   const history = usePosInvoiceHistory({
+    enabled: visibleActiveTab === "history",
     filters: historyFilters,
     posProfile: bootstrap.data?.pos_profile.name,
     start,
+    accumulate: true,
   });
   const held = usePosHeldInvoices({
     enabled: visibleActiveTab === "held",
@@ -304,8 +301,9 @@ export function PosInvoicesScreen({
   const reloadHistory = history.reload;
   const refreshActiveTab = useCallback(async () => {
     if (visibleActiveTab === "held") await reloadHeld();
+    else if (start) setStart(0);
     else await reloadHistory();
-  }, [reloadHeld, reloadHistory, visibleActiveTab]);
+  }, [reloadHeld, reloadHistory, start, visibleActiveTab]);
 
   function updateFilter<Key extends keyof PosInvoiceHistoryFilters>(
     field: Key,
@@ -315,7 +313,7 @@ export function PosInvoicesScreen({
       const next = {
         ...current,
         [field]: value,
-        ...(field === "documentType" ? { status: "" } : {}),
+        ...(field === "documentType" ? { status: "", paymentMode: "", saleType: "" } : {}),
       } as PosInvoiceHistoryFilters;
       return {
         ...next,
@@ -339,11 +337,16 @@ export function PosInvoicesScreen({
   }
 
   function openFilterSheet() {
-    setDraftFilters(historyFilters);
+    setDraftFilters(visibleActiveTab === "held" ? heldFilters : historyFilters);
     setFilterSheetVisible(true);
   }
 
   function applyFilters() {
+    if (visibleActiveTab === "held") {
+      setHeldFilters(draftFilters);
+      setFilterSheetVisible(false);
+      return;
+    }
     setFilters({
       ...draftFilters,
       documentType: allowedDocumentType(draftFilters.documentType),
@@ -353,14 +356,7 @@ export function PosInvoicesScreen({
   }
 
   function clearFilters() {
-    const clearedFilters = {
-      ...initialFilters,
-      documentType: historyFilters.documentType,
-    };
-    setDraftFilters(clearedFilters);
-    setFilters(clearedFilters);
-    setStart(0);
-    setFilterSheetVisible(false);
+    setDraftFilters({ ...initialFilters, currentShift: false, documentType: historyFilters.documentType });
   }
 
   async function restoreHeld(invoice: PosHeldInvoice) {
@@ -407,7 +403,7 @@ export function PosInvoicesScreen({
       });
     }
   }, [heldError, historyError, toast]);
-  const activeFilterCount = [
+  const activeFilterCount = visibleActiveTab === "held" ? [heldFilters.fromDate, heldFilters.toDate].filter(Boolean).length : [
     historyFilters.customer,
     historyFilters.fromDate,
     historyFilters.invoice,
@@ -415,7 +411,7 @@ export function PosInvoicesScreen({
     historyFilters.saleType,
     historyFilters.status,
     historyFilters.toDate,
-    historyFilters.currentShift ? "" : "currentShift",
+    historyFilters.currentShift ? "currentShift" : "",
   ].filter(Boolean).length;
   const summaryDocumentLabel =
     historyFilters.documentType === "Invoice" ? "Invoices" : "Orders";
@@ -424,65 +420,41 @@ export function PosInvoicesScreen({
     historyFilters.documentType === "Order";
   const showInvoiceTabs = lockedOrderType !== "Order";
   const showOrderTabs = lockedOrderType !== "Invoice";
+  const selectedTabLabel = visibleActiveTab === "queue" ? "Checkout Queue" : visibleActiveTab === "held" ? "Draft Invoices" : historyFilters.documentType === "Order" ? "Sales Orders" : historyFilters.documentType === "Draft Order" ? "Draft Orders" : "Sales Invoices";
+  const [searchVisibility, setSearchVisibility] = useState({ tab: "", visible: true });
+  const [searchHeight, setSearchHeight] = useState(52);
+  const searchFocused = useRef(false);
+  const lastListScroll = useRef({ tab: "", y: 0 });
+  const trackListScroll = (event: { nativeEvent: { contentOffset: { y: number } } }) => {
+    const y = Math.max(0, event.nativeEvent.contentOffset.y);
+    const previous = lastListScroll.current.tab === selectedTabLabel ? lastListScroll.current.y : 0;
+    if (Math.abs(y - previous) < 8 && y > 16) return;
+    const visible = y < 64 || y < previous || searchFocused.current;
+    lastListScroll.current = { tab: selectedTabLabel, y };
+    setSearchVisibility(current => current.tab === selectedTabLabel && current.visible === visible ? current : { tab: selectedTabLabel, visible });
+  };
+  const showSearch = width >= 768 || filterSheetVisible || searchVisibility.tab !== selectedTabLabel || searchVisibility.visible;
+  const tabs = <ScrollableTabs testID="sales-document-tabs" active={selectedTabLabel} tabs={[
+    ...(showInvoiceTabs ? [{id:"Sales Invoices",label:"Sales Invoices"}, ...(onRestoreHeld ? [{id:"Draft Invoices",label:"Draft Invoices"}] : [])] : []),
+    ...(showOrderTabs ? [{id:"Sales Orders",label:"Sales Orders"},{id:"Draft Orders",label:"Draft Orders"}] : []),
+    {id:"Checkout Queue",label:"Checkout Queue"},
+  ]} onSelect={label => {
+    if(label==="Checkout Queue") setActiveTab("queue");
+    else if(label==="Draft Invoices") setActiveTab("held");
+    else { setActiveTab("history"); updateFilter("documentType",label==="Sales Orders"?"Order":label==="Draft Orders"?"Draft Order":"Invoice"); }
+  }}/>;
 
-  const tabs = (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={styles.documentTabsScroll}
-      testID="sales-document-tabs"
-    >
-      <View accessibilityRole="tablist" style={styles.documentTabs}>
-        {showInvoiceTabs ? (
-          <>
-            <DocumentTab
-              active={
-                visibleActiveTab === "history" &&
-                historyFilters.documentType === "Invoice"
-              }
-              label="Invoices history"
-              onPress={() => {
-                setActiveTab("history");
-                updateFilter("documentType", "Invoice");
-              }}
-            />
-            {onRestoreHeld && <DocumentTab
-              active={visibleActiveTab === "held"}
-              label="Draft invoices"
-              onPress={() => setActiveTab("held")}
-            />}
-          </>
-        ) : null}
-        {showOrderTabs ? (
-          <>
-            <DocumentTab
-              active={
-                visibleActiveTab === "history" &&
-                historyFilters.documentType === "Order"
-              }
-              label="Orders history"
-              onPress={() => {
-                setActiveTab("history");
-                updateFilter("documentType", "Order");
-              }}
-            />
-            <DocumentTab
-              active={
-                visibleActiveTab === "history" &&
-                historyFilters.documentType === "Draft Order"
-              }
-              label="Draft orders"
-              onPress={() => {
-                setActiveTab("history");
-                updateFilter("documentType", "Draft Order");
-              }}
-            />
-          </>
-        ) : null}
-        <DocumentTab active={visibleActiveTab === "queue"} label="Checkout queue" onPress={() => setActiveTab("queue")} />
-      </View>
-    </ScrollView>
-  );
+  const searchControls = <View testID="sales-search-controls"
+    onLayout={event => { if (event.nativeEvent.layout.height > 0) setSearchHeight(event.nativeEvent.layout.height); }}
+    style={[styles.filterActionRow, { position: "absolute", top: 0, left: 0, right: 0, zIndex: 2, backgroundColor: palette.surface, paddingHorizontal: spacing.md, paddingBottom: spacing.xs, display: showSearch ? "flex" : "none" }]}>
+    <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: spacing.xs, borderWidth: 1, borderColor: palette.border, borderRadius: radii.sm, paddingHorizontal: spacing.sm }}>
+      <MaterialCommunityIcons name="magnify" size={18} color={palette.onSurfaceMuted}/>
+      <TextInput accessibilityLabel="Search transactions" placeholder={visibleActiveTab === "held" || historyFilters.documentType === "Invoice" ? "Invoice or customer…" : "Order or customer…"} placeholderTextColor={palette.onSurfaceMuted} value={search} onChangeText={setSearch}
+        onFocus={() => { searchFocused.current = true; }} onBlur={() => { searchFocused.current = false; }}
+        style={{ flex: 1, minWidth: 0, minHeight: 44, color: palette.onSurface, fontSize: 14 }} returnKeyType="search"/>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel="Open invoice filters" accessibilityHint={activeFilterCount + " active filters"} onPress={openFilterSheet} style={[styles.filtersButton, { minHeight: 44, flexDirection: "row", gap: spacing.xs }]}><MaterialCommunityIcons name="tune-variant" size={18} color={palette.onSurface}/>{activeFilterCount ? <Text style={{color: palette.primary, fontSize:12}}>{activeFilterCount}</Text> : null}</Pressable>
+  </View>;
 
   if (visibleActiveTab === "queue") {
     return <View style={{flex:1,padding:spacing.md}}>
@@ -493,10 +465,21 @@ export function PosInvoicesScreen({
 
   if (visibleActiveTab === "held") {
     const heldError = bootstrap.error ?? held.error ?? restoreError;
+    const filteredHeld = (held.data ?? []).filter(item => {
+      const date = (item.modified || "").slice(0, 10);
+      return [item.name, item.customer, item.customer_name].some(value => (value || "").toLowerCase().includes(search.trim().toLowerCase())) && (!heldFilters.fromDate || date >= heldFilters.fromDate) && (!heldFilters.toDate || date <= heldFilters.toDate);
+    });
     return (
+      <View style={{ flex: 1, backgroundColor: palette.surface }}>
+      <View style={{ paddingHorizontal: spacing.md }}>{tabs}</View>
+      <View style={{ flex: 1 }}>
+      {searchControls}
       <FlatList
-        contentContainerStyle={styles.content}
-        data={held.data ?? []}
+        testID="sales-drafts-list"
+        onScroll={trackListScroll}
+        scrollEventThrottle={32}
+        contentContainerStyle={[styles.content, { paddingTop: searchHeight + spacing.xs }]}
+        data={filteredHeld}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         keyExtractor={(invoice) => `${invoice.doctype}-${invoice.name}`}
         ListEmptyComponent={
@@ -522,19 +505,17 @@ export function PosInvoicesScreen({
         }
         ListHeaderComponent={
           <View style={styles.header}>
-            <View style={styles.heading}>
+            {width >= 768 ? <View style={styles.heading}>
               <Text accessibilityRole="header" style={styles.title}>
                 Sales history
               </Text>
-              <Text style={styles.subtitle}>
-                Review draft invoices and continue editing or checkout.
-              </Text>
-            </View>
-            {tabs}
+
+            </View> : null}
+
             <View style={styles.heldSummaryRow}>
               <Text style={styles.filterSummary}>
-                {held.data?.length
-                  ? `${held.data.length} waiting`
+                {filteredHeld.length
+                  ? `${filteredHeld.length} drafts`
                   : "No held invoices"}
               </Text>
               <Pressable
@@ -561,35 +542,16 @@ export function PosInvoicesScreen({
             ) : null}
           </View>
         }
-        renderItem={({ item }) => (
-          <Pressable
-            accessibilityLabel={`Open ${item.name}`}
-            onPress={() =>
-              onOpenInvoice({ doctype: item.doctype, name: item.name })
-            }
-            style={styles.heldInvoiceCard}
-          >
-            <View style={styles.heldInvoiceMain}>
-              <Text numberOfLines={1} style={styles.heldInvoiceName}>
-                {item.name}
-              </Text>
-              <Text numberOfLines={1} style={styles.heldInvoiceCustomer}>
-                {item.customer_name || item.customer || "No customer"}
-              </Text>
-              <Text style={styles.heldInvoiceModified}>
-                {formatModified(item.modified)}
-              </Text>
-            </View>
-            <View style={styles.heldInvoiceAside}>
-              <Text style={styles.heldInvoiceTotal}>
-                {formatCurrency(
-                  Number(
-                    item.total ?? item.rounded_total ?? item.grand_total ?? 0,
-                  ),
-                  item.currency || currency,
-                )}
-              </Text>
-              <View style={styles.draftActions}>
+        renderItem={({ item, index }) => (
+          <View>
+            {index === 0 || item.modified?.slice(0, 10) !== filteredHeld[index - 1].modified?.slice(0, 10) ? <Text style={{ marginTop: index ? spacing.md : 0, marginBottom: spacing.xs, borderRadius: radii.sm, backgroundColor: palette.surfaceContainer, color: palette.onSurfaceMuted, padding: spacing.sm, fontSize: 12 }}>{(item.modified || "").slice(0, 10).split("-").reverse().join("/")}</Text> : null}
+            <PosInvoiceListItem compactInvoice currencyPrecision={currencyPrecision}
+              invoice={{ invoiceNumber: item.name, doctype: item.doctype, customerName: item.customer_name || item.customer || "No customer",
+                postedAt: (item.modified || "").slice(0, 10).split("-").reverse().join("/") + " · " + ((item.modified || "").split(" ")[1] || "").slice(0, 5),
+                total: Number(item.total ?? item.rounded_total ?? item.grand_total ?? 0), currency: item.currency || currency,
+                status: "Draft", creditSale: false, itemCount: 0, outstandingAmount: 0, payments: [], paymentMode: "" }}
+              onPress={() => onOpenInvoice({ doctype: item.doctype, name: item.name })}
+              actions={<View style={styles.draftActions}>
                 <Pressable
                   accessibilityLabel={`Edit ${item.name}`}
                   disabled={Boolean(restoringName)}
@@ -597,14 +559,15 @@ export function PosInvoicesScreen({
                     event.stopPropagation();
                     void restoreHeld(item);
                   }}
-                  style={[
+                  style={({ pressed }) => [
                     styles.restoreButton,
+                    pressed && styles.restoreButtonPressed,
                     restoringName && styles.paginationButtonDisabled,
                   ]}
                 >
-                  <Text style={styles.restoreButtonLabel}>
+                  {width < 768 && restoringName !== item.name ? <MaterialCommunityIcons name="pencil-outline" size={18} color={palette.onSurface}/> : <Text style={styles.restoreButtonLabel}>
                     {restoringName === item.name ? "Opening…" : "Edit"}
-                  </Text>
+                  </Text>}
                 </Pressable>
                 {onCheckoutHeld ? (
                   <Pressable
@@ -616,12 +579,11 @@ export function PosInvoicesScreen({
                     }}
                     style={styles.checkoutDraftButton}
                   >
-                    <Text style={styles.checkoutDraftButtonLabel}>Checkout</Text>
+                    {width < 768 ? <MaterialCommunityIcons name="cart-outline" size={18} color={palette.primary}/> : <Text style={styles.checkoutDraftButtonLabel}>Checkout</Text>}
                   </Pressable>
                 ) : null}
-              </View>
-            </View>
-          </Pressable>
+              </View>}/>
+          </View>
         )}
         refreshControl={
           <RefreshControl
@@ -633,14 +595,31 @@ export function PosInvoicesScreen({
         }
         showsVerticalScrollIndicator={false}
       />
+      </View>
+      <PosInvoiceFiltersSheet draftInvoices filters={draftFilters} documentType="Invoice"
+        onApply={applyFilters} onChange={updateDraftFilter} onClear={clearFilters}
+        onDismiss={() => setFilterSheetVisible(false)} paymentModes={[]} visible={filterSheetVisible}/>
+      </View>
     );
   }
 
   return (
-    <View style={styles.historyPage}>
+    <View style={[styles.historyPage, { backgroundColor: palette.surface }]}>
+      <View style={{ paddingHorizontal: spacing.md }}>{tabs}</View>
+      <View style={{ flex: 1 }}>
+      {searchControls}
       <FlatList
-        contentContainerStyle={[styles.content, styles.historyContent]}
+        onScroll={trackListScroll}
+        scrollEventThrottle={32}
+        contentContainerStyle={[styles.content, styles.historyContent, { paddingTop: searchHeight + spacing.xs }]}
         data={invoiceRows}
+        testID="sales-history-list"
+        onEndReachedThreshold={0.25}
+        onEndReached={() => {
+          if (history.data?.has_more && !history.isLoading && !history.isRefreshing && !history.error && !isOffline && (history.loadedStart ?? 0) === start) {
+            setStart(current => current === start ? current + 25 : current);
+          }
+        }}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         keyExtractor={(invoice) => invoice.invoiceNumber}
         ListEmptyComponent={
@@ -666,81 +645,27 @@ export function PosInvoicesScreen({
                 isStale={history.isStale}
                 lastUpdated={history.lastUpdated}
               />
-              <View style={styles.pagination} testID="sales-history-pagination">
-                <Pressable
-                  disabled={start === 0}
-                  onPress={() => setStart((current) => Math.max(0, current - 25))}
-                  style={[
-                    styles.paginationButton,
-                    start === 0 && styles.paginationButtonDisabled,
-                  ]}
-                >
-                  <Text style={styles.paginationLabel}>Previous</Text>
-                </Pressable>
-                <Pressable
-                  disabled={!history.data.has_more}
-                  onPress={() => setStart((current) => current + 25)}
-                  style={[
-                    styles.paginationButton,
-                    !history.data.has_more && styles.paginationButtonDisabled,
-                  ]}
-                >
-                  <Text style={styles.paginationLabel}>Next</Text>
-                </Pressable>
-              </View>
+              {history.isLoading ? <Text style={styles.filterSummary}>Loading more…</Text> : null}
+              {history.error ? <Pressable accessibilityRole="button" onPress={() => void history.reload()} style={styles.filtersButton}><Text style={styles.filtersButtonLabel}>Retry</Text></Pressable> : null}
             </View>
           ) : null
         }
         ListHeaderComponent={
           <View style={styles.header}>
-            <View style={styles.heading}>
+            {width >= 768 ? <View style={styles.heading}>
               <Text accessibilityRole="header" style={styles.title}>
                 Sales history
               </Text>
-              <Text style={styles.subtitle}>
+              {historyFilters.documentType !== "Invoice" ? <Text style={styles.subtitle}>
                 {historyFilters.documentType === "Draft Order"
                   ? "Review Sales Orders awaiting workflow approval."
                   : "Review completed sales from this POS workspace."}
-              </Text>
-            </View>
-            {tabs}
-
-            <View style={styles.filterActionRow}>
-              {canViewSummary && history.data ? (
-                <View style={styles.summaryActionRow}>
-                  <Pressable
-                    accessibilityLabel="View sales summary"
-                    onPress={() => setSummaryVisible(true)}
-                    style={styles.summaryLink}
-                  >
-                    <Text style={styles.summaryLinkLabel}>View Summary</Text>
-                  </Pressable>
-                  {activeFilterCount ? (
-                    <Text style={styles.filterSummary}>
-                      {activeFilterCount} active filter
-                      {activeFilterCount === 1 ? "" : "s"}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : (
-                <Text style={styles.filterSummary}>
-                  {activeFilterCount
-                    ? `${activeFilterCount} active filter${activeFilterCount === 1 ? "" : "s"}`
-                    : `All ${summaryDocumentLabel.toLowerCase()} in this shift`}
-                </Text>
-              )}
-              <Pressable
-                accessibilityLabel="Open invoice filters"
-                onPress={openFilterSheet}
-                style={styles.filtersButton}
-              >
-                <Text style={styles.filtersButtonLabel}>
-                  {activeFilterCount
-                    ? `Filters (${activeFilterCount})`
-                    : "Filters"}
-                </Text>
-              </Pressable>
-            </View>
+              </Text> : null}
+            </View> : null}
+            {history.data ? <View style={styles.filterActionRow}>
+              <Text style={styles.filterSummary}>{history.data.summary.invoice_count} {summaryDocumentLabel.toLowerCase()}</Text>
+              {canViewSummary ? <Pressable accessibilityLabel="View sales summary" onPress={() => setSummaryVisible(true)} style={{ flexDirection: "row", gap: spacing.xs, alignItems: "center", minHeight: 44, maxWidth: "70%" }}><Text style={{ color: palette.onSurface, fontFamily: typography.fontFamily.medium, fontVariant: ["tabular-nums"], flexShrink: 1 }}>{formatCurrency(history.data.summary.gross_sales)}</Text><MaterialCommunityIcons name="chevron-down" size={16} color={palette.onSurfaceMuted}/></Pressable> : null}
+            </View> : null}
 
             {historyError ? (
               <View style={styles.errorNotice}>
@@ -755,8 +680,10 @@ export function PosInvoicesScreen({
 
           </View>
         }
-        renderItem={({ item }) => (
-          <PosInvoiceListItem
+        renderItem={({ item, index }) => (
+          <>
+          {index === 0 || formatDateGroup(item.postedAt) !== formatDateGroup(invoiceRows[index - 1].postedAt) ? <Text style={{ marginTop: index ? spacing.md : 0, marginBottom: spacing.xs, backgroundColor: palette.surfaceContainer, color: palette.onSurfaceMuted, borderRadius: radii.sm, padding: spacing.sm, fontSize: 12 }}>{formatDateGroup(item.postedAt)}</Text> : null}
+          <PosInvoiceListItem compactInvoice
             compactSalesOrder={
               historyFilters.documentType === "Order" ||
               historyFilters.documentType === "Draft Order"
@@ -767,6 +694,7 @@ export function PosInvoicesScreen({
               onOpenInvoice({ doctype: item.doctype, name: item.invoiceNumber })
             }
           />
+          </>
         )}
         refreshControl={
           <RefreshControl
@@ -778,6 +706,7 @@ export function PosInvoicesScreen({
         }
         showsVerticalScrollIndicator={false}
       />
+      </View>
       <PosInvoiceFiltersSheet
         documentType={historyFilters.documentType}
         filters={draftFilters}
@@ -840,6 +769,7 @@ function createStyles(palette: AppPalette) {
     historyContent: { paddingBottom: spacing.xxxl * 2 },
     historyPage: { flex: 1 },
     documentTab: {
+      borderBottomColor: "transparent",
       borderBottomWidth: 2,
       flexShrink: 0,
       paddingHorizontal: spacing.sm,
@@ -888,15 +818,20 @@ function createStyles(palette: AppPalette) {
     draftActions: {
       flexDirection: "row",
       gap: spacing.xs,
+      justifyContent: "flex-end",
     },
     checkoutDraftButton: {
-      backgroundColor: palette.primary,
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: palette.navSelected,
       borderRadius: radii.sm,
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
     },
     checkoutDraftButtonLabel: {
-      color: palette.onPrimary,
+      color: palette.primary,
       fontFamily: typography.fontFamily.semibold,
       fontSize: typography.size.tiny,
     },
@@ -971,13 +906,22 @@ function createStyles(palette: AppPalette) {
       fontSize: typography.size.tiny,
     },
     restoreButton: {
-      backgroundColor: palette.primary,
+      backgroundColor: palette.surfaceContainer,
+      borderColor: palette.border,
+      borderWidth: 1,
+      minWidth: 44,
+      minHeight: 44,
+      alignItems: "center",
+      justifyContent: "center",
       borderRadius: radii.sm,
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
     },
+    restoreButtonPressed: {
+      backgroundColor: palette.surfaceContainerHigh,
+    },
     restoreButtonLabel: {
-      color: palette.onPrimary,
+      color: palette.onSurface,
       fontFamily: typography.fontFamily.semibold,
       fontSize: typography.size.tiny,
     },

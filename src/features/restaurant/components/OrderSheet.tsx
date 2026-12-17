@@ -4,8 +4,10 @@ import { PosUomPickerSheet } from "@/features/pos/components/PosUomPickerSheet";
 import { LinePricing } from "./LinePricing";
 import { BatchAllocationEditor, SerialAllocationEditor } from "@/features/pos/components/StockAllocationEditors";
 import type { PosPricingOverride } from "@/features/pos/types";
-import { Modal, ScrollView, StyleSheet, View } from "react-native";
-import { Button, IconButton, Text, TextInput } from "react-native-paper";
+import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Button, IconButton, Text, TextInput, ThemeProvider } from "react-native-paper";
+import { useSellingPalette } from "@/theme/useSellingPalette";
+import { restaurantPaperTheme } from "../restaurantTheme";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { PosCartBody, PosCartFooter, PosCartHeader } from "@/features/pos/components/PosCartLayout";
@@ -44,6 +46,7 @@ function LineStock({line, listed, posProfile, disabled, onApply}: {
 }
 
 type OrderSheetProps = {
+  context?: import("react").ReactNode;
   approval?: import("react").ReactNode;
   visible: boolean;
   draft: OrderDraft;
@@ -63,6 +66,7 @@ type OrderSheetProps = {
   menuItems?: MenuItemDTO[];
   onUom: (lineId: string, uom: string) => void;
   onPricing: (lineId: string, override?: PosPricingOverride) => void;
+  onDuplicate: (lineId: string) => void;
   onTracking: (lineId: string, value: LineTracking) => void;
   allowRate?: boolean;
   allowDiscount?: boolean;
@@ -75,6 +79,7 @@ type OrderSheetProps = {
 
 /** The round being taken: lines waiting to be sent, their notes, and the running bill. */
 export function OrderSheet({
+  context,
   approval,
   visible,
   draft,
@@ -93,6 +98,7 @@ export function OrderSheet({
   menuItems,
   onUom,
   onPricing,
+  onDuplicate,
   onTracking,
   allowRate = false,
   allowDiscount = false,
@@ -102,8 +108,11 @@ export function OrderSheet({
   onClear,
   onPlace,
 }: OrderSheetProps) {
-  const { palette } = useAppearance();
+  const { appearance } = useAppearance();
+  const palette = useSellingPalette();
   const locked = readOnly || busy;
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [orderNoteOpen, setOrderNoteOpen] = useState(false);
   const [picker, setPicker] = useState<string | null>(null);
   const byCode = new Map(menuItems?.map(item => [item.item_code,item]));
   const picked = draft.unsent.find(row => row.line_id === picker);
@@ -113,50 +122,56 @@ export function OrderSheet({
 
   return (
     <Modal animationType="slide" onRequestClose={onClose} presentationStyle="pageSheet" visible={visible}>
-      <SafeAreaView edges={["top", "bottom"]} style={[styles.root, { backgroundColor: palette.background }]}>
+      <ThemeProvider theme={restaurantPaperTheme(palette, appearance === "dark")}>
+      <SafeAreaView edges={["top", "bottom"]} style={[styles.root, { backgroundColor: palette.surface }]}>
         {approval ?? <>
-        <PosCartHeader subtitle={title} onBack={onClose} action={draft.unsent.length > 0 && !locked ? (
+        <PosCartHeader subtitle={`${title} · ${draft.unsent.length} ${draft.unsent.length === 1 ? "item" : "items"}`} onBack={onClose} action={draft.unsent.length > 0 && !locked ? (
           <Button compact mode="text" onPress={onClear} textColor={palette.error}>Clear</Button>
         ) : null} />
-        <PosCartBody>
+        <PosCartBody stickyHeader={Boolean(context)}>
+          {context}
           {draft.unsent.length ? (
             draft.unsent.map((line) => (
               <View key={line.line_id} style={[styles.line, { backgroundColor: palette.surface, borderColor: palette.border }]}>
                 <View style={styles.lineTop}>
-                  <View style={styles.lineName}>
+                  <Pressable style={styles.lineName} accessibilityRole="button"
+                    accessibilityLabel={`Expand ${line.item_name}`} accessibilityState={{expanded: expanded === line.line_id}}
+                    onPress={() => setExpanded(expanded === line.line_id ? null : line.line_id)}>
                     <Text style={[styles.itemName, { color: palette.onSurface }]}>{line.item_name}</Text>
+                    <Text numberOfLines={1} style={[styles.meta, { color: palette.onSurfaceMuted }]}>{line.item_code}</Text>
+                  </Pressable>
+                  <IconButton icon={expanded === line.line_id ? "chevron-up" : "chevron-down"}
+                    accessibilityLabel={`Details for ${line.item_name}`} accessibilityState={{ expanded: expanded === line.line_id }}
+                    onPress={() => setExpanded(expanded === line.line_id ? null : line.line_id)} size={18} style={styles.icon} />
+                  <IconButton icon="delete-outline" iconColor={palette.error} disabled={locked}
+                    accessibilityLabel={`Remove ${line.item_name}`} onPress={() => onRemove(line.line_id)} size={18} style={styles.icon} />
+                </View>
+                <View style={styles.controls}>
+                  <View style={styles.stepper}>
+                    <IconButton accessibilityLabel={`Remove one ${line.item_name}`} disabled={locked}
+                      icon={line.qty > 1 ? "minus" : "delete-outline"} iconColor={line.qty > 1 ? palette.onSurface : palette.error}
+                      onPress={() => (line.qty > 1 ? onQty(line.line_id, line.qty - 1) : onRemove(line.line_id))}
+                      size={16} style={[styles.stepButton, { borderColor: palette.border }]} />
+                    <Text style={[styles.qty, { color: palette.onSurface }]}>{line.qty}</Text>
+                    <IconButton accessibilityLabel={`Add one ${line.item_name}`} disabled={locked} icon="plus"
+                      onPress={() => onQty(line.line_id, line.qty + 1)} size={16} style={[styles.stepButton, { borderColor: palette.border }]} />
+                  </View>
                     {(byCode.get(line.item_code)?.uoms?.filter(option => option.conversion_factor > 0).length ?? 0) > 1 ? (
                       <Button compact icon="chevron-down" disabled={locked || checking} accessibilityLabel={`Change selling unit for ${line.item_name}`} onPress={() => setPicker(line.line_id)}>
                         {line.uom || byCode.get(line.item_code)?.uom || "Selling unit"}
                       </Button>
                     ) : line.uom ? <Text variant="bodySmall">{line.uom}</Text> : null}
+                </View>
                     {line.modifiers?.length ? (
                       <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
                         {line.modifiers.map((choice) => choice.label).join(" · ")}
                       </Text>
                     ) : null}
-                  </View>
-                  <View style={styles.stepper}>
-                    <IconButton
-                      accessibilityLabel={`Remove one ${line.item_name}`}
-                      disabled={locked}
-                      icon={line.qty > 1 ? "minus" : "delete-outline"}
-                      iconColor={line.qty > 1 ? undefined : palette.error}
-                      mode="outlined"
-                      onPress={() => (line.qty > 1 ? onQty(line.line_id, line.qty - 1) : onRemove(line.line_id))}
-                      size={16}
-                    />
-                    <Text style={[styles.qty, { color: palette.onSurface }]}>{line.qty}</Text>
-                    <IconButton
-                      accessibilityLabel={`Add one ${line.item_name}`}
-                      disabled={locked}
-                      icon="plus"
-                      mode="outlined"
-                      onPress={() => onQty(line.line_id, line.qty + 1)}
-                      size={16}
-                    />
-                  </View>
-                </View>
+                {line.trackingNeedsReview && <Text accessibilityRole="alert" style={[styles.meta, {color: palette.error}]}>Review batch / serial selection</Text>}
+                {line.note && expanded !== line.line_id ? <Text style={[styles.meta, {color: palette.onSurfaceMuted}]}>{line.note}</Text> : null}
+                {expanded === line.line_id && <View style={[styles.details, { backgroundColor: palette.surfaceContainer }]}>
+                <Button compact icon="content-copy" disabled={locked || checking || !!draft.placement}
+                  onPress={() => onDuplicate(line.line_id)}>Duplicate line</Button>
                 {menuItems && <LineStock key={line.uom + ":" + line.qty} line={line} listed={byCode.get(line.item_code)}
                   posProfile={draft.pos_profile} disabled={locked || checking || !!draft.placement}
                   onApply={value=>onTracking(line.line_id,value)}/>}
@@ -172,6 +187,7 @@ export function OrderSheet({
                   onChangeText={(value) => onNote(line.line_id, value)}
                   value={line.note}
                 />
+                </View>}
               </View>
             ))
           ) : !pendingQuantities?.size ? (
@@ -186,7 +202,13 @@ export function OrderSheet({
             </Text>
           ))}
           {draft.unsent.length ? (
-            <TextInput
+            <View>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: orderNoteOpen }} onPress={() => setOrderNoteOpen(!orderNoteOpen)} style={styles.noteToggle}>
+              <Text style={[styles.meta, {color: palette.onSurface}]}>Order note{(draft.headerEdits.order_note ?? draft.header.order_note) ? " · Added" : ""}</Text>
+              <MaterialCommunityIcons name={orderNoteOpen ? "chevron-up" : "chevron-down"} size={18} color={palette.onSurfaceMuted}/>
+            </Pressable>
+            {orderNoteOpen && <TextInput
+              dense
               disabled={locked}
               label="Order note"
               maxLength={MAX_NOTE_LENGTH}
@@ -194,7 +216,8 @@ export function OrderSheet({
               multiline
               onChangeText={onOrderNote}
               value={draft.headerEdits.order_note ?? draft.header.order_note}
-            />
+            />}
+            </View>
           ) : null}
         </PosCartBody>
         {draft.unsent.length ? (
@@ -206,10 +229,8 @@ export function OrderSheet({
             {invoice ? (
               <>
                 <Row label="Subtotal" value={money(invoice.totals.net_total)} />
-                {taxes.map((row, index) => (
-                  <Row key={`${row.description}-${index}`} label={row.description || "Tax"} value={money(row.tax_amount)} />
-                ))}
-                <Row bold label="Total" value={money(invoice.totals.rounded_total || invoice.totals.grand_total)} />
+                {taxes.length > 0 && <Row label="Taxes" value={money(invoice.totals.total_taxes_and_charges ?? taxes.reduce((sum, row) => sum + Number(row.tax_amount || 0), 0))} />}
+                <Row bold label="Grand total" value={money(invoice.totals.rounded_total || invoice.totals.grand_total)} />
               </>
             ) : (
               <Row label={checking ? "Checking prices…" : "Estimated subtotal"} value={money(localSubtotal)} />
@@ -220,6 +241,8 @@ export function OrderSheet({
               icon="send"
               loading={busy}
               mode="contained"
+              buttonColor={palette.primary}
+              textColor={palette.onPrimary}
               onPress={onPlace}
               style={styles.place}
             >
@@ -234,17 +257,18 @@ export function OrderSheet({
             onSelect={uom => {setPicker(null); if (!checking && uom !== picked.uom) onUom(picked.line_id, uom)}}/>
         )}
       </SafeAreaView>
+      </ThemeProvider>
     </Modal>
   );
 }
 
 function Row({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
-  const { palette } = useAppearance();
-  const style = { color: palette.onSurface, fontFamily: bold ? typography.fontFamily.semibold : typography.fontFamily.regular };
+  const palette = useSellingPalette();
+  const style = { color: bold ? palette.onSurface : palette.onSurfaceMuted, fontSize: bold ? 18 : 12, fontFamily: bold ? typography.fontFamily.semibold : typography.fontFamily.regular };
   return (
     <View style={styles.row}>
       <Text style={[styles.rowText, style]}>{label}</Text>
-      <Text style={[styles.rowText, style]}>{value}</Text>
+      <Text style={[styles.rowText, style, {textAlign: "right", flexShrink: 1, fontVariant: ["tabular-nums"]}]}>{value}</Text>
     </View>
   );
 }
@@ -252,14 +276,19 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
 const styles = StyleSheet.create({
   empty: { alignItems: "center", gap: spacing.xs, paddingVertical: spacing.xxxl },
   itemName: { fontFamily: typography.fontFamily.semibold, fontSize: typography.size.body },
-  line: { borderRadius: radii.lg, borderWidth: 1, gap: spacing.xs, padding: spacing.sm },
+  line: { borderBottomWidth: 1, gap: spacing.xs, paddingVertical: spacing.sm },
+  icon: { margin: 0, width: 44, height: 44 },
+  controls: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing.xs },
+  stepButton: { margin: 0, borderWidth: 1, borderRadius: radii.md, width: 44, height: 44 },
+  details: { padding: spacing.xs, gap: spacing.xs, borderRadius: radii.md },
+  noteToggle: { minHeight: 44, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   lineName: { flex: 1, gap: 2 },
   lineTop: { alignItems: "center", flexDirection: "row", gap: spacing.xs },
   meta: { fontFamily: typography.fontFamily.regular, fontSize: typography.size.small },
   place: { marginTop: spacing.xs },
   qty: { fontFamily: typography.fontFamily.semibold, fontSize: 16, minWidth: 22, textAlign: "center" },
   root: { flex: 1 },
-  row: { flexDirection: "row", justifyContent: "space-between" },
+  row: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm, alignItems: "baseline" },
   rowText: { fontSize: typography.size.body },
   stepper: { alignItems: "center", flexDirection: "row" },
 });

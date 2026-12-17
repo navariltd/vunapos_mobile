@@ -1,4 +1,4 @@
-import { initialPaymentRows, manualPaymentModes, summarizePayments, todayIso } from "@/features/restaurant/logic/payments";
+import { creditPaymentError, initialPaymentRows, manualPaymentModes, summarizePayments, todayIso } from "@/features/restaurant/logic/payments";
 
 const modes = [
   { mode_of_payment: "Cash", type: "Cash", default: true },
@@ -9,6 +9,13 @@ const rules = { total: 6094, precision: 2, allowPartial: false, isCreditSale: fa
 const row = (mode: string, amount: string, reference_no = "", reference_date = "2026-11-20") => ({ mode, amount, reference_no, reference_date });
 
 describe("restaurant payments", () => {
+  it("blocks credit checkout containing manual or gateway money without discarding it", () => {
+    expect(creditPaymentError(true, [], 0)).toBeNull();
+    expect(creditPaymentError(true, [row("Cash", "")], 0)).toBeNull();
+    expect(creditPaymentError(true, [row("Cash", "20")], 0)).toMatch(/cannot collect/);
+    expect(creditPaymentError(true, [], 1)).toMatch(/cannot collect/);
+    expect(creditPaymentError(false, [row("Cash", "20")], 1)).toBeNull();
+  });
   it("starts with the default manual mode covering the bill and skips gateway modes", () => {
     expect(manualPaymentModes(modes as never).map((mode) => mode.mode_of_payment)).toEqual(["Cash", "M-Pesa"]);
     expect(initialPaymentRows(modes as never, 6094, "2026-11-20")).toEqual([row("Cash", "6094")]);

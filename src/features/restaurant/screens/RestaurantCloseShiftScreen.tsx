@@ -1,6 +1,6 @@
 import { router } from "expo-router";
 import { useCallback, useState } from "react";
-import { Modal, StyleSheet, View } from "react-native";
+import { Modal, View } from "react-native";
 import { Button, HelperText, Text } from "react-native-paper";
 
 import { useToast } from "@/components/feedback/ToastProvider";
@@ -12,7 +12,7 @@ import {
 } from "@/features/pos/components/ShiftForm";
 import { ShiftCashDrops } from "@/features/pos/components/ShiftCashDrops";
 import { ShiftDialogSurface } from "@/features/pos/components/ShiftDialogSurface";
-import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
+import { ShiftOverview } from "@/features/pos/components/ShiftOverview";
 import {
   closeShift,
   getClosingPreview,
@@ -23,13 +23,10 @@ import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { formatMoney } from "@/features/restaurant/format";
 import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource";
 import { parseOpeningAmount } from "@/features/restaurant/logic/shift";
-import { useAppearance } from "@/theme/AppearanceProvider";
-import { radii, shiftActionColors, spacing, typography } from "@/theme/tokens";
+import { moreDestinations } from "@/features/restaurant/navigation";
 
 /** Count the drawer per payment mode and close the user's own POS shift. */
 export function RestaurantCloseShiftScreen() {
-  const { palette, appearance } = useAppearance();
-  const actionColors = shiftActionColors[appearance === "dark" ? "dark" : "light"];
   const toast = useToast();
   const restaurant = useRestaurant();
   const fetcher = useCallback(
@@ -92,6 +89,7 @@ export function RestaurantCloseShiftScreen() {
   }
 
   async function close() {
+    if (closing || data.can_close === false) return;
     const result = balances();
     if ("invalid" in result) {
       setError(`Enter a valid counted amount for ${result.invalid}.`);
@@ -118,61 +116,16 @@ export function RestaurantCloseShiftScreen() {
   return (
     <>
       <View style={{ flex: 1, filter: showCounts ? [{ blur: 4 }] : [] }}>
-        <KeyboardAwareFormScroll
-          contentContainerStyle={styles.content}
-          style={{ backgroundColor: palette.background }}
-        >
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <Text style={[styles.title, { color: palette.onSurface }]}>
-              Shift overview
-            </Text>
-            <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
-              {data.opening_entry} · since {data.period_start_date}
-            </Text>
-            <Row label="Invoices" value={String(data.invoice_count)} />
-            <Row label="Sales" value={money(data.grand_total)} />
-          </View>
-          {(data.cash_drop_controls || !!data.cash_drops?.length) && (
-            <ShiftCashDrops
-              preview={data}
-              currency={restaurant.currency}
-              precision={restaurant.currencyPrecision}
-              disabled={closing || preview.isLoading || !!preview.error}
-              onBanked={preview.refresh}
-              onRecorded={(mode) => {
-                setCounted((old) => {
-                  const next = { ...old };
-                  delete next[mode];
-                  return next;
-                });
-                void preview.refresh();
-              }}
-            />
-          )}
-          {preview.error ? (
-            <Button onPress={() => void preview.refresh()}>
-              Refresh shift totals
-            </Button>
-          ) : null}
-          <Button
-            mode="contained"
-            buttonColor={actionColors.background}
-            textColor={actionColors.foreground}
-            labelStyle={{ fontWeight: "700" }}
-            disabled={closing || preview.isLoading || !!preview.error}
-            onPress={() => setShowCounts(true)}
-          >
-            Close shift
-          </Button>
-          <Button onPress={() => router.navigate("/(restaurant)/more")}>
-            Back
-          </Button>
-        </KeyboardAwareFormScroll>
+        <ShiftOverview profile={restaurant.posProfile} preview={data} currency={restaurant.currency} precision={restaurant.currencyPrecision} status={restaurant.shift?.status}
+          onReviewInvoice={moreDestinations(restaurant).sales ? name => router.push({ pathname: "/(restaurant)/more/[page]", params: { page: "invoice", name, doctype: "Sales Invoice" } }) : undefined}
+          loading={preview.isLoading} error={preview.error || error}
+          disabled={closing || preview.isLoading || !!preview.error} refresh={() => void preview.refresh()} close={() => setShowCounts(true)}
+          cashOperations={data.cash_drop_controls || !!data.cash_drops?.length ? <ShiftCashDrops
+            preview={data} currency={restaurant.currency} precision={restaurant.currencyPrecision}
+            disabled={closing || preview.isLoading || !!preview.error} onBanked={preview.refresh}
+            onRecorded={(mode) => { setCounted(old => { const next = { ...old }; delete next[mode]; return next; }); void preview.refresh(); }}
+          /> : null}
+        />
       </View>
       {showCounts && (
         <Modal
@@ -189,7 +142,7 @@ export function RestaurantCloseShiftScreen() {
               title="Close your shift"
               action="Close shift"
               actionLabel="Confirm close shift"
-              disabled={closing || preview.isLoading || !!preview.error}
+              disabled={closing || preview.isLoading || !!preview.error || data.can_close === false}
               onSubmit={() => void close()}
               onDismiss={() => {
                 if (!closing) setShowCounts(false);
@@ -235,30 +188,3 @@ export function RestaurantCloseShiftScreen() {
     </>
   );
 }
-
-function Row({ label, value }: { label: string; value: string }) {
-  const { palette } = useAppearance();
-  return (
-    <View style={styles.row}>
-      <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
-        {label}
-      </Text>
-      <Text style={[styles.meta, { color: palette.onSurface }]}>{value}</Text>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  card: { borderRadius: radii.lg, borderWidth: 1, gap: 6, padding: spacing.md },
-  content: { gap: spacing.sm, padding: spacing.md },
-  meta: {
-    fontFamily: typography.fontFamily.regular,
-    fontSize: typography.size.small,
-  },
-  mode: {
-    fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.body,
-  },
-  row: { flexDirection: "row", justifyContent: "space-between" },
-  title: { fontFamily: typography.fontFamily.semibold, fontSize: 18 },
-});

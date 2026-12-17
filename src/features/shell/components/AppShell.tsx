@@ -1,4 +1,5 @@
-import { PropsWithChildren, useState } from "react";
+import { router } from "expo-router";
+import { PropsWithChildren } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { Screen } from "@/components/layout/Screen";
@@ -9,6 +10,8 @@ import { PosNavigationTab, PosOrderType } from "@/features/pos/types";
 import { useAppearance } from "@/theme/AppearanceProvider";
 
 type AppShellProps = PropsWithChildren<{
+	heldCount?: number;
+	onOpenHeld?: () => void;
 	stockProfile?: string;
 	shiftCashier?: string;
 	activeTab: PosNavigationTab;
@@ -16,13 +19,16 @@ type AppShellProps = PropsWithChildren<{
 	onTabChange: (tab: PosNavigationTab) => void;
 	orderType: PosOrderType;
 	salesEnabled?: boolean;
- customersEnabled?: boolean;
+	customersEnabled?: boolean;
 	allowOrderTypeChange?: boolean;
 	paymentsEnabled?: boolean;
 	showBottomNavigation?: boolean;
+	showHeader?: boolean;
 }>;
 
 export function AppShell({
+	heldCount,
+	onOpenHeld,
 	stockProfile,
 	shiftCashier,
 	activeTab,
@@ -30,43 +36,41 @@ export function AppShell({
 	onOrderTypeChange,
 	onTabChange,
 	orderType,
- salesEnabled,
+	salesEnabled,
 	customersEnabled,
 	allowOrderTypeChange,
 	paymentsEnabled,
 	showBottomNavigation = true,
+	showHeader = true,
 }: AppShellProps) {
 	const { palette } = useAppearance();
-	const [localDataGeneration, setLocalDataGeneration] = useState(0);
-	const [settingsVisible, setSettingsVisible] = useState(false);
 	const rail = useRail();
 	return (
 		<NavigationProvider>
 			<Screen style={{ backgroundColor: palette.background }}>
-				<PosTopBar
-					showMenu={showBottomNavigation}
-					shiftCashier={shiftCashier}
-					settingsVisible={settingsVisible}
-					setSettingsVisible={setSettingsVisible}
-					onLocalDataCleared={() =>
-						setLocalDataGeneration((value) => value + 1)
-					}
-					allowOrderTypeChange={allowOrderTypeChange}
-					onOrderTypeChange={onOrderTypeChange}
-					orderType={orderType}
-				/>
+				{showHeader && (
+					<PosTopBar
+						heldCount={heldCount}
+						onOpenHeld={onOpenHeld}
+						showMenu={showBottomNavigation}
+						shiftCashier={shiftCashier}
+						allowOrderTypeChange={allowOrderTypeChange}
+						onOrderTypeChange={onOrderTypeChange}
+						orderType={orderType}
+						showOrderType={activeTab === "Home"}
+					/>
+				)}
 				<View
 					style={{ flex: 1, flexDirection: rail ? "row-reverse" : "column" }}
 				>
-					<View key={localDataGeneration} style={styles.content}>
-						{children}
-					</View>
+					<View style={styles.content}>{children}</View>
 					{showBottomNavigation ? (
 						<PosBottomNavigation
-							onOpenSettings={() => setSettingsVisible(true)}
+							onOpenSettings={() => router.push("/profile")}
 							stockProfile={stockProfile}
 							activeTab={activeTab}
-							customersEnabled={customersEnabled} salesEnabled={salesEnabled}
+							customersEnabled={customersEnabled}
+							salesEnabled={salesEnabled}
 							onTabChange={onTabChange}
 							paymentsEnabled={paymentsEnabled}
 						/>

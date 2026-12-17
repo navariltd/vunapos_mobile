@@ -28,7 +28,7 @@ const filters: PosInvoiceHistoryFilters = {
 };
 
 describe("PosInvoiceFiltersSheet", () => {
-  it("labels the current-shift choice Yes and No without changing its boolean filter", async () => {
+  it("uses a compact shift switch and preserves exact-match filters under More filters", async () => {
     const onChange = jest.fn();
     const props = {
       filters,
@@ -41,7 +41,17 @@ describe("PosInvoiceFiltersSheet", () => {
     };
     const screen = await render(<PosInvoiceFiltersSheet {...props} />);
 
-    expect(screen.getByText("Yes")).toBeTruthy();
+    expect(screen.getByLabelText("Current shift only").props.value).toBe(true);
+    expect(screen.queryByLabelText("Filter by invoice number")).toBeNull();
+    await fireEvent.press(screen.getByText("More filters"));
+    expect(screen.getByLabelText("Filter by invoice number")).toBeTruthy();
+    expect(screen.getByLabelText("Filter by customer ID")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Apply"));
+    expect(props.onApply).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByText("Clear"));
+    expect(onChange).toHaveBeenCalledWith("status", "");
+    expect(onChange).toHaveBeenCalledWith("currentShift", false);
+    expect(props.onDismiss).not.toHaveBeenCalled();
     await fireEvent(
       screen.getByLabelText("Current shift only"),
       "valueChange",
@@ -55,7 +65,7 @@ describe("PosInvoiceFiltersSheet", () => {
         filters={{ ...filters, currentShift: false }}
       />,
     );
-    expect(screen.getByText("No")).toBeTruthy();
+    expect(screen.getByLabelText("Current shift only").props.value).toBe(false);
     expect(screen.queryByText("On")).toBeNull();
     expect(screen.queryByText("Off")).toBeNull();
   });

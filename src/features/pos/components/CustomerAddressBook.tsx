@@ -67,8 +67,17 @@ export function CustomerAddressBook({
 	const { palette } = useAppearance();
 	return (
 		<View style={{ gap: 8 }}>
+			<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+				<Text style={{ color: palette.onSurface, fontSize: 16, fontWeight: "600" }}>Addresses</Text>
+				{online && details.can_add_address && details.new_address_form && (
+					<Button mode="outlined" icon="plus" textColor={palette.onSurface} contentStyle={{ minHeight: 44 }} style={{ borderColor: palette.border, borderRadius: 8 }} onPress={() => edit({ form: details.new_address_form! })}>
+						Add address
+					</Button>
+				)}
+			</View>
 			{details.addresses?.map((row) => (
-				<View key={row.name}>
+				<View key={row.name} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+					<View style={{ flex: 1 }}>
 					<Text style={{ color: palette.onSurface }}>
 						{row.address_type || row.address_title || row.name}
 						{row.is_default ? " · Primary" : ""}
@@ -76,12 +85,19 @@ export function CustomerAddressBook({
 					<Text style={{ color: palette.onSurfaceMuted }}>
 						{row.formatted_address}
 					</Text>
+					</View>
 					{online && row.can_edit && row.form && (
 						<Button
-							accessibilityLabel={`Edit ${row.name}`}
+							mode="contained-tonal"
+							icon="pencil-outline"
+							textColor={palette.navActive}
+							buttonColor={palette.navSelected}
+							contentStyle={{ minHeight: 44 }}
+              style={{ borderRadius: 8 }}
+              accessibilityLabel={`Edit ${row.name}`}
 							onPress={() => edit({ form: row.form!, row })}
 						>
-							Edit address
+							Edit
 						</Button>
 					)}
 				</View>
@@ -90,11 +106,6 @@ export function CustomerAddressBook({
 				<Text style={{ color: palette.onSurfaceMuted }}>
 					No addresses available.
 				</Text>
-			)}
-			{online && details.can_add_address && details.new_address_form && (
-				<Button onPress={() => edit({ form: details.new_address_form! })}>
-					Add address
-				</Button>
 			)}
 			{draft && (
 				<AddressEditor

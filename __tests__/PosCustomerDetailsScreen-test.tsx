@@ -112,10 +112,11 @@ describe("PosCustomerDetailsScreen", () => {
       posProfile: "POS-001",
     });
     expect(screen.getByText("Example customer")).toBeTruthy();
-    expect(screen.getByText("CUST-001 · Retail")).toBeTruthy();
+    expect(screen.getByText("CUST-001")).toBeTruthy();
     expect(screen.getByText("KES 1,250.00")).toBeTruthy();
     expect(screen.getByText("24")).toBeTruthy();
-    expect(screen.getByText("07/09/2026 10:00:00")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Additional customer information"));
+    expect(screen.getByText(/Last updated: 07\/09\/2026 10:00:00/)).toBeTruthy();
     expect(screen.getByText("+254 700 000 000")).toBeTruthy();
     expect(screen.getByText("customer@example.com")).toBeTruthy();
     expect(
@@ -175,6 +176,28 @@ describe("PosCustomerDetailsScreen", () => {
     );
     expect(screen.queryByText("Example customer")).toBeNull();
     expect(screen.getByText("POS access was revoked.")).toBeTruthy();
+  });
+
+  it("does not turn an unavailable balance into zero", async () => {
+    const current = mockUsePosCustomerDetails({ customer: "CUST-001", posProfile: "POS-001" });
+    mockUsePosCustomerDetails.mockReturnValue({ ...current, data: { ...current.data, balance: null } } as never);
+    const screen = await render(<PosCustomerDetailsScreen customer="CUST-001" onBack={onBack} onStartSale={onStartSale} />);
+    expect(screen.getByText("Unavailable")).toBeTruthy();
+    expect(screen.queryByText("KES 0.00")).toBeNull();
+  });
+
+  it("reveals recent invoices in groups of five without an unbounded list", async () => {
+    const current = mockUsePosCustomerDetails({ customer: "CUST-001", posProfile: "POS-001" });
+    mockUsePosCustomerDetails.mockReturnValue({ ...current, data: { ...current.data, invoices: Array.from({ length: 7 }, (_, i) => ({
+      name: `INV-${i + 1}`, posting_date: "2026-12-16", grand_total: 10, paid_amount: 10, outstanding_amount: 0, status: "Paid",
+    })) } } as never);
+    const screen = await render(<PosCustomerDetailsScreen customer="CUST-001" onBack={onBack} />);
+    expect(screen.getByText("INV-5")).toBeTruthy();
+    expect(screen.queryByText("INV-6")).toBeNull();
+    await fireEvent.press(screen.getByText("Show more invoices"));
+    expect(screen.getByText("INV-7")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Show fewer invoices"));
+    expect(screen.queryByText("INV-6")).toBeNull();
   });
 
   it("returns to the customer directory", async () => {
@@ -322,12 +345,12 @@ describe("PosCustomerDetailsScreen", () => {
     );
 
     expect(screen.getByText("Recent invoices")).toBeTruthy();
-    expect(screen.getAllByText("Paid")).toHaveLength(6);
+    expect(screen.getAllByText("Paid")).toHaveLength(1);
     expect(screen.getByText("Partly Paid")).toBeTruthy();
     expect(screen.getByText("Unpaid")).toBeTruthy();
     expect(screen.getByText("Overdue")).toBeTruthy();
     expect(screen.getByText("Credit Note")).toBeTruthy();
-    expect(screen.getAllByText("KES 120.00")).toHaveLength(7);
+    expect(screen.getAllByText("KES 120.00")).toHaveLength(4);
     await fireEvent.press(
       screen.getByRole("button", { name: "Open customer invoice ACC-SINV-002" }),
     );
@@ -375,10 +398,10 @@ describe("PosCustomerDetailsScreen", () => {
     );
 
     expect(screen.getByText("Recent payments")).toBeTruthy();
-    expect(screen.getByText("Cash")).toBeTruthy();
-    expect(screen.getByText("Unspecified")).toBeTruthy();
+    expect(screen.getByText(/· Cash/)).toBeTruthy();
+    expect(screen.getByText(/· Unspecified/)).toBeTruthy();
     expect(screen.getByText("KES 200.00")).toBeTruthy();
-    expect(screen.getByText("KES 50.00")).toBeTruthy();
+    expect(screen.getByText("Unallocated KES 50.00")).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Open customer payment ACC-PAY-001" }),
     );

@@ -37,7 +37,7 @@ describe("PosCustomerComboBox", () => {
 
   afterEach(async () => cleanup());
 
-  it("filters inline without changing the selected customer until an option is picked", async () => {
+  it("searches inline without changing the selected customer until an option is picked", async () => {
     const screen = await render(
       <PosCustomerComboBox
         accessibilityLabel="Search customers"
@@ -52,7 +52,6 @@ describe("PosCustomerComboBox", () => {
     await fireEvent(input, "focus");
     await fireEvent.changeText(input, "brian");
     expect(onSelect).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText("Select customer Acme Stores")).toBeNull();
     expect(screen.getByLabelText("Select customer Brian Kamau")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Select customer Brian Kamau"));
     expect(onSelect).toHaveBeenCalledWith({
@@ -64,6 +63,14 @@ describe("PosCustomerComboBox", () => {
     });
     expect(screen.queryByLabelText("Select customer Brian Kamau")).toBeNull();
     expect(mockUsePosCustomerSearch).toHaveBeenCalledWith("brian", true, "POS-001");
+  });
+
+  it("preserves server-normalized phone matches instead of filtering them a second time", async () => {
+    const screen = await render(<PosCustomerComboBox accessibilityLabel="Search customers" allowCustomerCreation={false} onSelect={onSelect} />);
+    await fireEvent(screen.getByLabelText("Search customers"), "focus");
+    await fireEvent.changeText(screen.getByLabelText("Search customers"), "+254 700 000 001");
+    expect(screen.getByLabelText("Select customer Acme Stores")).toBeTruthy();
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("floats cart options over following content without changing selection behavior", async () => {

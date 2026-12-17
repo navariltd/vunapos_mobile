@@ -1,4 +1,4 @@
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "react-native-paper";
 
@@ -29,6 +29,7 @@ export function PosUomPickerSheet({
   const { palette } = useAppearance();
   const styles = createStyles(palette);
   const insets = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
 
   return (
     <Modal
@@ -46,9 +47,10 @@ export function PosUomPickerSheet({
           style={styles.backdrop}
         />
         <View
+          testID="uom-picker-panel"
           style={[
             styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+            { paddingBottom: Math.max(insets.bottom, spacing.lg), maxHeight: Math.max(0, height - insets.top - spacing.sm) },
           ]}
         >
           <View style={styles.handle} />
@@ -67,6 +69,7 @@ export function PosUomPickerSheet({
               <Text style={styles.closeButtonLabel}>Close</Text>
             </Pressable>
           </View>
+          <ScrollView testID="uom-options-scroll" style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled">
           {options.map((option) => {
             const active = selectedUom === option.uom;
             return (
@@ -87,6 +90,7 @@ export function PosUomPickerSheet({
               </Pressable>
             );
           })}
+          </ScrollView>
         </View>
       </View>
     </Modal>

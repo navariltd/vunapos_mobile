@@ -1,5 +1,4 @@
-import { act, fireEvent, render } from "@testing-library/react-native";
-import { Alert } from "react-native";
+import { fireEvent, render } from "@testing-library/react-native";
 import storage from "expo-sqlite/kv-store";
 import { ShiftCashDrops } from "@/features/pos/components/ShiftCashDrops";
 import { prepareDrop } from "@/features/pos/cashDrops";
@@ -26,6 +25,7 @@ jest.mock("@/theme/AppearanceProvider", () => ({
 }));
 jest.mock("react-native-safe-area-context", () => ({
 	SafeAreaView: jest.requireActual("react-native").View,
+	useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 
 const preview = {
@@ -57,8 +57,8 @@ test("without movement permission a cashier can see shift history but not record
 			preview={{ ...preview, cash_drop_controls: null }}
 		/>,
 	);
-	expect(ui.queryByText("Record cash drop")).toBeNull();
-	expect(ui.queryByText("Record bank deposit")).toBeNull();
+	expect(ui.queryByText("Cash drop")).toBeNull();
+	expect(ui.queryByText("Bank deposit")).toBeNull();
 	await fireEvent.press(ui.getByText("Show shift drops (1)"));
 	expect(ui.getByText(/DROP-1.*In safe/)).toBeTruthy();
 });
@@ -83,7 +83,6 @@ test("banks multiple cashiers’ handovers with one slip and reuses the original
 		.mocked(postFrappeJsonMethod)
 		.mockRejectedValueOnce(Error("Timeout"))
 		.mockResolvedValueOnce("PAY-1");
-	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
 	const onBanked = jest.fn(),
 		onRecorded = jest.fn();
 	const screen = (
@@ -104,15 +103,18 @@ test("banks multiple cashiers’ handovers with one slip and reuses the original
 		/>
 	);
 	const ui = await render(screen);
-	await fireEvent.press(ui.getByText("Record bank deposit"));
+	await fireEvent.press(ui.getByText("Bank deposit"));
 	await fireEvent.press(await ui.findByRole("checkbox", { name: /DROP-A/ }));
 	await fireEvent.press(ui.getByRole("checkbox", { name: /DROP-B/ }));
 	await fireEvent.changeText(ui.getByDisplayValue(""), " SLIP-1 ");
 	expect(ui.getByText(/2 selected.*30.50/)).toBeTruthy();
-	await fireEvent.press(ui.getByText("Review deposit"));
-	await act(async () => {
-		alert.mock.calls[0][2]?.[1].onPress?.();
-	});
+	await fireEvent.press(ui.getByText("Continue"));
+	expect(postFrappeJsonMethod).not.toHaveBeenCalled();
+	await fireEvent.press(ui.getByLabelText("Cancel cash movement confirmation"));
+	expect(postFrappeJsonMethod).not.toHaveBeenCalled();
+	expect(ui.getByDisplayValue(" SLIP-1 ")).toBeTruthy();
+	await fireEvent.press(ui.getByText("Continue"));
+	await fireEvent.press(ui.getByText("Confirm"));
 	expect(ui.getByText(/Deposit not confirmed/)).toBeTruthy();
 	const original = jest.mocked(postFrappeJsonMethod).mock.calls[0];
 	expect(original).toEqual([
@@ -130,9 +132,7 @@ test("banks multiple cashiers’ handovers with one slip and reuses the original
 	const resumed = await render(screen);
 	await fireEvent.press(resumed.getByText("Review unconfirmed deposit"));
 	await fireEvent.press(resumed.getByText("Retry same deposit"));
-	await act(async () => {
-		alert.mock.calls[1][2]?.[1].onPress?.();
-	});
+	await fireEvent.press(resumed.getByText("Retry"));
 	expect(jest.mocked(postFrappeJsonMethod).mock.calls[1]).toEqual(original);
 	expect(getFrappeMethod).toHaveBeenCalledTimes(1);
 	expect(onBanked).toHaveBeenCalledTimes(1);
@@ -143,7 +143,6 @@ test("retry at zero drawer balance uses the original handover and does not persi
 	const cmd = prepareDrop("Till", "OPEN-1", "15", "Jane", "bag-1", 15, 2);
 	jest.mocked(storage.getItemSync).mockReturnValue(JSON.stringify(cmd));
 	jest.mocked(postFrappeJsonMethod).mockResolvedValue("DROP-1");
-	const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
 	const onRecorded = jest.fn();
 	const ui = await render(
 		<ShiftCashDrops
@@ -159,9 +158,7 @@ test("retry at zero drawer balance uses the original handover and does not persi
 	expect(ui.getByText("Enter the manager PIN.")).toBeTruthy();
 	await fireEvent.changeText(ui.getByDisplayValue(""), "1234");
 	await fireEvent.press(ui.getByText("Retry same drop"));
-	await act(async () => {
-		alert.mock.calls[0][2]?.[1].onPress?.();
-	});
+	await fireEvent.press(ui.getByText("Retry"));
 	expect(postFrappeJsonMethod).toHaveBeenCalledWith(
 		"test-site",
 		"test-session",

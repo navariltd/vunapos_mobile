@@ -22,6 +22,7 @@ type Entry = {
 	retailTab?: PosNavigationTab;
 	restaurantTab?: string;
 	href?:
+		| "/profile"
 		| "/(restaurant)/more/sales"
 		| "/(restaurant)/more/payments"
 		| "/(restaurant)/more/customers"
@@ -113,7 +114,7 @@ export const registry = [
 		Retail: "secondary",
 		Restaurant: "secondary",
 		restaurantTab: "more",
-		href: "/(restaurant)/more",
+		href: "/profile",
 	},
 ] as const satisfies readonly Entry[];
 

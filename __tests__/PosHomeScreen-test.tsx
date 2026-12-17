@@ -17,15 +17,17 @@ jest.mock("@/features/pos/components/PosCartButton", () => ({
 const mockItemMount = jest.fn();
 const mockItemUnmount = jest.fn();
 const mockToastError = jest.fn();
+const mockToastSuccess = jest.fn();
 const mockDismissHomeCustomerOptions = jest.fn();
 jest.mock("@/components/feedback/ToastProvider", () => ({
-  useToast: () => ({ error: mockToastError, success: jest.fn(), info: jest.fn() }),
+  useToast: () => ({ error: mockToastError, success: mockToastSuccess, info: jest.fn() }),
 }));
 jest.mock("@/features/pos/components/PosItemCard", () => ({
   PosItemCard: ({
     imageUrl,
     ignoreStock,
     isAdding,
+    showAddProgress,
     isOffline,
     item,
     onAdd,
@@ -33,6 +35,7 @@ jest.mock("@/features/pos/components/PosItemCard", () => ({
     imageUrl?: string | null;
     ignoreStock?: boolean;
     isAdding?: boolean;
+    showAddProgress?: boolean;
     isOffline?: boolean;
     item: { actual_qty?: number; is_stock_item?: boolean; item_name: string };
     onAdd: (item: { item_name: string }) => void;
@@ -52,6 +55,7 @@ jest.mock("@/features/pos/components/PosItemCard", () => ({
           {isAdding ? `Adding: ${item.item_name}` : `Card: ${item.item_name}`}
         </Text>
         <Text>{`Image: ${imageUrl ?? "none"}`}</Text>
+        {showAddProgress ? <Text>Adding feedback</Text> : null}
       </Pressable>
     );
   },
@@ -288,6 +292,11 @@ describe("PosHomeScreen", () => {
 
     expect(screen.getByLabelText("Search home customers")).toBeTruthy();
     expect(screen.getByTestId("home-customer-options-float")).toBeTruthy();
+    expect(screen.getByTestId("pos-home-catalogue-list").props.stickyHeaderIndices).toEqual([0]);
+    expect(screen.getByTestId("pos-home-catalogue-list").props.removeClippedSubviews).toBe(false);
+    expect(screen.getByTestId("pos-home-catalogue-list").props.contentContainerStyle).toEqual(
+      expect.objectContaining({ paddingBottom: 80 }),
+    );
     expect(screen.getByTestId("pos-home-catalogue-list").props.ListHeaderComponentStyle).toEqual(
       expect.objectContaining({ zIndex: expect.any(Number) }),
     );
@@ -326,9 +335,29 @@ describe("PosHomeScreen", () => {
     const add = jest.fn(() => pending);
     const view = await render(<PosHomeScreen cartItemCount={0} onAddToCart={add} onOpenCart={jest.fn()} />);
     await fireEvent.press(view.getByText("Card: Milk"));
+    expect(view.getByText("Adding feedback")).toBeTruthy();
     await fireEvent.press(view.getByText("Card: Milk"));
     expect(add).toHaveBeenCalledTimes(2);
     await act(async () => release(true));
+  });
+
+  it("ends add feedback after the local edit while still reporting a later pricing rejection", async () => {
+    const item = { item_code: "F61", item_name: "Milk", rate: 100, actual_qty: 10 };
+    mockUsePosItemSearch.mockReturnValue({
+      cachedItems: [item], items: [item], hasLoaded: true, error: null, isLoading: false, reload: jest.fn(),
+    });
+    let rejectPricing!: (error: Error) => void;
+    const pricing = new Promise<boolean>((_, reject) => { rejectPricing = reject; });
+    const add = jest.fn((_item, _currency, onLocalAdded) => {
+      onLocalAdded();
+      return pricing;
+    });
+    const screen = await render(<PosHomeScreen cartItemCount={0} onAddToCart={add} onOpenCart={jest.fn()} />);
+    await fireEvent.press(screen.getByText("Card: Milk"));
+    expect(screen.getByText("Adding feedback")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Adding feedback")).toBeNull());
+    await act(() => rejectPricing(new Error("Insufficient stock")));
+    expect(mockToastError).toHaveBeenCalledWith("Insufficient stock", { title: "Could not add item" });
   });
 
   it("adds catalogue items without asking for a customer first", async () => {
@@ -372,7 +401,8 @@ describe("PosHomeScreen", () => {
       }),
     );
     await fireEvent.press(screen.getByText("Card: Live catalogue item"));
-    expect(onAddToCart).toHaveBeenCalledWith(liveItem, "KES");
+    expect(onAddToCart).toHaveBeenCalledWith(liveItem, "KES", expect.any(Function));
+    expect(mockToastSuccess).not.toHaveBeenCalled();
   });
 
   it.each([false, true])(
@@ -404,7 +434,7 @@ describe("PosHomeScreen", () => {
       const itemLabel = `${hideImages ? "List" : "Card"}: Out-of-stock item`;
 
       await fireEvent.press(screen.getByText(itemLabel));
-      expect(onAddToCart).toHaveBeenCalledWith(stockItem, "KES");
+      expect(onAddToCart).toHaveBeenCalledWith(stockItem, "KES", expect.any(Function));
 
       onAddToCart.mockClear();
       await screen.rerender(<PosHomeScreen {...props} orderType="Invoice" />);
@@ -484,7 +514,7 @@ describe("PosHomeScreen", () => {
     await fireEvent.press(screen.getByLabelText("Search for one item"));
     await fireEvent.press(screen.getByLabelText("Submit item search"));
 
-    expect(onAddToCart).toHaveBeenCalledWith(item, "KES");
+    expect(onAddToCart).toHaveBeenCalledWith(item, "KES", expect.any(Function));
     expect(mockResolveBarcode).not.toHaveBeenCalled();
   });
 
@@ -543,7 +573,7 @@ describe("PosHomeScreen", () => {
     expect(screen.getByText("List: List catalogue item")).toBeTruthy();
     expect(screen.queryByText("Card: List catalogue item")).toBeNull();
     await fireEvent.press(screen.getByText("List: List catalogue item"));
-    expect(onAddToCart).toHaveBeenCalledWith(item, "KES");
+    expect(onAddToCart).toHaveBeenCalledWith(item, "KES", expect.any(Function));
   });
 
   it("keeps the catalogue visible and explains when adding an item fails", async () => {
@@ -627,7 +657,7 @@ describe("PosHomeScreen", () => {
       fireEvent.press(screen.getByLabelText("Search for one item"));
       await Promise.resolve();
     });
-    await waitFor(() => expect(onAddToCart).toHaveBeenCalledWith(item, "KES"));
+    await waitFor(() => expect(onAddToCart).toHaveBeenCalledWith(item, "KES", expect.any(Function)));
     expect(onAddToCart).toHaveBeenCalledTimes(1);
   });
 
@@ -687,8 +717,8 @@ describe("PosHomeScreen", () => {
       }),
     );
     await fireEvent.press(screen.getByLabelText("Select first variant"));
-    expect(onAddToCart).toHaveBeenCalledWith(variant, "KES");
-    expect(onAddToCart).not.toHaveBeenCalledWith(template, "KES");
+    expect(onAddToCart).toHaveBeenCalledWith(variant, "KES", expect.any(Function));
+    expect(onAddToCart).not.toHaveBeenCalledWith(template, "KES", expect.any(Function));
   });
 
   it("requires bundle confirmation before adding the bundle", async () => {
@@ -725,6 +755,7 @@ describe("PosHomeScreen", () => {
     expect(onAddToCart).toHaveBeenCalledWith(
       expect.objectContaining({ item_code: "PACK-001" }),
       "KES",
+      expect.any(Function),
     );
   });
 

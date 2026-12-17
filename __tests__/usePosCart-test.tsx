@@ -44,6 +44,7 @@ jest.mock("@/services/posCache", () => ({
 
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
+import { getCartLineId } from "@/features/pos/cartLineIdentity";
 import { PosSaleCustomer } from "@/features/pos/types";
 import { getVunaMethod } from "@/services/frappeClient";
 
@@ -61,6 +62,73 @@ const item = {
 };
 
 describe("usePosCart", () => {
+  it("duplicates clean rows and edits only the chosen copy through preview, UOM and removal", async () => {
+    mockPreviewVunaMethod.mockImplementation(async (_site, _sid, _method, params) => {
+      const rows = JSON.parse(params.items).map((row: Record<string, unknown>) => ({
+        ...row, item_name: "Stock item", is_stock_item: true, actual_qty: 100, stock_uom: "Nos",
+        conversion_factor: row.uom === "Box" ? 10 : 1,
+        rate: row.uom === "Box" ? 1000 : 125, price_list_rate: row.uom === "Box" ? 1000 : 125,
+        uoms: [{ uom: "Nos", conversion_factor: 1 }, { uom: "Box", conversion_factor: 10 }],
+      }));
+      return { items: rows, taxes: [], totals: { grand_total: 1000 } };
+    });
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001", newItemPosition: "Bottom" }));
+    await act(async () => { await hook.result.current.add({ ...item, actual_qty: 100 }); });
+    const originalId = getCartLineId(hook.result.current.items[0]);
+    await act(async () => { await hook.result.current.updateItemNote(originalId, "Original note"); });
+    await act(async () => { await hook.result.current.updateBatchAllocations(originalId, [{ batch_no: "A", qty: 1 }]); });
+    await act(async () => { await hook.result.current.duplicateItem(originalId); });
+    const copy = hook.result.current.items[1];
+    const copyId = getCartLineId(copy);
+    expect(copyId).not.toBe(originalId);
+    expect(copy.qty).toBe(1);
+    expect(copy.item_note).toBeUndefined();
+    expect(copy.batch_allocations).toBeUndefined();
+    expect(copy.pricing_override).toBeUndefined();
+    expect(hook.result.current.items[0].item_note).toBe("Original note");
+    await act(async () => { await hook.result.current.updateQuantity(copyId, 3); });
+    expect(hook.result.current.items.map(row => row.qty)).toEqual([1, 3]);
+    await act(async () => { await hook.result.current.updateUom(copyId, "Box"); });
+    expect(hook.result.current.items.map(row => row.uom)).toEqual(["Nos", "Box"]);
+    expect(getCartLineId(hook.result.current.items[1])).toBe(copyId);
+    await act(async () => { await hook.result.current.updateItemNote(copyId, "Copy note"); });
+    expect(hook.result.current.items.map(row => row.item_note)).toEqual(["Original note", "Copy note"]);
+    await act(async () => { await hook.result.current.updatePricing(copyId, { type: "discount_percentage", value: 10 }); });
+    expect(hook.result.current.items[0].pricing_override).toBeUndefined();
+    expect(hook.result.current.items[1].pricing_override?.value).toBe(10);
+    await act(async () => { await hook.result.current.updateUom(copyId, "Nos"); });
+    await act(async () => { await hook.result.current.add({ ...item, actual_qty: 100 }); });
+    expect(hook.result.current.items.map(row => row.qty)).toEqual([2, 3]);
+    await act(async () => { await hook.result.current.remove(copyId); });
+    expect(hook.result.current.items).toHaveLength(1);
+    expect(getCartLineId(hook.result.current.items[0])).toBe(originalId);
+  });
+
+  it("checks aggregate stock before duplicating or increasing a duplicate", async () => {
+    mockUseNetworkStatus.mockReturnValue({ connectionStatus: "offline" });
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001", newItemPosition: "Bottom" }));
+    await act(async () => { await hook.result.current.add({ ...item, actual_qty: 2 }); });
+    const id = getCartLineId(hook.result.current.items[0]);
+    await act(async () => { await hook.result.current.duplicateItem(id); });
+    expect(hook.result.current.items).toHaveLength(2);
+    let warning: string | undefined;
+    await act(async () => { warning = await hook.result.current.duplicateItem(id); });
+    expect(warning).toContain("available");
+    await act(async () => { warning = await hook.result.current.updateQuantity(getCartLineId(hook.result.current.items[1]), 2); });
+    expect(warning).toContain("available");
+    expect(hook.result.current.items.map(row => row.qty)).toEqual([1, 1]);
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
+  });
+
+  it("assigns independent identities when a held invoice contains repeated item codes", async () => {
+    const rows = [1, 3].map(qty => ({ ...item, qty, uom: "Nos", actual_qty: 100 }));
+    mockPostVunaMethod.mockResolvedValueOnce({ doctype: "Sales Invoice", name: "INV-1", items: rows, taxes: [], totals: {} });
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.restoreHeldInvoice({ doctype: "Sales Invoice", name: "INV-1" }); });
+    expect(hook.result.current.items).toHaveLength(2);
+    expect(new Set(hook.result.current.items.map(getCartLineId)).size).toBe(2);
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
     mockPosCacheRead.mockResolvedValue(null);
@@ -322,6 +390,7 @@ describe("usePosCart", () => {
   });
 
   it("shows a selected-customer addition immediately while preview runs", async () => {
+    const locallyAdded = jest.fn();
     let resolvePreview!: (value: unknown) => void;
     const pendingPreview = new Promise((resolve) => {
       resolvePreview = resolve;
@@ -336,13 +405,15 @@ describe("usePosCart", () => {
 
     let addPromise!: Promise<boolean | string>;
     await act(async () => {
-      addPromise = hook.result.current.add(item);
+      addPromise = hook.result.current.add(item, undefined, locallyAdded);
       await Promise.resolve();
     });
     expect(hook.result.current.items).toEqual([
       expect.objectContaining({ item_code: "ITEM-001", qty: 1, rate: 125 }),
     ]);
-    expect(hook.result.current.isUpdating).toBe(true);
+    expect(hook.result.current.isUpdating).toBe(false);
+    expect(hook.result.current.isBackgroundRefreshing).toBe(true);
+    expect(locallyAdded).toHaveBeenCalledTimes(1);
 
     resolvePreview({
       items: [
@@ -952,13 +1023,194 @@ describe("usePosCart", () => {
     expect(hook.result.current.isUpdating).toBe(false);
   });
 
+  it("updates quantities immediately and coalesces rapid edits without accepting stale totals", async () => {
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.add(item); });
+    mockPreviewVunaMethod.mockClear();
+    let finishFirst!: (value: unknown) => void;
+    let finishLast!: (value: unknown) => void;
+    mockPreviewVunaMethod
+      .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishLast = resolve; }));
+    const edits: Promise<unknown>[] = [];
+    await act(async () => {
+      edits.push(hook.result.current.updateQuantity(item.item_code, 2));
+      edits.push(hook.result.current.updateQuantity(item.item_code, 3));
+      edits.push(hook.result.current.updateQuantity(item.item_code, 4));
+    });
+    expect(hook.result.current.items[0]).toMatchObject({ qty: 4, amount: 500 });
+    expect(hook.result.current.isUpdating).toBe(false);
+    expect(hook.result.current.needsPricing).toBe(true);
+    expect(hook.result.current.confirmedPreview).toBeNull();
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(1);
+    await act(async () => { finishFirst({ items: [{ ...item, qty: 2 }], taxes: [], totals: {} }); });
+    expect(hook.result.current.items[0].qty).toBe(4);
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(mockPreviewVunaMethod.mock.calls[1][3].items)[0].qty).toBe(4);
+    await act(async () => {
+      finishLast({ items: [{ ...item, qty: 4 }], taxes: [], totals: { grand_total: 500 } });
+      await Promise.all(edits);
+    });
+    expect(hook.result.current.needsPricing).toBe(false);
+    expect(hook.result.current.isBackgroundRefreshing).toBe(false);
+  });
+
+  it("shares one nonblocking preview queue across duplicate, UOM, notes, pricing, tracking and remove", async () => {
+    const preview = (_site: unknown, _sid: unknown, _method: unknown, params: { items: string }) => ({
+      items: JSON.parse(params.items).map((row: Record<string, unknown>) => ({
+        ...row, item_name: "Stock item", is_stock_item: true, actual_qty: 100,
+        rate: 125, price_list_rate: 125, stock_uom: "Nos",
+        uoms: [{ uom: "Nos", conversion_factor: 1 }, { uom: "Box", conversion_factor: 2, rate: 250 }],
+      })),
+      taxes: [], totals: { grand_total: 250 },
+    });
+    mockPreviewVunaMethod.mockImplementation(async (...args) => preview(...args as Parameters<typeof preview>));
+    const hook = await renderHook(() => usePosCart({
+      customer: { customer: "CUST-001", customerName: "Customer" },
+      posProfile: "POS-001", verificationKey: "OPEN-1", newItemPosition: "Bottom",
+    }));
+    await act(async () => { await hook.result.current.add({ ...item, actual_qty: 100 }); });
+    mockPreviewVunaMethod.mockClear();
+    let rejectFirst!: (error: Error) => void;
+    let finishLast!: () => void;
+    mockPreviewVunaMethod
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFirst = reject; }))
+      .mockImplementationOnce((...args) => new Promise(resolve => {
+        finishLast = () => resolve(preview(...args as Parameters<typeof preview>));
+      }));
+    const edits: Promise<unknown>[] = [];
+    await act(async () => { edits.push(hook.result.current.duplicateItem("ITEM-001")); });
+    expect(hook.result.current.items).toHaveLength(2);
+    const copyId = getCartLineId(hook.result.current.items[1]);
+    await act(async () => {
+      edits.push(hook.result.current.updateUom(copyId, "Box"));
+      edits.push(hook.result.current.updateItemNote(copyId, "Keep this"));
+      edits.push(hook.result.current.updatePricing(copyId, { type: "discount_percentage", value: 10 }));
+      edits.push(hook.result.current.updateBatchAllocations(copyId, [{ batch_no: "B", qty: 2 }]));
+      edits.push(hook.result.current.updateSerialAllocations(copyId, [{ serial_no: "S1" }, { serial_no: "S2" }]));
+      edits.push(hook.result.current.remove("ITEM-001"));
+    });
+    expect(hook.result.current.items).toHaveLength(1);
+    expect(hook.result.current.items[0]).toMatchObject({
+      uom: "Box", conversion_factor: 2, rate: 225, amount: 225,
+      item_note: "Keep this", batch_allocations: [{ batch_no: "B", qty: 2 }],
+      serial_allocations: [{ serial_no: "S1" }, { serial_no: "S2" }],
+    });
+    expect(hook.result.current.isUpdating).toBe(false);
+    expect(hook.result.current.needsPricing).toBe(true);
+    expect(hook.result.current.confirmedPreview).toBeNull();
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(1);
+    await act(async () => { rejectFirst(new Error("Insufficient stock")); });
+    // A stale rejection must not restore the basket before the newer edits.
+    expect(hook.result.current.items[0].item_note).toBe("Keep this");
+    expect(hook.result.current.error).toBeNull();
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(2);
+    await act(async () => { finishLast(); await Promise.all(edits); });
+    expect(hook.result.current.needsPricing).toBe(false);
+    expect(hook.result.current.confirmedPreview).not.toBeNull();
+    expect(getCartLineId(hook.result.current.items[0])).toBe(copyId);
+  });
+
+  it("keeps rejected pricing unconfirmed and permits a corrective reset without losing the draft", async () => {
+    const hook = await renderHook(() => usePosCart({
+      customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001",
+    }));
+    await act(async () => { await hook.result.current.add(item); });
+    mockPreviewVunaMethod.mockRejectedValueOnce(new Error("Discount is not permitted"));
+    await act(async () => { await hook.result.current.updatePricing("ITEM-001", { type: "discount_percentage", value: 10 }); });
+    expect(hook.result.current.items[0].qty).toBe(1);
+    expect(hook.result.current.needsPricing).toBe(true);
+    expect(hook.result.current.confirmedPreview).toBeNull();
+    expect(hook.result.current.isUpdating).toBe(false);
+    expect(hook.result.current.error).toBe("Discount is not permitted");
+    await act(async () => { await hook.result.current.updatePricing("ITEM-001"); });
+    expect(hook.result.current.needsPricing).toBe(false);
+    expect(hook.result.current.error).toBeNull();
+  });
+
+  it("preserves a later note when the shared basket fails live stock validation", async () => {
+    const hook = await renderHook(() => usePosCart({
+      customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001",
+    }));
+    await act(async () => { await hook.result.current.add(item); });
+    let rejectQuantity!: (error: Error) => void;
+    mockPreviewVunaMethod
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectQuantity = reject; }))
+      .mockRejectedValueOnce(new Error("Insufficient stock"));
+    let quantity!: Promise<unknown>;
+    let note!: Promise<unknown>;
+    await act(async () => {
+      quantity = hook.result.current.updateQuantity("ITEM-001", 3);
+      note = hook.result.current.updateItemNote("ITEM-001", "Do not lose this");
+    });
+    await act(async () => {
+      rejectQuantity(new Error("Insufficient stock"));
+      await Promise.all([quantity, note]);
+    });
+    expect(hook.result.current.items[0]).toMatchObject({ qty: 3, item_note: "Do not lose this" });
+    expect(hook.result.current.needsPricing).toBe(true);
+    expect(hook.result.current.error).toBe("Insufficient stock");
+    expect(hook.result.current.confirmedPreview).toBeNull();
+    expect(hook.result.current.isUpdating).toBe(false);
+  });
+
+  it("refuses a UOM exceeding available stock without blocking the unchanged sale", async () => {
+    const hook = await renderHook(() => usePosCart({ customer: null, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.add({
+      ...item, uoms: [{ uom: "Box", conversion_factor: 12 }],
+    }); });
+    let warning: string | undefined;
+    await act(async () => { warning = await hook.result.current.updateUom("ITEM-001", "Box"); });
+    expect(warning).toContain("available");
+    expect(hook.result.current.items[0].uom).toBe("Nos");
+    expect(hook.result.current.error).toBeNull();
+  });
+
+  it("rejects excessive local quantities before changing the cart or requesting pricing", async () => {
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.add(item); });
+    mockPreviewVunaMethod.mockClear();
+    let warning: string | undefined;
+    await act(async () => { warning = await hook.result.current.updateQuantity(item.item_code, 100); });
+    expect(warning).toContain("available");
+    expect(hook.result.current.items[0].qty).toBe(1);
+    expect(hook.result.current.error).toBeNull();
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
+  });
+
+  it("restores the previous quantity after a live stock rejection without blocking the valid sale", async () => {
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.add(item); });
+    mockPreviewVunaMethod.mockRejectedValueOnce(new Error("Insufficient stock"));
+    let warning: string | undefined;
+    await act(async () => { warning = await hook.result.current.updateQuantity(item.item_code, 3); });
+    expect(warning).toBe("Insufficient stock");
+    expect(hook.result.current.items[0].qty).toBe(1);
+    expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.needsPricing).toBe(false);
+  });
+
+  it("retains an unpriced quantity edit on network failure for explicit retry", async () => {
+    const hook = await renderHook(() => usePosCart({ customer: { customer: "CUST-001", customerName: "Customer" }, posProfile: "POS-001" }));
+    await act(async () => { await hook.result.current.add(item); });
+    mockPreviewVunaMethod.mockRejectedValueOnce(new Error("Network unavailable"));
+    await act(async () => { await hook.result.current.updateQuantity(item.item_code, 3); });
+    expect(hook.result.current.items[0].qty).toBe(3);
+    expect(hook.result.current.needsPricing).toBe(true);
+    expect(hook.result.current.confirmedPreview).toBeNull();
+    expect(hook.result.current.error).toBe("Network unavailable");
+    await act(async () => { await hook.result.current.retry(); });
+    expect(hook.result.current.items[0].qty).toBe(3);
+    expect(hook.result.current.needsPricing).toBe(false);
+  });
+
   it("restores an offline customer's unpriced draft and confirms it on reconnect", async () => {
     const customer = { customer: "WALK-IN", customerName: "Walk-in" };
     const options = { customer, posProfile: "POS-001", profileCompany: "A", profileWarehouse: "W" };
     mockUseNetworkStatus.mockReturnValue({ connectionStatus: "offline" });
     const hook = await renderHook(() => usePosCart(options));
     await act(async () => {
-      await hook.result.current.add({ ...item, uoms: [{ uom: "Carton", conversion_factor: 12, rate: 1200 }] });
+      await hook.result.current.add({ ...item, actual_qty: 100, uoms: [{ uom: "Carton", conversion_factor: 12, rate: 1200 }] });
       await hook.result.current.updateQuantity(item.item_code, 3);
       await hook.result.current.updateUom(item.item_code, "Carton");
     });
@@ -1241,7 +1493,7 @@ describe("usePosCart", () => {
         return {
           items: [
             {
-              actual_qty: 4,
+              actual_qty: 24,
               allow_negative_stock: false,
               amount: uom === "Box" ? 1200 : 125,
               conversion_factor: uom === "Box" ? 12 : 1,
@@ -1284,7 +1536,7 @@ describe("usePosCart", () => {
       "sid-1",
       "vunapos.api.sales.preview_invoice",
       expect.objectContaining({
-        items: '[{"item_code":"ITEM-001","qty":1,"uom":"Box"}]',
+        items: '[{"item_code":"ITEM-001","qty":1,"conversion_factor":12,"uom":"Box"}]',
       }),
     );
     expect(hook.result.current.items).toEqual([
@@ -1668,7 +1920,7 @@ describe("usePosCart", () => {
       "sid-1",
       "vunapos.api.sales.preview_invoice",
       expect.objectContaining({
-        items: '[{"item_code":"ITEM-001","qty":1,"uom":"Box"}]',
+        items: '[{"item_code":"ITEM-001","qty":1,"conversion_factor":12,"uom":"Box"}]',
       }),
     );
   });

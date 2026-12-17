@@ -8,10 +8,12 @@ jest.mock("react-native-paper", () => ({
 }));
 
 jest.mock("@/features/pos/components/PosCustomerComboBox", () => ({
-  PosCustomerComboBox: require("react").forwardRef(({ accessibilityLabel, invalid, onSelect, selectedCustomer }: { accessibilityLabel: string; invalid?: boolean; onSelect: (customer: { customer: string; customerName: string }) => void; selectedCustomer?: { customerName: string } }, ref: React.Ref<{ dismiss: () => void }>) => {
+  PosCustomerComboBox: require("react").forwardRef(({ borderLabel, accessibilityLabel, invalid, onSelect, selectedCustomer }: { borderLabel?: React.ReactNode; accessibilityLabel: string; invalid?: boolean; onSelect: (customer: { customer: string; customerName: string }) => void; selectedCustomer?: { customerName: string } }, ref: React.Ref<{ dismiss: () => void }>) => {
     const { Pressable, TextInput, View } = require("react-native");
     require("react").useImperativeHandle(ref, () => ({ dismiss: mockDismissCartCustomerOptions }));
-    return <View testID="customer-combobox-input-row" style={{ borderColor: invalid ? "#cc2929" : "#c7c7c7" }}>
+    const palette = require("@/theme/tokens").lightPalette;
+    return <View testID="customer-combobox-input-row" style={{ borderColor: invalid ? palette.error : palette.border }}>
+      {borderLabel}
       <TextInput accessibilityLabel={accessibilityLabel} value={selectedCustomer?.customerName || ""} />
       <Pressable accessibilityLabel="Choose cart customer" onPress={() => onSelect({ customer: "CUST-002", customerName: "Brian Kamau" })} />
     </View>;
@@ -88,7 +90,7 @@ jest.mock("@/components/feedback/ToastProvider", () => ({
 import { PosCartScreen } from "@/features/pos/screens/PosCartScreen";
 import { usePosCustomerLoyalty } from "@/features/pos/hooks/usePosCustomerLoyalty";
 import { usePosItemBatches } from "@/features/pos/hooks/usePosItemBatches";
-import { lightPalette } from "@/theme/tokens";
+import { lightPalette, sellingPalettes } from "@/theme/tokens";
 
 const onBack = jest.fn();
 const onCheckout = jest.fn();
@@ -162,6 +164,24 @@ describe("PosCartScreen", () => {
       keyboardDidHideListener?.();
     });
   }
+
+  it("retains customer selection and a disabled checkout in an empty cart", async () => {
+    const screen = await render(<PosCartScreen
+      allowCustomerCreation={false} currency="KES" error={null} isUpdating={false}
+      items={[]} requiresCustomer={false} onBack={onBack} onCheckout={onCheckout} onClear={onClear}
+      onRemove={onRemove} onRetry={onRetry} onSelectSaleCustomer={onSelectSaleCustomer}
+      onUpdateQuantity={onUpdateQuantity} orderType="Invoice" posProfile="Test"
+      saleCustomer={{ customer: "CUST-001", customerName: "Test customer" }}
+      subtotal={0} taxes={[]} totals={{ grand_total: 0 }} />);
+    expect(screen.getByText("Your cart is empty")).toBeTruthy();
+    expect(screen.getByText("Select a product or scan a barcode to begin.")).toBeTruthy();
+    expect(screen.getByLabelText("Search cart customers")).toBeTruthy();
+    expect(screen.getByTestId("cart-footer")).toBeTruthy();
+    expect(screen.getByText("Grand total")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Checkout" })).toBeDisabled();
+    await fireEvent.press(screen.getByRole("button", { name: "Checkout" }));
+    expect(onCheckout).not.toHaveBeenCalled();
+  });
 
   it("commits an edited quantity when Android hides a still-focused keyboard", async () => {
     const screen = await render(
@@ -335,14 +355,14 @@ describe("PosCartScreen", () => {
     await fireEvent.press(screen.getByLabelText("Remove Stock item from cart"));
     expect(onRemove).toHaveBeenCalledWith("ITEM-001");
 
-    await fireEvent.press(screen.getByLabelText("Proceed to checkout"));
+    await fireEvent.press(screen.getByLabelText("Checkout"));
     expect(onCheckout).toHaveBeenCalledTimes(1);
-    expect(screen.getByLabelText("Proceed to checkout")).toHaveStyle({
-      backgroundColor: lightPalette.onSurface,
+    expect(screen.getByLabelText("Checkout")).toHaveStyle({
+      backgroundColor: sellingPalettes.light.primary,
       paddingHorizontal: 16,
     });
     expect(
-      within(screen.getByTestId("cart-footer")).getByLabelText("Proceed to checkout"),
+      within(screen.getByTestId("cart-footer")).getByLabelText("Checkout"),
     ).toBeTruthy();
 
     expect(screen.queryByLabelText("Use default sale customer")).toBeNull();
@@ -385,9 +405,9 @@ describe("PosCartScreen", () => {
       />,
     );
 
-    expect(screen.queryByText("Available Cartons: 104")).toBeNull();
+    expect(screen.queryByText("Available: 104 Cartons")).toBeNull();
     await fireEvent.press(screen.getByLabelText("View details for Dairy Joy"));
-    expect(screen.getByText("Available Cartons: 104")).toBeTruthy();
+    expect(screen.getByText("Available: 104 Cartons")).toBeTruthy();
     expect(screen.queryByText(/104\.166/)).toBeNull();
     expect(
       screen.getByLabelText("Increase quantity for Dairy Joy").props.accessibilityState,
@@ -569,20 +589,20 @@ describe("PosCartScreen", () => {
       <PosCartScreen {...props} requiresCustomer saleCustomer={null} shippingAddressName="" />,
     );
 
-    const checkoutButton = screen.getByLabelText("Proceed to checkout");
+    const checkoutButton = screen.getByLabelText("Checkout");
     expect(checkoutButton).toHaveStyle({ backgroundColor: lightPalette.disabled });
     await fireEvent.press(checkoutButton);
     expect(onCheckout).not.toHaveBeenCalled();
     expect(screen.getByTestId("customer-combobox-input-row")).toHaveStyle({ borderColor: lightPalette.error });
-    expect(screen.getByTestId("cart-shipping-address-input-row")).toHaveStyle({ borderColor: lightPalette.border });
+    expect(screen.getByTestId("cart-shipping-address-input-row")).toHaveStyle({ borderColor: sellingPalettes.light.border });
     expect(screen.getByText("Select a customer above.")).toBeTruthy();
 
     const customer = { customer: "CUST-001", customerName: "Example customer" };
     await screen.rerender(<PosCartScreen {...props} requiresCustomer={false} saleCustomer={customer} shippingAddressName="" />);
     expect(screen.getByTestId("customer-combobox-input-row")).toHaveStyle({ borderColor: lightPalette.border });
     expect(screen.queryByText("Select a shipping address above.")).toBeNull();
-    expect(screen.getByLabelText("Proceed to checkout")).toHaveStyle({ backgroundColor: lightPalette.onSurface });
-    await fireEvent.press(screen.getByLabelText("Proceed to checkout"));
+    expect(screen.getByLabelText("Checkout")).toHaveStyle({ backgroundColor: sellingPalettes.light.primary });
+    await fireEvent.press(screen.getByLabelText("Checkout"));
     expect(onCheckout).toHaveBeenCalledTimes(1);
 
     await fireEvent(screen.getByLabelText("Search shipping addresses"), "focus");
@@ -590,9 +610,9 @@ describe("PosCartScreen", () => {
     expect(onSelectShippingAddress).toHaveBeenCalledWith("ADDR-001");
     await screen.rerender(<PosCartScreen {...props} requiresCustomer={false} saleCustomer={customer} shippingAddressName="ADDR-001" />);
     expect(screen.queryByText("Select a shipping address above.")).toBeNull();
-    expect(screen.getByTestId("cart-shipping-address-input-row")).toHaveStyle({ borderColor: lightPalette.border });
-    expect(screen.getByLabelText("Proceed to checkout")).toHaveStyle({ backgroundColor: lightPalette.onSurface });
-    await fireEvent.press(screen.getByLabelText("Proceed to checkout"));
+    expect(screen.getByTestId("cart-shipping-address-input-row")).toHaveStyle({ borderColor: sellingPalettes.light.border });
+    expect(screen.getByLabelText("Checkout")).toHaveStyle({ backgroundColor: sellingPalettes.light.primary });
+    await fireEvent.press(screen.getByLabelText("Checkout"));
     expect(onCheckout).toHaveBeenCalledTimes(2);
   });
 
@@ -675,12 +695,12 @@ describe("PosCartScreen", () => {
     await fireEvent.press(
       screen.getByLabelText("Increase quantity for Stock item"),
     );
-    await fireEvent.press(screen.getByLabelText("Proceed to checkout"));
+    await fireEvent.press(screen.getByLabelText("Checkout"));
     const clearButton = screen.getByLabelText("Clear cart");
     expect(screen.getByText("Clear Cart")).toBeTruthy();
     expect(screen.getByTestId("clear-cart-icon")).toBeTruthy();
     expect(StyleSheet.flatten(clearButton.props.style)).toMatchObject({
-      backgroundColor: "#b4232b",
+      backgroundColor: sellingPalettes.light.surface,
       minHeight: 48,
     });
     expect(
@@ -782,7 +802,7 @@ describe("PosCartScreen", () => {
     expect(secondaryActions.getByLabelText("Hold cart")).toBeTruthy();
     expect(secondaryActions.getByLabelText("Clear cart")).toBeTruthy();
     expect(
-      within(screen.getByTestId("cart-footer")).getByLabelText("Proceed to checkout"),
+      within(screen.getByTestId("cart-footer")).getByLabelText("Checkout"),
     ).toBeTruthy();
   });
 
@@ -901,12 +921,12 @@ describe("PosCartScreen", () => {
     expect(screen.getByTestId("cart-customer-label")).toHaveStyle({ fontSize: 12 });
     expect(screen.getByTestId("cart-shipping-address-label")).toHaveStyle({ fontSize: 12 });
     expect(screen.getAllByText("*")).toHaveLength(1);
-    const checkoutButton = screen.getByLabelText("Proceed to checkout");
+    const checkoutButton = screen.getByLabelText("Checkout");
     expect(checkoutButton.props.accessibilityState.disabled).toBe(false);
     expect(checkoutButton).toHaveStyle({
       backgroundColor: lightPalette.disabled,
     });
-    expect(screen.getByText("Proceed to checkout")).toHaveStyle({ color: lightPalette.onSurface });
+    expect(screen.getByText("Checkout")).toHaveStyle({ color: sellingPalettes.light.onSurface });
     await fireEvent.press(checkoutButton);
     expect(onCheckout).not.toHaveBeenCalled();
     expect(screen.getByTestId("customer-combobox-input-row")).toHaveStyle({ borderColor: lightPalette.error });
@@ -1276,7 +1296,7 @@ describe("PosCartScreen", () => {
     );
 
     await fireEvent.press(screen.getByLabelText("View details for Stock item"));
-    expect(screen.getByText("No note added")).toBeTruthy();
+    expect(screen.getByText("Add note")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Edit note for Stock item"));
     await fireEvent.changeText(
       screen.getByLabelText("Note for Stock item"),
@@ -1287,7 +1307,8 @@ describe("PosCartScreen", () => {
     expect(screen.getByText("11/500")).toBeTruthy();
   });
 
-  it("offers profile-permitted manual pricing controls and identifies the cashier audit", async () => {
+  it("offers permitted pricing edits, skips unchanged rates and retains reset", async () => {
+    const duplicate = jest.fn();
     const screen = await render(
       <PosCartScreen
         allowCustomerCreation={false}
@@ -1318,6 +1339,7 @@ describe("PosCartScreen", () => {
         onRetry={onRetry}
         onSelectSaleCustomer={onSelectSaleCustomer}
         onUpdatePricing={onUpdatePricing}
+        onDuplicateItem={duplicate}
         onUpdateQuantity={onUpdateQuantity}
         orderType="Invoice"
         requiresCustomer={false}
@@ -1332,10 +1354,13 @@ describe("PosCartScreen", () => {
     );
 
     await fireEvent.press(screen.getByLabelText("View details for Stock item"));
-    expect(screen.getByText("Manual pricing")).toBeTruthy();
+    expect(screen.queryByText("Manual pricing")).toBeNull();
+    expect(screen.getByLabelText("Apply selling rate for Stock item")).toBeDisabled();
+    await fireEvent.press(screen.getByLabelText("Apply selling rate for Stock item"));
+    expect(onUpdatePricing).not.toHaveBeenCalled();
     expect(
       screen.getByText(
-        "Manual price override: rate set to KES 100.00 · cashier@example.com",
+        "Custom price · rate set to KES 100.00",
       ),
     ).toBeTruthy();
     await fireEvent.changeText(
@@ -1353,6 +1378,8 @@ describe("PosCartScreen", () => {
       screen.getByLabelText("Reset manual price for Stock item"),
     );
     expect(onUpdatePricing).toHaveBeenCalledWith("ITEM-001", undefined);
+    await fireEvent.press(screen.getByLabelText("Duplicate line for Stock item"));
+    expect(duplicate).toHaveBeenCalledWith("ITEM-001");
   });
 
   it("edits and saves quantities from the live batch list for a batch-tracked item", async () => {

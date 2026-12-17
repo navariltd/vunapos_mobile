@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { ActivityIndicator, Searchbar, Text } from "react-native-paper";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, Text } from "react-native-paper";
 
 import { searchCustomers } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
@@ -43,7 +43,10 @@ export function CustomerPickerSheet({
 
   return (
     <Sheet onClose={onClose} title="Choose customer" visible>
-      <Searchbar autoFocus onChangeText={setQuery} placeholder="Name, phone or ID" style={{ backgroundColor: palette.surface }} value={query} />
+      <View style={[styles.searchField, { borderColor: palette.border, backgroundColor: palette.surface }]}>
+        <Text style={[styles.searchLabel, styles.meta, { color: palette.onSurfaceMuted, backgroundColor: palette.surface }]}>Customer</Text>
+        <TextInput accessibilityLabel="Search customers" autoFocus autoCorrect={false} autoCapitalize="none" autoComplete="off" onChangeText={setQuery} placeholder="Name, phone or ID" placeholderTextColor={palette.onSurfaceMuted} style={[styles.searchInput, { color: palette.onSurface }]} value={query} />
+      </View>
       {state.loading ? <ActivityIndicator style={styles.loading} /> : null}
       {state.error ? <Text style={{ color: palette.error }}>{state.error}</Text> : null}
       {!state.loading && !state.error && !state.rows.length ? (
@@ -69,9 +72,12 @@ export function CustomerPickerSheet({
 }
 
 const styles = StyleSheet.create({
+  searchField: { borderWidth: 1, borderRadius: radii.md, marginTop: spacing.sm },
+  searchLabel: { position: "absolute", top: -8, left: 12, paddingHorizontal: 4 },
+  searchInput: { minHeight: 48, paddingHorizontal: spacing.md, fontFamily: typography.fontFamily.regular, fontSize: typography.size.body },
   loading: { padding: spacing.md },
   meta: { fontFamily: typography.fontFamily.regular, fontSize: typography.size.small },
   name: { fontFamily: typography.fontFamily.semibold, fontSize: typography.size.body },
-  row: { borderRadius: radii.md, borderWidth: 1, padding: spacing.sm },
+  row: { borderBottomWidth: StyleSheet.hairlineWidth, minHeight: 48, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm },
   text: { gap: 2 },
 });

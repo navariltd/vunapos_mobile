@@ -1,6 +1,6 @@
 import { ReactNode, useCallback, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { ActivityIndicator, Text } from "react-native-paper";
+import { ActivityIndicator, List, Text } from "react-native-paper";
 
 import { getKitchenTicket } from "@/features/restaurant/api/restaurantApi";
 import { TicketTimings } from "@/features/restaurant/components/KitchenVisibility";
@@ -46,9 +46,10 @@ export function KitchenTicketSheet({
 
   return (
     <Sheet
+      maxWidth={520}
       description={ticket ? `${ticket.station_label} · ${ticket.table_labels ? `Table ${ticket.table_labels} · ` : ""}${ticket.service_type ?? ""}` : "Kitchen ticket"}
       onClose={onClose}
-      title={active}
+      title="Kitchen ticket"
       visible
     >
       {!ticket ? (
@@ -64,10 +65,10 @@ export function KitchenTicketSheet({
               <Text style={[styles.statusText, { color: palette.onSurface }]}>{ticket.status}</Text>
             </View>
             <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
-              Sent by {ticket.sent_by_name || ticket.sent_by}
-              {ticket.waiter_name || ticket.waiter ? ` · Waiter ${ticket.waiter_name || ticket.waiter}` : ""}
+              {ticket.waiter_name || ticket.waiter ? `Waiter: ${ticket.waiter_name || ticket.waiter}` : ticket.sent_by_name || ticket.sent_by}
             </Text>
           </View>
+          <Text style={[styles.meta,{color:palette.onSurfaceMuted}]}>{active}</Text>
           {ticket.production_completed_at_billing ? (
             <Text style={[styles.notice, { backgroundColor: palette.warningSurface, color: palette.warning }]}>
               Production was completed at billing. Stock has already moved.
@@ -96,7 +97,7 @@ export function KitchenTicketSheet({
               const progress = lineProgress(line);
               const addons = ticket.items.filter((row) => row.parent_line_id === line.line_id);
               return (
-                <View key={line.line_id} style={[styles.line, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+                <View key={line.line_id} style={[styles.line, { borderColor: palette.border }]}>
                   <Text style={[styles.item, { color: palette.onSurface }]}>
                     {quantity(line.qty)} × {line.item_name}
                     {line.temporary_routing ? "  · routed for this round" : ""}
@@ -110,15 +111,18 @@ export function KitchenTicketSheet({
                     </Text>
                   ))}
                   {line.note ? <Text style={[styles.meta, { color: palette.onSurface }]}>“{line.note}”</Text> : null}
-                  {progress ? <Text style={[styles.meta, { color: palette.primary }]}>{progress}</Text> : null}
+                  {progress ? <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>{progress}</Text> : null}
                 </View>
               );
             })}
           {renderActions ? renderActions(ticket, result.refresh) : null}
+          <List.Accordion title="Ticket information" style={{backgroundColor:palette.background,borderTopWidth:1,borderColor:palette.border,paddingVertical:0}} titleStyle={{fontSize:typography.size.small,color:palette.onSurface}}>
+            <Text style={[styles.meta,{color:palette.onSurfaceMuted}]}>{ticket.sales_order}</Text>
+            <Text style={[styles.meta,{color:palette.onSurfaceMuted}]}>Sent by {ticket.sent_by_name || ticket.sent_by}</Text>
+          </List.Accordion>
           <TicketTimings key={ticket.name} ticket={ticket} />
           {ticket.actions?.length ? (
-            <View style={styles.history}>
-              <Text style={[styles.item, { color: palette.onSurface }]}>History</Text>
+            <List.Accordion key={ticket.name} title="Preparation activity" expanded={ticket.actions.some(row=>row.outcome==="Failed") ? true : undefined} style={{backgroundColor:palette.background,borderTopWidth:1,borderColor:palette.border,paddingVertical:0}} titleStyle={{fontSize:typography.size.small,color:palette.onSurface}}>
               {ticket.actions.map((row) => (
                 <Text key={row.name} style={[styles.meta, { color: row.outcome === "Failed" ? palette.error : palette.onSurfaceMuted }]}>
                   {row.occurred_at.slice(11, 16)} · {row.action}: {row.from_status} → {row.to_status} · {row.actor}
@@ -126,7 +130,7 @@ export function KitchenTicketSheet({
                   {row.error_message ? ` · ${row.error_message}` : ""}
                 </Text>
               ))}
-            </View>
+            </List.Accordion>
           ) : null}
         </>
       )}
@@ -137,7 +141,7 @@ export function KitchenTicketSheet({
 const styles = StyleSheet.create({
   history: { gap: 4, marginTop: spacing.xs },
   item: { fontFamily: typography.fontFamily.semibold, fontSize: typography.size.body },
-  line: { borderRadius: radii.md, borderWidth: 1, gap: 2, padding: spacing.sm },
+  line: { borderTopWidth: 1, gap: 4, paddingVertical: spacing.sm },
   link: { fontFamily: typography.fontFamily.medium, fontSize: typography.size.small },
   loading: { padding: spacing.lg },
   meta: { fontFamily: typography.fontFamily.regular, fontSize: typography.size.small },

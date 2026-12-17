@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { View } from "react-native";
-import { ActivityIndicator, Button, Text } from "react-native-paper";
+import { ActivityIndicator, Button, List, Text } from "react-native-paper";
 import { getItemsToPrepare } from "@/features/restaurant/api/restaurantApi";
 import { Sheet } from "@/features/restaurant/components/Sheet";
 import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
@@ -8,7 +8,8 @@ import { useNow } from "@/features/restaurant/hooks/useNow";
 import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource";
 import { duration, elapsed, stages } from "@/features/restaurant/logic/kitchenTiming";
 import type { KitchenTicketDTO } from "@/features/restaurant/types";
-import { spacing } from "@/theme/tokens";
+import { spacing, typography } from "@/theme/tokens";
+import { useAppearance } from "@/theme/AppearanceProvider";
 
 export function PreparationSheet({ station, label, onClose }: { station: string | null; label: string; onClose: () => void }) {
   const { connection, posProfile } = useRestaurant();
@@ -28,14 +29,12 @@ export function PreparationSheet({ station, label, onClose }: { station: string 
 }
 
 export function TicketTimings({ ticket }: { ticket: KitchenTicketDTO }) {
+  const {palette}=useAppearance();
   const [expanded, setExpanded] = useState(false);
   const now = useNow(15000, "absolute");
   const timing = ticket.timing;
   if (!timing?.stages) return null;
-  return <View>
-    <Button accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} icon="timer-outline">
-      {expanded ? "Hide stage timings" : "Stage timings"}
-    </Button>
+  return <List.Accordion title="Kitchen timings" expanded={expanded} onPress={()=>setExpanded(!expanded)} style={{backgroundColor:palette.background,borderTopWidth:1,borderColor:palette.border,paddingVertical:0}} titleStyle={{fontSize:typography.size.small,color:palette.onSurface}}>
     {expanded && timing.stages.map(row => {
       const batches = timing.batches?.filter(batch => batch.stage === row.stage) ?? [];
       return <View key={row.stage} style={{ paddingVertical: spacing.xs }}>
@@ -48,5 +47,5 @@ export function TicketTimings({ ticket }: { ticket: KitchenTicketDTO }) {
         })}
       </View>;
     })}
-  </View>;
+  </List.Accordion>;
 }

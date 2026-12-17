@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import { Pressable, StyleSheet, View, useWindowDimensions } from "react-native";
-import { ActivityIndicator, Button, HelperText, Switch, Text, TextInput } from "react-native-paper";
+import { ActivityIndicator, Button, HelperText, IconButton, Switch, Text, TextInput } from "react-native-paper";
 
 import { checkoutSession, previewSessionBill, recordWalkout } from "@/features/restaurant/api/restaurantApi";
 import { VisitGateway } from "./VisitGateway";
@@ -114,23 +114,23 @@ export function BillSheet({
 
   return (
     <Sheet
+      maxWidth={520}
       description={`${session.name} · ${session.customer_name}`}
       footer={
-        <>
-          <Button icon="refresh" disabled={gatewayBusy} onPress={() => void preview.refresh()}>
-            Refresh
-          </Button>
+        <View style={{flex:1,flexDirection:"row",alignItems:"center",gap:spacing.sm}}>
+          <IconButton icon="refresh" accessibilityLabel="Refresh bill" disabled={gatewayBusy || preview.isLoading} onPress={() => void preview.refresh()}/>
           {restaurant.canTakePayment ? (
             <Button
               disabled={bill.can_checkout === false || blocked || !restaurant.shiftReady || !!output.working}
               icon="cash-register"
               mode="contained"
+              style={{flex:1}}
               onPress={() => setPaying(true)}
             >
               Checkout
             </Button>
           ) : null}
-        </>
+        </View>
       }
       onClose={gatewayBusy ? () => undefined : onClose}
       title="Unpaid bill"
@@ -152,15 +152,15 @@ export function BillSheet({
       </View>
       {session.status === "Open" && bill.fingerprint && (!points || !!bill.gateway_links?.length) ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-          <Button icon="printer" disabled={!!output.working || preview.isLoading} loading={output.working === "print"}
+          <Button mode="outlined" textColor={palette.onSurface} style={{flexGrow:1}} icon="printer" disabled={!!output.working || preview.isLoading} loading={output.working === "print"}
             onPress={() => void output.unpaidBill(session.name, bill.fingerprint, "print", preview.refresh)}>Print bill</Button>
-          <Button icon="share-variant" disabled={!!output.working || preview.isLoading} loading={output.working === "share"}
+          <Button mode="outlined" textColor={palette.onSurface} style={{flexGrow:1}} icon="share-variant" disabled={!!output.working || preview.isLoading} loading={output.working === "share"}
             onPress={() => void output.unpaidBill(session.name, bill.fingerprint, "share", preview.refresh)}>Share PDF</Button>
         </View>
       ) : null}
       {output.error ? <HelperText type="error">{output.error}</HelperText> : null}
       {restaurant.canTakePayment && bill.can_record_walkout && bill.session.status === "Open" &&
-        <Button disabled={!restaurant.shiftReady || blocked || !!points || !!output.working || !walkoutAllowed(bill)}
+        <Button compact textColor={palette.error} labelStyle={{fontSize:typography.size.small}} style={{alignSelf:"flex-end"}} disabled={!restaurant.shiftReady || blocked || !!points || !!output.working || !walkoutAllowed(bill)}
           onPress={() => setWalkout(bill)}>Record walkout</Button>}
       {bill.checkout_block_reason ? (
         <Text style={[styles.notice, { backgroundColor: palette.warningSurface, color: palette.warning }]}>{bill.checkout_block_reason}</Text>
@@ -417,17 +417,17 @@ function TotalRow({ label, value, bold }: { label: string; value: string; bold?:
   const { palette } = useAppearance();
   const font = bold ? typography.fontFamily.semibold : typography.fontFamily.regular;
   return (
-    <View style={styles.totalRow}>
-      <Text style={{ color: palette.onSurface, fontFamily: font }}>{label}</Text>
-      <Text style={{ color: palette.onSurface, fontFamily: font }}>{value}</Text>
+    <View style={[styles.totalRow, bold && {borderTopWidth:1,borderColor:palette.border,paddingTop:spacing.sm,marginTop:spacing.xs}]}>
+      <Text style={{ flex:1, color: bold ? palette.onSurface : palette.onSurfaceMuted, fontFamily: font, fontSize:bold ? 18 : typography.size.small }}>{label}</Text>
+      <Text style={{ flexShrink:1,textAlign:"right",fontVariant:["tabular-nums"],color: bold ? palette.onSurface : palette.onSurfaceMuted, fontFamily: font, fontSize:bold ? 18 : typography.size.small }}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  amount: { fontFamily: typography.fontFamily.medium, fontSize: typography.size.body },
+  amount: { flexShrink:1, textAlign:"right",fontVariant:["tabular-nums"],fontFamily: typography.fontFamily.medium, fontSize: typography.size.small },
   flex: { flex: 1 },
-  item: { flex: 1, fontFamily: typography.fontFamily.medium, fontSize: typography.size.body },
+  item: { flex: 1, fontFamily: typography.fontFamily.medium, fontSize: typography.size.small },
   loading: { padding: spacing.lg },
   notice: { borderRadius: radii.md, overflow: "hidden", padding: spacing.sm },
   payment: { borderRadius: radii.lg, borderWidth: 1, gap: spacing.xs, padding: spacing.sm },
@@ -436,6 +436,6 @@ const styles = StyleSheet.create({
   reference: { flexDirection: "row", gap: spacing.xs },
   row: { flexDirection: "row", gap: spacing.xs },
   switchRow: { alignItems: "center", flexDirection: "row" },
-  totalRow: { flexDirection: "row", justifyContent: "space-between" },
+  totalRow: { flexDirection: "row", justifyContent: "space-between", gap:spacing.sm },
   totals: { borderTopWidth: 1, gap: 4, marginTop: spacing.xs, paddingTop: spacing.xs },
 });

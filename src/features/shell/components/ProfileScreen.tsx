@@ -26,6 +26,8 @@ import { radii, spacing, typography } from "@/theme/tokens";
 type ProfileScreenProps = {
 	bootstrap?: PosBootstrapData | null;
 	displayName?: string;
+	contextLabel?: string;
+	contextFields?: { label: string; value?: string | null }[];
 	onClose: () => void;
 	onSignOut?: () => Promise<void>;
 };
@@ -34,6 +36,8 @@ type ProfileScreenProps = {
 export function ProfileScreen({
 	bootstrap,
 	displayName,
+	contextLabel,
+	contextFields,
 	onClose,
 	onSignOut,
 }: ProfileScreenProps) {
@@ -157,6 +161,7 @@ export function ProfileScreen({
 								{profile.name}
 							</Text>
 						) : null}
+						{contextLabel ? <Text style={[styles.subtitle, { color: palette.onSurfaceMuted }]}>{contextLabel}</Text> : null}
 					</View>
 				</View>
 
@@ -195,6 +200,7 @@ export function ProfileScreen({
 									{ label: "Warehouse", value: profile?.warehouse },
 								]}
 							/>
+							{contextFields?.length ? <ProfileInformation title="Restaurant" fields={contextFields} /> : null}
 							<View
 								style={{
 									borderTopWidth: StyleSheet.hairlineWidth,

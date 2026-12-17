@@ -72,6 +72,21 @@ describe("ProfileScreen", () => {
 		expect(mockSetPreference).toHaveBeenCalledWith("dark");
 	});
 
+	it("adds restaurant context to the shared settings without a second profile layout", async () => {
+		const screen = await render(<ProfileScreen onClose={onClose} onSignOut={onSignOut}
+			contextLabel="Kitchen User" contextFields={[
+				{ label: "Restaurant", value: "QA Restaurant" },
+				{ label: "Branch", value: "A long branch name that should wrap" },
+				{ label: "Shift", value: "Not required" },
+			]} />);
+		await fireEvent.press(screen.getByLabelText("POS configuration"));
+		expect(screen.getByText("QA Restaurant")).toBeTruthy();
+		expect(screen.getByText("Not required")).toBeTruthy();
+		expect(screen.getByText("A long branch name that should wrap")).toBeTruthy();
+		await fireEvent.press(screen.getByLabelText("Sign out"));
+		expect(onSignOut).not.toHaveBeenCalled();
+	});
+
 	it("requires confirmation before signing out", async () => {
 		const screen = await render(
 			<ProfileScreen

@@ -14,7 +14,7 @@ import { getMenu, getSession, getTemplateVariants, searchCustomers } from "@/fea
 import { PosPriceListPickerSheet } from "@/features/pos/components/PosPriceListPickerSheet";
 import { restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
 import { BillSheet } from "@/features/restaurant/components/BillSheet";
-import { ChipRow } from "@/features/restaurant/components/ChipRow";
+import { useRestaurantHeaderMode } from "@/features/restaurant/components/RestaurantHeaderMode";
 import { CustomerPickerSheet } from "@/features/restaurant/components/CustomerPickerSheet";
 import { KitchenTicketSheet } from "@/features/restaurant/components/KitchenTicketSheet";
 import { KitchenRoutingSheet } from "@/features/restaurant/components/KitchenRoutingSheet";
@@ -149,6 +149,16 @@ export function RestaurantSellScreen() {
     setQuery("");toast.success("KRA PIN added to this visit.");return null;
   }
   const readOnly = Boolean(session && session.status !== "Open");
+  useRestaurantHeaderMode(draft ? {
+    label: "Service mode", value: serviceType?.name || "",
+    options: sell.serviceTypes.map(row => ({ value: row.name, label: row.service_type_name })),
+    disabled: Boolean(session) || sell.busy || sell.checking,
+    onChange: key => {
+      const next = sell.serviceTypes.find(row => row.name === key);
+      if (!next || session || sell.busy || sell.checking) return;
+      sell.chooseServiceType(next); setCategory(""); setPickingTable(Boolean(next.requires_table));
+    },
+  } : null);
   const precision = restaurant.currencyPrecision;
   const currency = session?.currency || restaurant.currency;
 
@@ -372,6 +382,19 @@ export function RestaurantSellScreen() {
     }
   }
 
+  const guestIdentity = (serviceType?.requires_table && <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 4, paddingHorizontal: spacing.md }}>
+          <View style={{ flex: 1, minWidth: 100 }}>
+            <Text numberOfLines={2} style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>{session?.customer_name || sell.header?.customer_name || "Customer"}</Text>
+            {session && <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>Waiter: {session.waiter_name || session.waiter}</Text>}
+          </View>
+          <View style={styles.guests}>
+            <Text style={{ color: palette.onSurfaceMuted, fontSize: 12 }}>Guests</Text>
+            <IconButton accessibilityLabel="One guest fewer" disabled={readOnly || visit.busy || guests <= 0} icon="minus" onPress={() => changeGuests(-1)} size={16} style={{ width: 44, height: 44, margin: 0 }} />
+            <Text accessibilityLabel={`${guests} guests`} style={{ color: palette.onSurface, fontVariant: ["tabular-nums"] }}>{guests}</Text>
+            <IconButton accessibilityLabel="One more guest" disabled={readOnly || visit.busy} icon="plus" onPress={() => changeGuests(1)} size={16} style={{ width: 44, height: 44, margin: 0 }} />
+          </View>
+        </View>);
+
   const cartContext = (
     <View style={{ gap: spacing.xs }}>
           <Pressable
@@ -386,26 +409,6 @@ export function RestaurantSellScreen() {
               {session?.customer_name ?? sell.header?.customer_name ?? "Customer"}
             </Text>
           </Pressable>
-          <View style={styles.guests}>
-            <Text style={[styles.contextText, { color: palette.onSurfaceMuted, marginRight: "auto" }]}>Guests</Text>
-            <IconButton
-              accessibilityLabel="One guest fewer"
-              disabled={readOnly || visit.busy || guests <= 0}
-              icon="minus"
-              onPress={() => changeGuests(-1)}
-              size={14}
-            />
-            <Text style={[styles.contextText, { color: palette.onSurface }]}>
-              <MaterialCommunityIcons name="account-multiple-outline" size={14} /> {guests}
-            </Text>
-            <IconButton
-              accessibilityLabel="One more guest"
-              disabled={readOnly || visit.busy}
-              icon="plus"
-              onPress={() => changeGuests(1)}
-              size={14}
-            />
-          </View>
       {customerOpen ? (
         <CustomerPickerSheet
           onClose={() => setCustomerOpen(false)}
@@ -422,22 +425,6 @@ export function RestaurantSellScreen() {
   return (
     <View style={styles.root}>
       <View style={[styles.context, { backgroundColor: palette.surface, borderBottomColor: palette.borderSubtle }]}>
-        <ChipRow
-          accessibilityLabel="Service type"
-          activeKey={serviceType?.name ?? null}
-          chips={sell.serviceTypes.map((row) => ({
-            key: row.name,
-            label: row.service_type_name,
-            disabled: Boolean(session) && row.name !== serviceType?.name,
-          }))}
-          onChange={(key) => {
-            const next = sell.serviceTypes.find((row) => row.name === key);
-            if (!next || session) return;
-            sell.chooseServiceType(next);
-            setCategory("");
-            setPickingTable(Boolean(next.requires_table));
-          }}
-        />
         <View style={styles.contextRow}>
           {serviceType?.requires_table ? (
             <Pressable
@@ -453,6 +440,7 @@ export function RestaurantSellScreen() {
             </Pressable>
           ) : null}
         </View>
+        {guestIdentity}
         {session ? (
           // More actions than fit a phone's width: the row scrolls sideways.
           <ScrollView contentContainerStyle={styles.actionRow} horizontal showsHorizontalScrollIndicator={false} style={styles.actionScroller}>
@@ -531,16 +519,9 @@ export function RestaurantSellScreen() {
               accessibilityLabel="Change restaurant price list" onPress={()=>setPriceListsOpen(true)}>
               Price list: {sell.priceList || "Automatic"}
             </Button>}
-            {menu.menu?.categories.length ? (
-              <ChipRow
-                accessibilityLabel="Menu categories"
-                activeKey={category}
-                chips={[{ key: "", label: "All" }, ...menu.menu.categories.map((row) => ({ key: row.item_group, label: row.label }))]}
-                onChange={setCategory}
-              />
-            ) : null}
             <ProgressBar indeterminate style={styles.progress} visible={menu.isStale} />
             <PosItemSearch onChangeText={setQuery} placeholder="Search the menu" value={query}
+              itemGroupFilter={{ value: category, onChange: setCategory, options: (menu.menu?.categories || []).map(row => ({ value: row.item_group, label: row.label })) }}
               scanLabel="Scan receipt KRA PIN" onScanBarcode={canScanPin?()=>setScanPin(true):undefined}
               onSubmit={()=>{if(canScanPin&&receiptPin(query))void acceptScan(query).then(error=>{if(error)toast.warning(error)})}}/>
             {scanPin&&<PosBarcodeScannerModal visible receiptMode onClose={()=>setScanPin(false)} onScan={acceptScan}/>}
@@ -683,6 +664,7 @@ export function RestaurantSellScreen() {
       ) : null}
       {session ? (
         <RoundsSheet
+          identity={guestIdentity}
           busy={visit.busy}
           canCancel={!readOnly && !session.rounds.some((round) => round.status !== "Cancelled")}
           currency={currency}

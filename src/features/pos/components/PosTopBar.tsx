@@ -1,8 +1,7 @@
 import { router } from "expo-router";
 import { NavigationMenuButton } from "@/features/shell/components/NavigationMenu";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { useState } from "react";
-import { Menu } from "react-native-paper";
+import { HeaderModeSelector } from "@/features/shell/components/HeaderModeSelector";
 import {
 	Pressable,
 	StyleSheet,
@@ -39,11 +38,6 @@ export function PosTopBar({
 }: PosTopBarProps) {
 	const { palette } = useAppearance();
 	const { width } = useWindowDimensions();
-	const [orderMenuVisible, setOrderMenuVisible] = useState(false);
-
-	function selectOrderType(nextOrderType: PosOrderType) {
-		onOrderTypeChange(nextOrderType);
-	}
 
 	return (
 		<View
@@ -95,55 +89,9 @@ export function PosTopBar({
 				</Pressable>
 			) : null}
 			{showMenu && showOrderType ? (
-				<Menu
-					visible={orderMenuVisible}
-					onDismiss={() => setOrderMenuVisible(false)}
-					anchor={
-						<Pressable
-							accessibilityRole="button"
-							accessibilityLabel={`Order type: ${orderType}`}
-							accessibilityState={{
-								disabled: allowOrderTypeChange === false,
-								expanded: orderMenuVisible,
-							}}
-							disabled={allowOrderTypeChange === false}
-							onPress={() => setOrderMenuVisible(true)}
-							style={[
-								styles.orderType,
-								{
-									borderColor: palette.border,
-									backgroundColor: palette.surfaceContainer,
-								},
-							]}
-						>
-							<Text
-								style={{
-									color: palette.onSurface,
-									fontSize: 14,
-									fontWeight: "500",
-								}}
-							>
-								{orderType}
-							</Text>
-							<MaterialCommunityIcons
-								name="chevron-down"
-								size={20}
-								color={palette.onSurfaceMuted}
-							/>
-						</Pressable>
-					}
-				>
-					{(["Invoice", "Order"] as const).map((option) => (
-						<Menu.Item
-							key={option}
-							title={option}
-							onPress={() => {
-								setOrderMenuVisible(false);
-								selectOrderType(option);
-							}}
-						/>
-					))}
-				</Menu>
+				<HeaderModeSelector label="Order type" value={orderType} disabled={allowOrderTypeChange === false}
+					options={["Invoice", "Order"].map(value => ({ value, label: value }))}
+					onChange={value => onOrderTypeChange(value as PosOrderType)} />
 			) : shiftCashier ? (
 				<Text
 					numberOfLines={1}

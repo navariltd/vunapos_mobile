@@ -139,8 +139,7 @@ describe("restaurant Sell screen", () => {
     expect(screen.queryByLabelText("One more guest")).toBeNull();
     await fireEvent.press(await screen.findByLabelText("Cart, 1 items"));
     expect(screen.getByLabelText("Choose customer")).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText("One more guest"));
-    expect(draftStore.getState().draft?.headerEdits.pax).toBe(1);
+    expect(screen.queryByLabelText("One more guest")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Expand Beef Burger"));
     expect(screen.queryByLabelText("Edit price for Beef Burger")).toBeNull();
     expect(screen.getByText("Duplicate line")).toBeTruthy();

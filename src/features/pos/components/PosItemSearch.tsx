@@ -3,8 +3,10 @@ import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { useSellingPalette } from "@/theme/useSellingPalette";
 import { radii, spacing, typography } from "@/theme/tokens";
+import { ItemGroupSelector, type ItemGroupFilter } from "./ItemGroupSelector";
 
 type PosItemSearchProps = {
+  itemGroupFilter?: ItemGroupFilter;
   compact?: boolean;
   onChangeText: (value: string) => void;
   onScanBarcode?: () => void;
@@ -16,6 +18,7 @@ type PosItemSearchProps = {
 };
 
 export function PosItemSearch({
+  itemGroupFilter,
   compact = false,
   onChangeText,
   onScanBarcode,
@@ -62,6 +65,7 @@ export function PosItemSearch({
           value={value}
         />
       </View>
+      {itemGroupFilter && <ItemGroupSelector {...itemGroupFilter} />}
       {onScanBarcode && <Pressable
         accessibilityHint={
           scanDisabled ? "Reconnect to scan a barcode" : undefined

@@ -2,6 +2,9 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Button, Text } from "react-native-paper";
 
 import { Sheet } from "@/features/restaurant/components/Sheet";
+import { getPosStatusPresentation } from "@/features/pos/status";
+import { createStatusStyles } from "@/features/pos/components/PosInvoiceListItem";
+import type { PosInvoiceStatus } from "@/features/pos/types";
 import { formatMoney } from "@/features/restaurant/format";
 import { kitchenStatusTone } from "@/features/restaurant/theme";
 import type { RestaurantSessionDTO } from "@/features/restaurant/types";
@@ -10,6 +13,7 @@ import { radii, spacing, typography } from "@/theme/tokens";
 
 /** Everything placed on a visit, round by round, with each round's kitchen tickets. */
 export function RoundsSheet({
+  identity,
   visible,
   session,
   currency,
@@ -23,6 +27,7 @@ export function RoundsSheet({
   onOpenTicket,
   onClose,
 }: {
+  identity?: import("react").ReactNode;
   /** Kept mounted and toggled: unmounting a visible iOS modal can leave its window behind. */
   visible: boolean;
   session: RestaurantSessionDTO;
@@ -40,7 +45,7 @@ export function RoundsSheet({
   const { appearance, palette } = useAppearance();
   return (
     <Sheet
-      description={`${session.name} · Waiter: ${session.waiter_name || session.waiter}`}
+      description={identity ? session.name : `${session.name} · ${session.customer_name || session.customer} · Waiter: ${session.waiter_name || session.waiter}`}
       footer={
         <>
           {session.available_waiters?.length ? (
@@ -59,6 +64,7 @@ export function RoundsSheet({
       title="Placed orders"
       visible={visible}
     >
+      {identity}
       {!session.rounds.length ? <Text style={{ color: palette.onSurfaceMuted }}>Nothing has been placed yet.</Text> : null}
       {session.rounds.map((round, index) => {
         const tickets = (session.kitchen_tickets ?? []).filter((ticket) => ticket.sales_order === round.name);
@@ -69,8 +75,8 @@ export function RoundsSheet({
             <View style={styles.roundHeader}>
               <Text style={[styles.roundTitle, { color: palette.onSurface }]}>
                 Round {index + 1}
-                {cancelled ? " · Cancelled" : ""}
               </Text>
+              <Text style={{ ...createStatusStyles(palette)[getPosStatusPresentation({ status: round.status as PosInvoiceStatus }).tone], borderRadius: 12, paddingHorizontal: 8, paddingVertical: 3, fontSize: 12 }}>{round.status}</Text>
               {round.grand_total !== undefined ? (
                 <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>{formatMoney(round.grand_total, currency, precision)}</Text>
               ) : null}

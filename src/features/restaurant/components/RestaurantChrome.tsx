@@ -1,6 +1,8 @@
 
 import { NavigationMenuButton } from "@/features/shell/components/NavigationMenu";
-import { PropsWithChildren } from "react";
+import { PropsWithChildren, useState } from "react";
+import { HeaderModeSelector, type HeaderMode } from "@/features/shell/components/HeaderModeSelector";
+import { RestaurantHeaderModeContext } from "./RestaurantHeaderMode";
 import { StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -16,9 +18,10 @@ export function RestaurantChrome({ children, showProfileButton = true }: PropsWi
   const { palette } = useAppearance();
   const restaurant = useRestaurant();
   const title = restaurant.settings.restaurant_name || restaurant.posProfile;
+  const [mode, setMode] = useState<HeaderMode | null>(null);
 
   return (
-    <SafeAreaView edges={["top"]} style={[styles.root, { backgroundColor: palette.background }]}>
+    <RestaurantHeaderModeContext.Provider value={setMode}><SafeAreaView edges={["top"]} style={[styles.root, { backgroundColor: palette.background }]}>
       <View style={[styles.bar, { backgroundColor: palette.surface, borderBottomColor: palette.border }]}>
         {showProfileButton && <NavigationMenuButton/>}
         <View style={styles.titles}>
@@ -29,11 +32,11 @@ export function RestaurantChrome({ children, showProfileButton = true }: PropsWi
             {restaurantRoleLabel(restaurant.roles)}
           </Text>
         </View>
-
+        {showProfileButton && mode && <HeaderModeSelector {...mode} />}
       </View>
       <ConnectionBanner />
       <View style={styles.content}>{children}</View>
-    </SafeAreaView>
+    </SafeAreaView></RestaurantHeaderModeContext.Provider>
   );
 }
 

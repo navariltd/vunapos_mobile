@@ -141,3 +141,13 @@ describe("PosItemCard", () => {
     expect(onAdd).not.toHaveBeenCalled();
   });
 });
+
+it("reuses the catalogue anatomy without selling prices or taxes for stock selection",async()=>{
+  const onAdd=jest.fn();
+  const screen=await render(<PosItemCard currency="KES" item={{...item,actual_qty:0}} hidePricing ignoreStock onAdd={onAdd}/>);
+  expect(screen.getByText("ITEM-001")).toBeTruthy();
+  expect(screen.queryByText("Excl. · 16%")).toBeNull();
+  expect(screen.queryByText(/50.00/)).toBeNull();
+  await fireEvent.press(screen.getByLabelText("Add Item with image"));
+  expect(onAdd).toHaveBeenCalledTimes(1);
+});

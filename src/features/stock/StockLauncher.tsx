@@ -1,14 +1,12 @@
 import { StockHistory } from "./StockTransactionList";
 import { useSellingPalette } from "@/theme/useSellingPalette";
 import { createContext, useContext, type PropsWithChildren, useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState, BackHandler, ScrollView, useWindowDimensions, View } from "react-native";
-import type { TextInput as NativeInput } from "react-native";
-import { ActivityIndicator, Button, IconButton, List, Menu, Text, TextInput } from "react-native-paper";
+import { Alert, AppState, BackHandler, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Button, IconButton, Menu, Text, TextInput } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { spacing } from "@/theme/tokens";
-import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScannerModal";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { useNetworkStatus } from "@/services/NetworkStatusProvider";
 import {
@@ -16,8 +14,8 @@ import {
 	postVunaJsonMethod,
 	isFrappeConnectionError,
 } from "@/services/frappeClient";
-import { Choice, code, entryPayload, Item, Line } from "./model";
-import { StockItemRow } from "./StockItemRow";
+import { Choice, code, entryPayload, Line } from "./model";
+import { StockItemSelector } from "./StockItemSelector";
 import type { Draft, Form } from "./stockDraft";
 
 const prefix = "vunapos.api.stock.";
@@ -193,139 +191,19 @@ function Picker({
 	);
 }
 
-function Items({
-	active, activate,
-	title,
-	warehouse,
-	request,
-	inward = false,
-	read,
-	rows,
-	update,
-	other,
-	manual,
-	currency,
-}: {
-	active: string | null; activate: (key:string|null)=>void;
-	title: string;
-	warehouse: string;
-	request: boolean;
-	inward?: boolean;
-	read: Read;
-	rows: Line[];
-	update: React.Dispatch<React.SetStateAction<Line[]>>;
-	other: Line[];
-	manual: boolean;
-	currency: string;
-}) {
-	const [query, search] = useState("");
-	const [open, setOpen] = useState(false);
-	const input = useRef<NativeInput>(null);
-	const {palette} = useAppearance();
-	const scope = JSON.stringify([request, warehouse, query]);
-	const [response, setResponse] = useState<{
-		scope: string;
-		rows: Item[];
-		error?: string;
-	} | null>(null);
-	const found = response?.scope === scope ? response.rows : [];
-	const error = response?.scope === scope ? response.error : "";
-	const loading = Boolean(
-		open && warehouse && response?.scope !== scope,
-	);
-	const [scanning, scan] = useState(false);
-	useEffect(() => {
-		const ac = new AbortController();
-		const timer = setTimeout(() => {
-			if (!open || !warehouse) return;
-			void read<Item[]>(
-				request ? "catalogue" : "stock_entry_items",
-				request ? { query } : { query, warehouse },
-				ac.signal,
-			)
-				.then((r) => {
-					if (!ac.signal.aborted) setResponse({ scope, rows: r });
-				})
-				.catch((e) => {
-					if (!ac.signal.aborted)
-						setResponse({ scope, rows: [], error: message(e) });
-				});
-		}, query.trim() ? 220 : 0);
-		return () => {
-			clearTimeout(timer);
-			ac.abort();
-		};
-	}, [open, scope, query, warehouse, read, request]);
-	const patch = (i: number, v: Partial<Line>) =>
-		update(current => current.map(r => code(r.item) === code(rows[i].item) ? { ...r, ...v } : r));
-	return (
-		<View style={{ gap: 8 }}>
-			<Text variant="titleMedium">{title}</Text>
-			{rows.map((r,i)=><StockItemRow key={code(r.item)} row={r} currency={currency} manual={manual}
-				expanded={active===code(r.item)} toggle={()=>activate(active===code(r.item)?null:code(r.item))}
-				request={request} inward={inward} warehouse={warehouse} change={v=>patch(i,v)}
-				remove={()=>update(current=>current.filter(line=>code(line.item)!==code(r.item)))}/>)}
-			<TextInput
-				label="Search item name or code"
-				ref={input}
-				onFocus={()=>{activate(null);setOpen(true)}}
-				onBlur={()=>setOpen(false)}
-				disabled={!warehouse}
-				value={query}
-				onChangeText={text=>{search(text);setOpen(true)}}
-			/>
-			{open && warehouse ? <View style={{borderWidth:1,borderColor:palette.borderSubtle,borderRadius:8,backgroundColor:palette.surface}}>
-				{loading || error || !found.length ? <Text style={{padding:spacing.md}}>
-					{loading ? "Loading items…" : error || (query.trim() ? "No matching stock items." : "No eligible stock items.")}
-				</Text> : <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="always" style={{maxHeight:216}}>
-					{found.map(item=><List.Item key={code(item)} title={item.item_name || code(item)} description={code(item)}
-						accessibilityLabel={item.item_name+" · "+code(item)}
-						disabled={[...rows,...other].some(r=>code(r.item)===code(item))}
-						onPress={()=>{
-							update([...rows,{item,qty:"1",uom:item.stock_uom,rate:""}]);
-							activate(code(item));
-							setOpen(false); search(""); input.current?.blur();
-						}}/>)}
-				</ScrollView>}
-			</View> : null}
-			{request && (
-				<Button icon="barcode-scan" onPress={() => scan(true)}>
-					Scan item
-				</Button>
-			)}
-			{scanning && (
-				<PosBarcodeScannerModal
-					visible
-					onClose={() => scan(false)}
-					onScan={async (barcode) => {
-						try {
-							const { item, uom } = await read<{
-								item: Item;
-								uom: string | null;
-							}>("scan_request_item", { barcode });
-							const existing = rows.find((r) => code(r.item) === code(item));
-							const unit = uom || item.stock_uom;
-							if (existing && existing.uom !== unit)
-								return "This item is already listed in another unit. Edit its row instead.";
-							update(
-								existing
-									? rows.map((r) =>
-											r === existing
-												? { ...r, qty: String(Number(r.qty) + 1) }
-												: r,
-										)
-									: [...rows, { item, uom: unit, qty: "1", rate: "" }],
-							);
-							activate(code(item));
-							return null;
-						} catch (e) {
-							return message(e);
-						}
-					}}
-				/>
-			)}
-		</View>
-	);
+function SelectedItems({title,rows,disabled,onAdd}:{title:string;rows:Line[];disabled:boolean;onAdd:()=>void}) {
+  const palette=useSellingPalette();
+  return <View style={{gap:spacing.sm}}>
+    <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+      <Text variant="titleMedium" style={{flex:1}}>{title}</Text>
+      <Button textColor={palette.primary} icon="plus" disabled={disabled} onPress={onAdd}>Add items</Button>
+    </View>
+    {rows.map(row=><View key={code(row.item)} style={{flexDirection:"row",gap:spacing.sm,paddingVertical:spacing.sm,borderBottomWidth:1,borderColor:palette.border}}>
+      <View style={{flex:1}}><Text>{row.item.item_name || code(row.item)}</Text><Text variant="bodySmall" style={{color:palette.onSurfaceMuted}}>{code(row.item)}</Text></View>
+      <Text style={{fontVariant:["tabular-nums"],maxWidth:"40%"}}>{row.qty} {row.uom}</Text>
+    </View>)}
+    {!rows.length && <Text style={{color:palette.onSurfaceMuted}}>No items selected.</Text>}
+  </View>;
 }
 
 export function Editor({
@@ -350,7 +228,7 @@ export function Editor({
 		[target, to] = useState(draft?.target ?? cap.warehouse);
 	const [notes,setNotes] = useState(draft?.notes ?? "");
 	const itemRead:Read=useCallback((method,args,signal)=>read(method,draft && method==="stock_entry_items"?{...args,name:draft.name}:args,signal),[draft,read]);
-	const [active, activate] = useState<string|null>(null);
+	const [selecting, selectItems] = useState<"inputs"|"outputs"|null>(null);
 	const [inputs, setInputs] = useState<Line[]>(draft?.inputs ?? []),
 		[outputs, setOutputs] = useState<Line[]>(draft?.outputs ?? []);
 	const [date, setDate] = useState(() => {
@@ -406,6 +284,7 @@ export function Editor({
 	}
 	useEffect(() => {
 		const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+			if (selecting) return false;
 			if (!mode && !busy) return false;
 			leave(); return true;
 		});
@@ -462,6 +341,17 @@ export function Editor({
 			}
 		}
 	}
+
+  const inputTitle=req?"Requested items":layout==="conversion"?(choice?.purpose==="Manufacture"?"Consumed materials":"Consumed items"):layout==="receipt"?"Incoming items":layout==="issue"?"Outgoing items":choice?.purpose==="Material Transfer for Manufacture"?"Materials to transfer":"Items to transfer";
+  const outputTitle=choice?.purpose==="Manufacture"?"Finished goods":"Produced items";
+  const inputWarehouse=req?cap.warehouse:layout==="receipt"?target:source;
+  if(selecting)return <StockItemSelector title={selecting==="inputs"?inputTitle:outputTitle}
+    warehouse={selecting==="inputs"?inputWarehouse:target} request={req}
+    inward={selecting==="outputs" || layout==="receipt"} initial={selecting==="inputs"?inputs:outputs}
+    other={selecting==="inputs"?outputs:inputs} read={itemRead} currency={form?.currency||""}
+    manual={layout==="receipt"} repack={selecting==="outputs" && choice?.purpose==="Repack"}
+    single={selecting==="outputs" && choice?.purpose==="Manufacture"}
+    onCancel={()=>selectItems(null)} onConfirm={rows=>{if(selecting==="inputs")setInputs(rows);else setOutputs(rows);selectItems(null);fail("");}}/>;
 	return (
 		<View style={{flex:1}}>
 			<View style={{flexDirection:"row",alignItems:"center",backgroundColor:palette.surface,borderBottomWidth:1,borderColor:palette.borderSubtle,paddingVertical:spacing.sm}}>
@@ -595,38 +485,8 @@ export function Editor({
 							)}
 						</>
 					)}
-					{(req || layout) && (
-						<Items
-							title={layout === "conversion" ? "Items consumed" : "Items"}
-							active={active} activate={activate}
-							warehouse={
-								req ? cap.warehouse : layout === "receipt" ? target : source
-							}
-							request={req}
-							inward={layout === "receipt"}
-							read={itemRead}
-							rows={inputs}
-							update={setInputs}
-							other={outputs}
-							manual={layout === "receipt"}
-							currency={form?.currency || ""}
-						/>
-					)}
-					{layout === "conversion" && (
-						<Items
-							title="Items produced"
-							active={active} activate={activate}
-							warehouse={target}
-							request={false}
-							inward
-							read={itemRead}
-							rows={outputs}
-							update={setOutputs}
-							other={inputs}
-							manual={choice?.purpose === "Repack" && outputs.length > 1}
-							currency={form?.currency || ""}
-						/>
-					)}
+                    {(req || layout) && <SelectedItems title={inputTitle} rows={inputs} disabled={!inputWarehouse || busy} onAdd={()=>selectItems("inputs")}/>}
+                    {layout==="conversion" && <SelectedItems title={outputTitle} rows={outputs} disabled={!target || busy} onAdd={()=>selectItems("outputs")}/>}
 					{draft && <TextInput label={req?"Notes":"Remarks"} value={notes} onChangeText={setNotes} multiline/>}
 				</View>
 			)}

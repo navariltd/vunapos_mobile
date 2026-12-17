@@ -1,3 +1,4 @@
+import { QuantityStepper } from "../components/QuantityStepper";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Keyboard, Pressable, ScrollView, StyleSheet, TextInput, useWindowDimensions, View } from "react-native";
@@ -463,57 +464,13 @@ function CartLine({
         </Pressable>
       </View>
       <View style={styles.itemFooter}>
-        <View style={styles.quantityControl}>
-          <Pressable
-            accessibilityLabel={`Decrease quantity for ${item.item_name}`}
-            disabled={itemDisabled}
-            onPress={() => onUpdateQuantity(item.qty - 1)}
-            style={[
-              styles.quantityButton,
-              itemDisabled && styles.controlDisabled,
-            ]}
-          >
-            <MaterialCommunityIcons
-              color={palette.onSurface}
-              name="minus"
-              size={compact ? 16 : 18}
-            />
-          </Pressable>
-          <TextInput
-            accessibilityLabel={`Quantity for ${item.item_name}`}
-            inputMode="decimal"
-            keyboardType="decimal-pad"
-            editable={!itemDisabled}
-            onBlur={() => {
-              quantityInputFocusedRef.current = false;
-              commitQuantity();
-            }}
-            onChangeText={changeQuantity}
-            onFocus={() => {
-              quantityInputFocusedRef.current = true;
-            }}
-            onSubmitEditing={commitQuantity}
-            selectTextOnFocus
-            style={[styles.quantityInput, { width: Math.max(40, Math.min(104, draftQuantity.length * 9 + 16)) }]}
-            value={draftQuantity}
-          />
-          <Pressable
-            accessibilityLabel={`Increase quantity for ${item.item_name}`}
-            disabled={itemDisabled || (maximum !== null && item.qty + 1 > maximum)}
-            onPress={() => onUpdateQuantity(item.qty + 1)}
-            style={[
-              styles.quantityButton,
-              (itemDisabled || (maximum !== null && item.qty + 1 > maximum)) &&
-                styles.quantityButtonDisabled,
-            ]}
-          >
-            <MaterialCommunityIcons
-              color={palette.onSurface}
-              name="plus"
-              size={compact ? 16 : 18}
-            />
-          </Pressable>
-        </View>
+        <QuantityStepper name={item.item_name} disabled={itemDisabled}
+          increaseDisabled={maximum !== null && item.qty + 1 > maximum}
+          onDecrease={() => onUpdateQuantity(item.qty - 1)} onIncrease={() => onUpdateQuantity(item.qty + 1)}
+          value={draftQuantity} onChangeText={changeQuantity}
+          onBlur={() => {quantityInputFocusedRef.current = false;commitQuantity();}}
+          onFocus={() => {quantityInputFocusedRef.current = true;}}
+          onSubmitEditing={commitQuantity}/>
         {canChangeUom ? <Pressable accessibilityRole="button" accessibilityLabel={`Change unit for ${item.item_name}`}
           disabled={itemDisabled} onPress={onOpenUomPicker} style={styles.inlineUnit}>
           <Text style={styles.uomValue}>{item.uom || item.stock_uom || "Unit"}</Text>
@@ -1817,23 +1774,6 @@ function createStyles(palette: AppPalette, compact = false) {
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.tiny,
   },
-  quantityButton: {
-    alignItems: "center",
-    backgroundColor: palette.surface,
-    height: 44,
-    justifyContent: "center",
-    width: compact ? 28 : 44,
-  },
-  quantityButtonDisabled: { opacity: 0.4 },
-  quantityControl: {
-    borderColor: palette.border,
-    borderWidth: 1,
-    borderRadius: radii.md,
-    overflow: "hidden",
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 0,
-  },
   retryButton: {
     borderColor: palette.border,
     borderRadius: radii.sm,
@@ -1845,24 +1785,6 @@ function createStyles(palette: AppPalette, compact = false) {
     color: palette.onSurface,
     fontFamily: typography.fontFamily.semibold,
     fontSize: typography.size.tiny,
-  },
-  quantityInput: {
-    backgroundColor: palette.surface,
-    borderColor: palette.border,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    color: palette.onSurface,
-    fontFamily: typography.fontFamily.medium,
-    fontSize: typography.size.small,
-    height: 44,
-    fontVariant: ["tabular-nums"],
-    includeFontPadding: false,
-    lineHeight: typography.lineHeight.compact,
-    minWidth: 40,
-    paddingHorizontal: compact ? 4 : spacing.xs,
-    paddingVertical: 0,
-    textAlign: "center",
-    textAlignVertical: "center",
   },
   removeButton: {
     alignItems: "center",

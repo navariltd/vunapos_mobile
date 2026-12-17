@@ -13,6 +13,7 @@ import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosItemListRowProps = {
   currency: string;
+  hidePricing?: boolean;
   /** Menu availability is validated by the kitchen, not retail stock. */
   menuPresentation?: { disabled: boolean; hint: string; detail: import("react").ReactNode };
   currencyPrecision?: number;
@@ -36,6 +37,7 @@ function taxLabel(item: PosCatalogueItem) {
 /** Compact profile-controlled catalogue presentation that retains full add context. */
 export const PosItemListRow = memo(function PosItemListRow({
   currency,
+  hidePricing = false,
   currencyPrecision = 2,
   menuPresentation,
   ignoreStock = false,
@@ -56,7 +58,7 @@ export const PosItemListRow = memo(function PosItemListRow({
 
   return (
     <Pressable
-      accessibilityHint={menuPresentation?.hint ?? (
+      accessibilityHint={menuPresentation?.hint ?? (hidePricing ? "Adds this item to the selection" :
         stockBlocked
           ? "This item is out of stock"
           : outOfStock
@@ -105,19 +107,19 @@ export const PosItemListRow = memo(function PosItemListRow({
           {item.item_code}
           {item.stock_uom ? ` · ${item.stock_uom}` : ""}
         </Text>
-        <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
+        {!hidePricing && <Text style={[styles.meta, { color: palette.onSurfaceMuted }]}>
           {taxLabel(item)}
-        </Text>
+        </Text>}
       </View>
       <View style={styles.priceArea}>
-        <Text style={[styles.price, { color: palette.onSurface }]}>
+        {!hidePricing && <Text style={[styles.price, { color: palette.onSurface }]}>
           {formatPosCurrency(
             Number(item.rate || 0),
             currency,
             currencyPrecision,
           )}
-        </Text>
-        <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>
+        </Text>}
+        {!hidePricing && <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>}
         {menuPresentation ? <><AvailabilityBadge item={item}/>{menuPresentation.detail}</> : (<View style={styles.quantityRow}>
           <Text numberOfLines={1}
             style={[

@@ -18,6 +18,7 @@ import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosItemCardProps = {
   currency: string;
+  hidePricing?: boolean;
   /** Menu availability is validated by the kitchen, not retail stock. */
   menuPresentation?: { disabled: boolean; hint: string; detail: import("react").ReactNode };
   currencyPrecision?: number;
@@ -42,6 +43,7 @@ function taxLabel(item: PosCatalogueItem) {
 
 export const PosItemCard = memo(function PosItemCard({
   currency,
+  hidePricing = false,
   currencyPrecision = 2,
   menuPresentation,
   imageUrl,
@@ -73,7 +75,7 @@ export const PosItemCard = memo(function PosItemCard({
       ]}
     >
       <View
-        accessibilityHint={menuPresentation?.hint ?? (
+        accessibilityHint={menuPresentation?.hint ?? (hidePricing ? "Adds this item to the selection" :
           stockBlocked
             ? "This item is out of stock"
             : outOfStock
@@ -126,11 +128,11 @@ export const PosItemCard = memo(function PosItemCard({
         >
           {item.item_code}
         </Text>
-            <Text style={[styles.taxLabel, { color: palette.onSurfaceMuted }]}>
+            {!hidePricing && <Text style={[styles.taxLabel, { color: palette.onSurfaceMuted }]}>
               {taxLabel(item)}
-            </Text>
+            </Text>}
         <View style={styles.purchaseRow}>
-          <View style={styles.priceArea}>
+          {!hidePricing && <View style={styles.priceArea}>
             <Text
               numberOfLines={1}
               adjustsFontSizeToFit
@@ -142,9 +144,9 @@ export const PosItemCard = memo(function PosItemCard({
                 currencyPrecision,
               )}
             </Text>
-          </View>
+          </View>}
           <Pressable
-            accessibilityHint={menuPresentation?.hint ?? (
+            accessibilityHint={menuPresentation?.hint ?? (hidePricing ? "Adds this item to the selection" :
               stockBlocked
                 ? "This item is out of stock"
                 : outOfStock
@@ -164,6 +166,7 @@ export const PosItemCard = memo(function PosItemCard({
             }}
             style={[
               styles.addButton,
+              hidePricing && { marginLeft: "auto" },
               {
                 backgroundColor:
                   stockBlocked
@@ -183,7 +186,7 @@ export const PosItemCard = memo(function PosItemCard({
             )}
           </Pressable>
         </View>
-        <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>
+        {!hidePricing && <CatalogueOffer item={item} currency={currency} precision={currencyPrecision}/>}
         {menuPresentation?.detail}
       </View>
     </Pressable>

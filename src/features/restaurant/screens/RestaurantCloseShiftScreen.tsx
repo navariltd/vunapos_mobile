@@ -23,6 +23,7 @@ import { useRestaurant } from "@/features/restaurant/context/RestaurantContext";
 import { formatMoney } from "@/features/restaurant/format";
 import { usePolledResource } from "@/features/restaurant/hooks/usePolledResource";
 import { parseOpeningAmount } from "@/features/restaurant/logic/shift";
+import { moreDestinations } from "@/features/restaurant/navigation";
 
 /** Count the drawer per payment mode and close the user's own POS shift. */
 export function RestaurantCloseShiftScreen() {
@@ -88,6 +89,7 @@ export function RestaurantCloseShiftScreen() {
   }
 
   async function close() {
+    if (closing || data.can_close === false) return;
     const result = balances();
     if ("invalid" in result) {
       setError(`Enter a valid counted amount for ${result.invalid}.`);
@@ -115,6 +117,7 @@ export function RestaurantCloseShiftScreen() {
     <>
       <View style={{ flex: 1, filter: showCounts ? [{ blur: 4 }] : [] }}>
         <ShiftOverview profile={restaurant.posProfile} preview={data} currency={restaurant.currency} precision={restaurant.currencyPrecision} status={restaurant.shift?.status}
+          onReviewInvoice={moreDestinations(restaurant).sales ? name => router.push({ pathname: "/(restaurant)/more/[page]", params: { page: "invoice", name, doctype: "Sales Invoice" } }) : undefined}
           loading={preview.isLoading} error={preview.error || error}
           disabled={closing || preview.isLoading || !!preview.error} refresh={() => void preview.refresh()} close={() => setShowCounts(true)}
           cashOperations={data.cash_drop_controls || !!data.cash_drops?.length ? <ShiftCashDrops
@@ -139,7 +142,7 @@ export function RestaurantCloseShiftScreen() {
               title="Close your shift"
               action="Close shift"
               actionLabel="Confirm close shift"
-              disabled={closing || preview.isLoading || !!preview.error}
+              disabled={closing || preview.isLoading || !!preview.error || data.can_close === false}
               onSubmit={() => void close()}
               onDismiss={() => {
                 if (!closing) setShowCounts(false);

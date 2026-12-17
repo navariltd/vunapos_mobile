@@ -840,6 +840,10 @@ export type PosClosingPreviewInvoice = {
 };
 
 export type PosClosingPreview = import("./cashDrops").CashPreviewFields & {
+  can_close?: boolean;
+  checkout_blockers?: { name: string; doctype: string; status: string; error?: string }[];
+  checkout_blockers_more?: boolean;
+  checkout_blockers_restricted?: boolean;
   cashier_full_name?: string | null;
   cashier: string;
   grand_total: number;

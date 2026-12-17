@@ -7,7 +7,8 @@ import { typography } from "@/theme/tokens";
 import { formatPosCurrency } from "../currency";
 import type { PosClosingPreview } from "../types";
 
-export function ShiftOverview({ profile, preview, currency, precision, loading, error, disabled, refresh, close, cashOperations, status }: {
+export function ShiftOverview({ profile, preview, currency, precision, loading, error, disabled, refresh, close, cashOperations, status, onReviewInvoice }: {
+  onReviewInvoice?: (name: string) => void;
   status?: string;
   profile: string; preview: PosClosingPreview | null; currency: string; precision: number;
   loading: boolean; error?: string | null; disabled: boolean; refresh: () => void; close: () => void;
@@ -18,7 +19,7 @@ export function ShiftOverview({ profile, preview, currency, precision, loading, 
   const money = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value)
     ? formatPosCurrency(value, currency, precision) : "Unavailable";
   const activity = preview?.payment_activity;
-  const action = <Button mode="contained" buttonColor={palette.primary} textColor={palette.onPrimary} accessibilityLabel="Close POS shift" disabled={disabled} onPress={close} contentStyle={{ minHeight: 44 }} style={{ borderRadius: 8 }}>Close shift</Button>;
+  const action = <Button mode="contained" buttonColor={palette.primary} textColor={palette.onPrimary} accessibilityLabel="Close POS shift" disabled={disabled || preview?.can_close === false} onPress={close} contentStyle={{ minHeight: 44 }} style={{ borderRadius: 8 }}>Close shift</Button>;
   const operations = cashOperations && <View style={styles.section}><Text style={[styles.title, { color: palette.onSurface }]}>Cash operations</Text>{cashOperations}</View>;
   return <View style={{ flex: 1, backgroundColor: palette.surface }}>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
@@ -33,6 +34,18 @@ export function ShiftOverview({ profile, preview, currency, precision, loading, 
       {!!error && <View accessibilityRole="alert" style={{ padding: 12, backgroundColor: palette.errorSurface, borderRadius: 8 }}><Text style={{ color: palette.error }}>{error}</Text><Button accessibilityLabel="Retry closing preview" onPress={refresh}>Retry</Button></View>}
       {loading && <Text accessibilityRole="progressbar" style={{ color: palette.onSurfaceMuted }}>Loading shift totals…</Text>}
       {preview && <>
+        {preview.can_close === false && <View style={{ gap: 12, padding: 12, borderWidth: 1, borderColor: palette.border, borderRadius: 8 }}>
+          <Text style={[styles.title, { color: palette.onSurface }]}>Sales needing attention</Text>
+          <Text style={{ color: palette.onSurfaceMuted }}>These sales must finish submitting before you close the shift. Totals below include submitted invoices only.</Text>
+          {preview.checkout_blockers?.map(row => <View key={row.name} style={{ gap: 8, borderTopWidth: 1, borderColor: palette.borderSubtle, paddingTop: 12 }}>
+            <Text style={{ fontWeight: "600", color: palette.onSurface }}>{row.name}</Text>
+            <Text style={{ color: palette.onSurfaceMuted }}>{row.status}</Text>
+            <Text style={{ color: palette.onSurface }}>{row.error || "Submission is pending. Refresh totals to check its progress."}</Text>
+            {onReviewInvoice && <Button mode="outlined" onPress={() => onReviewInvoice(row.name)}>Review invoice</Button>}
+          </View>)}
+          {preview.checkout_blockers_restricted && <Text>Some pending sales require a manager with invoice access to review them.</Text>}
+          {preview.checkout_blockers_more && <Text>More pending sales remain. Review the checkout queue and refresh after resolving these.</Text>}
+        </View>}
         <View style={[styles.overview, { backgroundColor: palette.surfaceContainer, flexDirection: wide ? "row" : "column" }]}>
           <View style={{ flex: wide ? 2 : undefined, gap: 4 }}><Text style={ { color: palette.onSurfaceMuted }}>Grand total</Text><Text style={[styles.grand, { color: palette.onSurface }]}>{money(preview.grand_total)}</Text></View>
           <View style={{ flex: wide ? 2 : undefined, flexDirection: "row", gap: 16 }}>

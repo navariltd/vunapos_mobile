@@ -76,6 +76,18 @@ function previewWithSales(count: number) {
 }
 
 describe("PosCloseShiftScreen", () => {
+  it("shows submission blockers without hiding totals or allowing closure", async () => {
+    const state = previewWithSales(2);
+    mockUsePosClosingPreview.mockReturnValue({ ...state, data: { ...state.data, can_close: false, checkout_blockers: [{ name: "INV-FAILED", status: "Failed", error: "Selected batch unavailable" }] } });
+    const review = jest.fn();
+    const screen = await render(<PosCloseShiftScreen posProfile="POS-001" onReviewInvoice={review} />);
+    expect(screen.getByText("Sales needing attention")).toBeTruthy();
+    expect(screen.getByText("Selected batch unavailable")).toBeTruthy();
+    expect(screen.getByText("Grand total")).toBeTruthy();
+    expect(screen.getByLabelText("Close POS shift").props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByText("Review invoice"));
+    expect(review).toHaveBeenCalledWith("INV-FAILED");
+  });
   const onBackToPos = jest.fn();
 
   beforeEach(() => {

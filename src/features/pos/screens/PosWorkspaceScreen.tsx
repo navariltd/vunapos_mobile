@@ -795,6 +795,7 @@ export function PosWorkspaceScreen() {
         />
       ) : activeTab === "Close Shift" ? (
         <PosCloseShiftScreen
+          onReviewInvoice={access.sales ? (name) => setSelectedInvoice({ name, doctype: "Sales Invoice" }) : undefined}
           status={posSession?.status}
           currency={posProfileConfig?.currency}
           currencyPrecision={posProfileConfig?.currency_precision}

@@ -25,6 +25,7 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 type PosCloseShiftScreenProps = {
+  onReviewInvoice?: (name: string) => void;
   status?: PosSession["status"];
   currency?: string;
   currencyPrecision?: number;
@@ -40,6 +41,7 @@ type PosCloseShiftScreenProps = {
  * and reconciliation stages are added here incrementally.
  */
 export function PosCloseShiftScreen({
+  onReviewInvoice,
   status,
   currency = "KES",
   currencyPrecision = 2,
@@ -84,7 +86,7 @@ export function PosCloseShiftScreen({
   }
 
   async function reviewCounts() {
-    if (!preview.data) return;
+    if (!preview.data || preview.data.can_close === false) return;
 
     for (const payment of preview.data.payments) {
       const rawAmount = countedAmount(
@@ -112,7 +114,7 @@ export function PosCloseShiftScreen({
   }
 
   async function confirmClose() {
-    if (!preview.data || !posProfile || closeShift.isClosing) return;
+    if (!preview.data || preview.data.can_close === false || !posProfile || closeShift.isClosing) return;
     const closingBalances = preview.data.payments.map((payment) => ({
       closing_amount:
         parseAmountInput(
@@ -132,6 +134,7 @@ export function PosCloseShiftScreen({
         style={{ flex: 1, filter: confirmationVisible ? [{ blur: 4 }] : [] }}
       >
         <ShiftOverview profile={posProfile} preview={preview.data} currency={currency} precision={currencyPrecision} status={status}
+          onReviewInvoice={onReviewInvoice}
           loading={preview.isLoading} error={preview.error || (!confirmationVisible ? validationError || closeShift.error : null)}
           disabled={closeShift.isClosing || preview.isLoading || !!preview.error} refresh={preview.reload}
           close={() => { setValidationError(null); setConfirmationVisible(true); }}
@@ -159,7 +162,7 @@ export function PosCloseShiftScreen({
               profile={posProfile}
               action={closeShift.isClosing ? "Closing…" : "Close shift"}
               actionLabel="Close POS Shift"
-              disabled={closeShift.isClosing}
+              disabled={closeShift.isClosing || preview.data?.can_close === false}
               onSubmit={() => void reviewCounts()}
               onDismiss={() => {
                 if (!closeShift.isClosing) setConfirmationVisible(false);

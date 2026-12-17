@@ -11,7 +11,8 @@ jest.mock("@/features/pos/components/PosCustomerComboBox", () => ({
   PosCustomerComboBox: require("react").forwardRef(({ borderLabel, accessibilityLabel, invalid, onSelect, selectedCustomer }: { borderLabel?: React.ReactNode; accessibilityLabel: string; invalid?: boolean; onSelect: (customer: { customer: string; customerName: string }) => void; selectedCustomer?: { customerName: string } }, ref: React.Ref<{ dismiss: () => void }>) => {
     const { Pressable, TextInput, View } = require("react-native");
     require("react").useImperativeHandle(ref, () => ({ dismiss: mockDismissCartCustomerOptions }));
-    return <View testID="customer-combobox-input-row" style={{ borderColor: invalid ? "#cc2929" : "#c7c7c7" }}>
+    const palette = require("@/theme/tokens").lightPalette;
+    return <View testID="customer-combobox-input-row" style={{ borderColor: invalid ? palette.error : palette.border }}>
       {borderLabel}
       <TextInput accessibilityLabel={accessibilityLabel} value={selectedCustomer?.customerName || ""} />
       <Pressable accessibilityLabel="Choose cart customer" onPress={() => onSelect({ customer: "CUST-002", customerName: "Brian Kamau" })} />

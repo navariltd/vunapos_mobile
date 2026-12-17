@@ -128,7 +128,7 @@ export function OrderSheet({
         <PosCartHeader subtitle={`${title} · ${draft.unsent.length} ${draft.unsent.length === 1 ? "item" : "items"}`} onBack={onClose} action={draft.unsent.length > 0 && !locked ? (
           <Button compact mode="text" onPress={onClear} textColor={palette.error}>Clear</Button>
         ) : null} />
-        <PosCartBody>
+        <PosCartBody stickyHeader={Boolean(context)}>
           {context}
           {draft.unsent.length ? (
             draft.unsent.map((line) => (

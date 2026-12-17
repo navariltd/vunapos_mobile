@@ -25,9 +25,9 @@ export function PosCartHeader({ subtitle, onBack, action }: { subtitle: string; 
   );
 }
 
-export function PosCartBody({ children }: PropsWithChildren) {
+export function PosCartBody({ children, stickyHeader = false }: PropsWithChildren<{ stickyHeader?: boolean }>) {
   const { height } = useWindowDimensions();
-  return <KeyboardAwareFormScroll stickyHeaderIndices={height >= 800 ? [0] : undefined} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>{children}</KeyboardAwareFormScroll>;
+  return <KeyboardAwareFormScroll testID="cart-body-scroll" stickyHeaderIndices={stickyHeader && height >= 800 ? [0] : undefined} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>{children}</KeyboardAwareFormScroll>;
 }
 
 export function PosCartFooter({ children }: PropsWithChildren) {

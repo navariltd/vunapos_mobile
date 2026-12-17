@@ -823,7 +823,7 @@ export function PosCartScreen({
       style={styles.screen}
     >
       {showHeader && <PosCartHeader subtitle={`${items.length} ${items.length === 1 ? "line" : "lines"}`} onBack={onBack} />}
-      <PosCartBody>
+      <PosCartBody stickyHeader>
           <View style={styles.customerSection}>
           <View style={styles.requiredField}>
             <PosCustomerComboBox

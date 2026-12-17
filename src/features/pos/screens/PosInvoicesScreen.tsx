@@ -1,10 +1,10 @@
+import { ScrollableTabs } from "@/components/layout/ScrollableTabs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Modal,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   TextInput,
   useWindowDimensions,
@@ -84,36 +84,6 @@ function toListRow(row: PosInvoiceHistoryRow): PosInvoiceListRow {
     workflowEnabled: Boolean(row.workflow_enabled),
     workflowState: row.workflow_state,
   };
-}
-
-type DocumentTabProps = {
-  active: boolean;
-  label: string;
-  onPress: () => void;
-  onLayout?: (label: string, layout: { x: number; width: number }) => void;
-};
-
-function DocumentTab({ active, label, onPress, onLayout }: DocumentTabProps) {
-  const palette = useSellingPalette();
-  const styles = createStyles(palette);
-  return (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      onLayout={event => onLayout?.(label, event.nativeEvent.layout)}
-      style={[styles.documentTab, active && styles.documentTabActive]}
-    >
-      <Text
-        style={[
-          styles.documentTabLabel,
-          { color: active ? palette.primary : palette.onSurfaceMuted },
-        ]}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
 }
 
 type SummaryCardProps = {
@@ -450,14 +420,6 @@ export function PosInvoicesScreen({
     historyFilters.documentType === "Order";
   const showInvoiceTabs = lockedOrderType !== "Order";
   const showOrderTabs = lockedOrderType !== "Invoice";
-  const tabScroll = useRef<ScrollView>(null);
-  const [tabOffset, setTabOffset] = useState(0);
-  const [tabWidth, setTabWidth] = useState(0);
-  const [tabContentWidth, setTabContentWidth] = useState(0);
-  const [tabLayouts, setTabLayouts] = useState<Record<string, { x: number; width: number }>>({});
-  const recordTabLayout = useCallback((label: string, layout: { x: number; width: number }) => {
-    setTabLayouts(current => current[label]?.x === layout.x && current[label]?.width === layout.width ? current : { ...current, [label]: { x: layout.x, width: layout.width } });
-  }, []);
   const selectedTabLabel = visibleActiveTab === "queue" ? "Checkout Queue" : visibleActiveTab === "held" ? "Draft Invoices" : historyFilters.documentType === "Order" ? "Sales Orders" : historyFilters.documentType === "Draft Order" ? "Draft Orders" : "Sales Invoices";
   const [searchVisibility, setSearchVisibility] = useState({ tab: "", visible: true });
   const [searchHeight, setSearchHeight] = useState(52);
@@ -472,41 +434,15 @@ export function PosInvoicesScreen({
     setSearchVisibility(current => current.tab === selectedTabLabel && current.visible === visible ? current : { tab: selectedTabLabel, visible });
   };
   const showSearch = width >= 768 || filterSheetVisible || searchVisibility.tab !== selectedTabLabel || searchVisibility.visible;
-  useEffect(() => {
-    const layout = tabLayouts[selectedTabLabel];
-    if (!layout || !tabWidth || !tabContentWidth) return;
-    tabScroll.current?.scrollTo({ x: Math.max(0, Math.min(tabContentWidth - tabWidth, layout.x + (layout.width - tabWidth) / 2)), animated: false });
-  }, [selectedTabLabel, tabContentWidth, tabLayouts, tabWidth]);
-
-  const tabs = (
-    <View style={{ flexDirection: "row", alignItems: "center" }}>
-    <Pressable accessibilityLabel="Scroll tabs left" disabled={tabOffset <= 1} onPress={() => tabScroll.current?.scrollTo({ x: Math.max(0, tabOffset - tabWidth * 0.7), animated: true })} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: tabOffset <= 1 ? 0.3 : 1 }}><MaterialCommunityIcons name="chevron-left" size={20} color={palette.onSurface}/></Pressable>
-    <ScrollView
-      ref={tabScroll}
-      onLayout={event => setTabWidth(event.nativeEvent.layout.width)}
-      onContentSizeChange={width => setTabContentWidth(width)}
-      onScroll={event => setTabOffset(event.nativeEvent.contentOffset.x)}
-      scrollEventThrottle={32}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={[styles.documentTabsScroll, { flexGrow: 1, flexShrink: 1, flexBasis: 0 }]}
-      testID="sales-document-tabs"
-    >
-      <View accessibilityRole="tablist" style={styles.documentTabs}>
-        {showInvoiceTabs ? <>
-          <DocumentTab onLayout={recordTabLayout} active={visibleActiveTab === "history" && historyFilters.documentType === "Invoice"} label="Sales Invoices" onPress={() => { setActiveTab("history"); updateFilter("documentType", "Invoice"); }}/>
-          {onRestoreHeld ? <DocumentTab onLayout={recordTabLayout} active={visibleActiveTab === "held"} label="Draft Invoices" onPress={() => setActiveTab("held")}/> : null}
-        </> : null}
-        {showOrderTabs ? <>
-          <DocumentTab onLayout={recordTabLayout} active={visibleActiveTab === "history" && historyFilters.documentType === "Order"} label="Sales Orders" onPress={() => { setActiveTab("history"); updateFilter("documentType", "Order"); }}/>
-          <DocumentTab onLayout={recordTabLayout} active={visibleActiveTab === "history" && historyFilters.documentType === "Draft Order"} label="Draft Orders" onPress={() => { setActiveTab("history"); updateFilter("documentType", "Draft Order"); }}/>
-        </> : null}
-        <DocumentTab onLayout={recordTabLayout} active={visibleActiveTab === "queue"} label="Checkout Queue" onPress={() => setActiveTab("queue")} />
-      </View>
-    </ScrollView>
-    <Pressable accessibilityLabel="Scroll tabs right" disabled={tabOffset + tabWidth >= tabContentWidth - 1} onPress={() => tabScroll.current?.scrollTo({ x: Math.min(tabContentWidth - tabWidth, tabOffset + tabWidth * 0.7), animated: true })} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: tabOffset + tabWidth >= tabContentWidth - 1 ? 0.3 : 1 }}><MaterialCommunityIcons name="chevron-right" size={20} color={palette.onSurface}/></Pressable>
-    </View>
-  );
+  const tabs = <ScrollableTabs testID="sales-document-tabs" active={selectedTabLabel} tabs={[
+    ...(showInvoiceTabs ? [{id:"Sales Invoices",label:"Sales Invoices"}, ...(onRestoreHeld ? [{id:"Draft Invoices",label:"Draft Invoices"}] : [])] : []),
+    ...(showOrderTabs ? [{id:"Sales Orders",label:"Sales Orders"},{id:"Draft Orders",label:"Draft Orders"}] : []),
+    {id:"Checkout Queue",label:"Checkout Queue"},
+  ]} onSelect={label => {
+    if(label==="Checkout Queue") setActiveTab("queue");
+    else if(label==="Draft Invoices") setActiveTab("held");
+    else { setActiveTab("history"); updateFilter("documentType",label==="Sales Orders"?"Order":label==="Draft Orders"?"Draft Order":"Invoice"); }
+  }}/>;
 
   const searchControls = <View testID="sales-search-controls"
     onLayout={event => { if (event.nativeEvent.layout.height > 0) setSearchHeight(event.nativeEvent.layout.height); }}

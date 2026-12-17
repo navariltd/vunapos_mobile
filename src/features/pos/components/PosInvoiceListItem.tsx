@@ -18,7 +18,7 @@ type PosInvoiceListItemProps = {
   actions?: ReactNode;
 };
 
-function createStatusStyles(
+export function createStatusStyles(
   palette: AppPalette,
 ): Record<PosStatusTone, { backgroundColor: string; color: string }> {
   return {

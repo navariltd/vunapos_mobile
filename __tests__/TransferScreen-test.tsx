@@ -1,7 +1,7 @@
 import {Alert} from "react-native";
 import {fireEvent,render} from "@testing-library/react-native";
 import {TransferScreen} from "@/features/stock/TransferScreen";
-import {receiptQuantities,type TransitItem} from "@/features/stock/receiveTransfer";
+import {receiptQuantities,receiptUnit,convertReceiptInput,type TransitItem} from "@/features/stock/receiveTransfer";
 import {useStockAccess} from "@/features/stock/StockLauncher";
 import storage from "expo-sqlite/kv-store";
 
@@ -10,6 +10,24 @@ jest.mock("expo-sqlite/kv-store",()=>({getItemSync:jest.fn(),setItemSync:jest.fn
 jest.mock("expo-font",()=>({...jest.requireActual("expo-font"),isLoaded:()=>true}));
 const line:TransitItem={name:"row1",item_name:"Milk",item_code:"MILK",remaining_qty:12,stock_uom:"Pcs",whole_stock_uom:true};
 const source={name:"OUT-1",warehouse:"Depot",status:"Awaiting receipt",fingerprint:"review-1",items:[line],receipts:[]};
+const cartons={...line,uom:"Carton",conversion_factor:6,whole_uom:true};
+it("retains cartons for full and partial receipts while validating stock units",()=>{
+  expect(receiptQuantities([cartons],{row1:"2"},{})).toEqual([{source_row:"row1",qty:2,uom:"Carton"}]);
+  expect(receiptQuantities([cartons],{row1:"1"},{})).toEqual([{source_row:"row1",qty:1,uom:"Carton"}]);
+  expect(()=>receiptQuantities([cartons],{row1:"3"},{})).toThrow();
+  expect(()=>receiptQuantities([cartons],{row1:"0.5"},{})).toThrow();
+  expect(receiptUnit({...cartons,remaining_qty:5})).toBe("Pcs");
+  expect(receiptQuantities([cartons],{row1:"5"},{},{row1:"Pcs"})).toEqual([{source_row:"row1",qty:5,uom:"Pcs"}]);
+  expect(convertReceiptInput(cartons,"1","Carton","Pcs")).toBe("6");
+  expect(convertReceiptInput({...cartons,qty_precision:0},"1","Pcs","Carton")).toBe("");
+});
+it("keeps batch allocations in stock units but preserves representable carton quantities",()=>{
+  const tracked={...cartons,tracking:[{batch_no:"A",qty:12}]};
+  expect(receiptQuantities([tracked],{},{row1:["6"]})).toEqual([
+    {source_row:"row1",qty:1,uom:"Carton",allocations:[{batch_no:"A",qty:6}]}]);
+  expect(receiptQuantities([tracked],{},{row1:["5"]})[0]).toMatchObject({qty:5,uom:"Pcs"});
+  expect(()=>receiptQuantities([{...cartons,conversion_factor:0}],{row1:"1"},{})).toThrow();
+});
 const result={name:"IN-1",docstatus:0,items:[],review:"r2",inspection_messages:["Inspection required"],can_submit:false};
 const read=jest.fn(),write=jest.fn();
 const view=<TransferScreen profile="Profile" name="OUT-1" scope="site/cashier" close={()=>{}}/>;
@@ -19,6 +37,17 @@ beforeEach(()=>{
   read.mockImplementation(async m=>m==="receipt_details"?result:source);
 });
 afterEach(()=>jest.restoreAllMocks());
+it("shows the dispatch unit and submits it from the receiving screen",async()=>{
+  read.mockImplementation(async m=>m==="receipt_details"?result:{...source,items:[cartons]});
+  jest.spyOn(Alert,"alert").mockImplementation((_t,_m,buttons)=>buttons?.[1]?.onPress?.());
+  write.mockResolvedValue({name:"IN-1"});
+  const s=await render(view);
+  await s.findByText("2 Carton remaining");
+  await fireEvent.changeText(s.getByDisplayValue(""),"1");
+  await fireEvent.press(s.getByText("Review receipt"));
+  await s.findByText("Inspection required");
+  expect(write).toHaveBeenCalledWith("end_transit",expect.objectContaining({quantities:[{source_row:"row1",qty:1,uom:"Carton"}]}));
+});
 it("replays the exact saved partial receipt after reopening, even when the remaining quantity changes",async()=>{
   let journal:string|null=null;
   jest.mocked(storage.setItemSync).mockImplementation((_k,v)=>{if(typeof v!=="string")throw Error("Expected serialized command");journal=v});

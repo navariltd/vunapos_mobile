@@ -9,7 +9,7 @@ import {useAppearance} from "@/theme/AppearanceProvider";
 import {spacing} from "@/theme/tokens";
 import {useStockAccess} from "./StockLauncher";
 import {ReceiptInspection} from "./ReceiptInspection";
-import {receiptQuantities,type ReceiveCommand,type Transfer,type Receipt} from "./receiveTransfer";
+import {receiptQuantities,receiptUnit,receiptFactor,convertReceiptInput,type ReceiveCommand,type Transfer,type Receipt} from "./receiveTransfer";
 
 export function TransferScreen({profile,name,scope,close}:{profile:string;name:string;scope:string|null;close:()=>void}){
   const {cap,isOnline,read,write,error:accessError,retry}=useStockAccess(profile);
@@ -23,6 +23,7 @@ export function TransferScreen({profile,name,scope,close}:{profile:string;name:s
   const [busy,setBusy]=useState(false);
   const lock=useRef(false);
   const [qty,setQty]=useState<Record<string,string>>({});
+  const [units,setUnits]=useState<Record<string,string>>({});
   const [parts,setParts]=useState<Record<string,string[]>>({});
   const journal=scope && JSON.stringify(["stock-receive-v1",scope,profile,name]);
   const [recovery]=useState(()=>{
@@ -46,7 +47,7 @@ export function TransferScreen({profile,name,scope,close}:{profile:string;name:s
     return ()=>ac.abort();
   },[permitted,isOnline,read,name,receipt,key]);
   const current=data?.key===key?data:undefined,t=current?.transfer,r=current?.receipt;
-  function reload(){setQty({});setParts({});refresh(v=>v+1)}
+  function reload(){setQty({});setUnits({});setParts({});refresh(v=>v+1)}
   function back(){if(receipt){open("");report("");reload()}else close()}
   async function run(fn:()=>Promise<void>){
     if(lock.current||!isOnline)return;
@@ -58,7 +59,7 @@ export function TransferScreen({profile,name,scope,close}:{profile:string;name:s
     if(!journal || !t)return;
     let command:ReceiveCommand;
     try{command=pending??{stock_entry:name,review:t.fingerprint!,request_key:"",
-      quantities:receiptQuantities(t.items,qty,parts)}}
+      quantities:receiptQuantities(t.items,qty,parts,units)}}
     catch(e){report((e as Error).message);return}
     Alert.alert(pending?"Retry this receipt?":"Receive into "+t.warehouse+"?",
       command.quantities.map(q=>(t.items.find(i=>i.name===q.source_row)?.item_code||q.source_row)+": "+q.qty+" "+q.uom).join("\n"),
@@ -96,13 +97,15 @@ export function TransferScreen({profile,name,scope,close}:{profile:string;name:s
           {t.receipts.map(p=><List.Item key={p.name} title={p.name}
             description={p.has_other_warehouses?"Mixed warehouses · review in Desk":p.docstatus===0?"Review draft receipt":"Submitted receipt"}
             disabled={p.has_other_warehouses||busy} onPress={()=>{report("");open(p.name)}}/>)}
-          {t.items.map(i=><View key={i.name} style={{gap:4,borderBottomWidth:1,borderColor:palette.borderSubtle,paddingBottom:spacing.xs}}>
-            <Text variant="titleSmall">{i.item_name||i.item_code}</Text><Text>{i.remaining_qty} {i.stock_uom} remaining</Text>
+          {t.items.map(i=>{const unit=units[i.name]??receiptUnit(i);return <View key={i.name} style={{gap:4,borderBottomWidth:1,borderColor:palette.borderSubtle,paddingBottom:spacing.xs}}>
+            <Text variant="titleSmall">{i.item_name||i.item_code}</Text><Text>{Number((i.remaining_qty/receiptFactor(i,unit)).toFixed(i.qty_precision??6))} {unit} remaining</Text>
             {accepting && i.remaining_qty>0 && (i.tracking?.length?i.tracking.map((p,j)=>
-              <TextInput key={j} dense mode="outlined" label={[p.batch_no,p.serial_no].filter(Boolean).join(" · ")+" (max "+p.qty+")"} keyboardType="decimal-pad"
+              <TextInput key={j} dense mode="outlined" label={[p.batch_no,p.serial_no].filter(Boolean).join(" · ")+" (max "+p.qty+" "+i.stock_uom+")"} keyboardType="decimal-pad"
                 value={parts[i.name]?.[j]??""} onChangeText={v=>setParts(all=>{const next=[...(all[i.name]??[])];next[j]=v;return {...all,[i.name]:next}})}/>):
-              <TextInput dense mode="outlined" label={"Accept ("+i.stock_uom+")"} keyboardType="decimal-pad" value={qty[i.name]??""} onChangeText={v=>setQty(all=>({...all,[i.name]:v}))}/>)}
-          </View>)}
+              <><TextInput dense mode="outlined" label={"Accept ("+unit+")"} keyboardType="decimal-pad" value={qty[i.name]??""} onChangeText={v=>setQty(all=>({...all,[i.name]:v}))}/>
+              {!!i.uom&&i.uom!==i.stock_uom&&<View style={{flexDirection:"row",flexWrap:"wrap"}}>{[i.uom,i.stock_uom].map(u=><Button key={u} mode={u===unit?"contained-tonal":"text"} accessibilityState={{selected:u===unit}}
+                onPress={()=>{setQty(all=>({...all,[i.name]:convertReceiptInput(i,all[i.name]??"",unit,u)}));setUnits(all=>({...all,[i.name]:u}))}}>{u}</Button>)}</View>}</>)}
+          </View>})}
           {!!recovery.error && <Text accessibilityRole="alert">{recovery.error}</Text>}
           {!journal && <Text>Reopen the POS shift to verify your cashier before receiving.</Text>}
           {pending && <Text>A previous receipt is unconfirmed. Retry it without changing its quantities.</Text>}

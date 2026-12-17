@@ -1,9 +1,10 @@
+import { StockHistory } from "./StockTransactionList";
+import { useSellingPalette } from "@/theme/useSellingPalette";
 import { createContext, useContext, type PropsWithChildren, useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState, BackHandler, ScrollView, View } from "react-native";
+import { Alert, AppState, BackHandler, ScrollView, useWindowDimensions, View } from "react-native";
 import type { TextInput as NativeInput } from "react-native";
-import { ActivityIndicator, Button, IconButton, List, Text, TextInput } from "react-native-paper";
+import { ActivityIndicator, Button, IconButton, List, Menu, Text, TextInput } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Sheet } from "@/features/restaurant/components/Sheet";
 import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { spacing } from "@/theme/tokens";
@@ -20,7 +21,7 @@ import { StockItemRow } from "./StockItemRow";
 import type { Draft, Form } from "./stockDraft";
 
 const prefix = "vunapos.api.stock.";
-type Cap = {
+export type Cap = {
 	can_receive?: boolean;
 	warehouse: string;
 	can_request: boolean;
@@ -34,7 +35,7 @@ type Saved = {
 	modified: string;
 	can_submit?: boolean;
 };
-type Read = <T>(
+export type Read = <T>(
 	method: string,
 	args?: Record<string, string>,
 	signal?: AbortSignal,
@@ -112,24 +113,24 @@ export type StockHistoryNav = {
 };
 export function StockWorkspace({profile, close, mode, onNew, history, focused=true, embedded=false}:{embedded?:boolean;profile:string;close:()=>void;mode?:Kind;onNew?:(kind:Kind)=>void;history?:StockHistoryNav;focused?:boolean}) {
 	const {cap,read,write,isOnline,error,retry} = useStockAccess(profile);
-	const {palette} = useAppearance();
+	const palette = useSellingPalette();
+	const { width } = useWindowDimensions();
 	const [choosing, choose] = useState(false);
 	const open = (kind:Kind) => { choose(false); onNew?.(kind); };
 	const permitted = cap && (mode === "entry" ? cap.can_create_entry : mode === "request" ? cap.can_request : cap.can_receive || cap.can_request || cap.can_create_entry || cap.can_view_entries || cap.can_view_requests);
 	return <SafeAreaView edges={embedded ? [] : undefined} style={{flex:1,backgroundColor:palette.background}}>
 		{cap && permitted ? mode ? <Editor mode={mode} cap={cap} read={read} write={write} close={close}/> : <>
-			<View style={{flexDirection:"row",alignItems:"center",paddingRight:spacing.md,paddingVertical:spacing.sm,borderBottomWidth:1,borderColor:palette.borderSubtle}}>
-				<IconButton accessibilityLabel="Back to POS" icon="arrow-left" onPress={close}/>
-				<View style={{flex:1}}><Text accessibilityRole="header" variant="titleLarge">Stock</Text><Text variant="bodySmall">{cap.warehouse}</Text></View>
-				{(cap.can_create_entry || cap.can_request) && <Button mode="contained" icon="plus" onPress={()=>choose(true)}>New</Button>}
-			</View>
-			<KeyboardAwareFormScroll contentContainerStyle={{padding:spacing.md,gap:spacing.md}}>
-				{cap.can_receive || cap.can_view_entries || cap.can_view_requests ? <StockHistory nav={history} read={read} cap={cap} focused={focused}/> : <Text>No stock history is available with your permissions.</Text>}
-			</KeyboardAwareFormScroll>
-			{choosing && <Sheet visible title="New stock document" onClose={()=>choose(false)}>
-				{cap.can_request && <List.Item title="Material request" onPress={()=>open("request")}/>}
-				{cap.can_create_entry && <List.Item title="Stock entry" onPress={()=>open("entry")}/>}
-			</Sheet>}
+            <View style={{flexDirection:"row",alignItems:"center",gap:12,padding:16,backgroundColor:palette.surface}}>
+                <View style={{flex:1,minWidth:0}}><Text accessibilityRole="header" variant="titleMedium">Stock Transactions</Text><Text variant="bodySmall" style={{color:palette.onSurfaceMuted}}>{cap.warehouse}</Text></View>
+                {width >= 768 ? <View style={{flexDirection:"row",gap:8}}>
+                    {cap.can_create_entry && <Button mode="contained" icon="plus" buttonColor={palette.primary} textColor={palette.onPrimary} onPress={()=>open("entry")}>New stock entry</Button>}
+                    {cap.can_request && <Button mode="outlined" icon="plus" onPress={()=>open("request")}>New material request</Button>}
+                </View> : (cap.can_create_entry || cap.can_request) && <Menu visible={choosing} onDismiss={()=>choose(false)} anchor={<Button mode="contained" icon="plus" buttonColor={palette.primary} textColor={palette.onPrimary} onPress={()=>choose(true)}>New</Button>}>
+                    {cap.can_create_entry && <Menu.Item title="Stock entry" onPress={()=>open("entry")}/>}
+                    {cap.can_request && <Menu.Item title="Material request" onPress={()=>open("request")}/>}
+                </Menu>}
+            </View>
+            {cap.can_receive || cap.can_view_entries || cap.can_view_requests ? <StockHistory nav={history} read={read} cap={cap} focused={focused}/> : <Text>No stock history is available with your permissions.</Text>}
 		</> :
 			<View style={{padding:spacing.md,gap:spacing.sm}}>
 				<Button icon="arrow-left" onPress={close}>Back to POS</Button>
@@ -140,49 +141,6 @@ export function StockWorkspace({profile, close, mode, onNew, history, focused=tr
 	</SafeAreaView>;
 }
 
-type RecentRow = {name:string; posting_date?:string; transaction_date?:string; stock_entry_type?:string; display_status?:string;receipt_status?:string};
-function StockHistory({cap,read,focused,nav}:{cap:Cap;read:Read;focused:boolean;nav?:StockHistoryNav}) {
-	const [tab,setTab] = useState(()=>nav?.restore() ?? "");
-	const [savedKind,status] = tab.split(":");
-	const kinds = [cap.can_view_entries && "entries",cap.can_view_requests && "requests",cap.can_receive && "transit"].filter(Boolean);
-	const kind = kinds.includes(savedKind) ? savedKind : kinds[0];
-	const submitted = kind===savedKind && status==="submitted";
-	function select(k:string,s:boolean) {
-		const value=k+":"+(s?"submitted":"draft");
-		setTab(value);setPage(0);nav?.remember(value);
-	}
-	const [version,retry] = useState(0);
-	const [page,setPage] = useState(0);
-	const [result,setResult] = useState<{key:string;rows:RecentRow[];error?:string}>();
-	const key = JSON.stringify([kind,submitted,version,page]);
-	useEffect(()=>{
-		const ac=new AbortController();
-		if (!focused) return;
-		void read<RecentRow[]>(kind==="transit"?"list_transit":kind==="entries"?"pos_stock_entries":"list_requests",{...(kind==="transit"?{}:{docstatus:submitted?"1":"0"}),start:String(page*20)},ac.signal)
-			.then(rows=>{if(!ac.signal.aborted) setResult({key,rows});})
-			.catch(e=>{if(!ac.signal.aborted) setResult({key,rows:[],error:message(e)});});
-		return ()=>ac.abort();
-	},[key,kind,read,submitted,page,focused]);
-	return <View style={{gap:spacing.sm}}>
-		<Text variant="titleMedium">Stock history</Text>
-		<View style={{flexDirection:"row",flexWrap:"wrap"}}>
-			{cap.can_view_entries && <Button mode={kind==="entries"?"contained-tonal":"text"} onPress={()=>select("entries",submitted)}>Stock entries</Button>}
-			{cap.can_view_requests && <Button mode={kind==="requests"?"contained-tonal":"text"} onPress={()=>select("requests",submitted)}>Material requests</Button>}
-			{cap.can_receive && <Button mode={kind==="transit"?"contained-tonal":"text"} onPress={()=>select("transit",false)}>Incoming transfers</Button>}
-		</View>
-		{kind && kind!=="transit" && <View style={{flexDirection:"row"}}>
-			{[false,true].map(v=><Button key={String(v)} mode={submitted===v?"outlined":"text"} onPress={()=>select(kind,v)}>{v?"Submitted":"Drafts"}</Button>)}
-		</View>}
-		{result?.key!==key ? <ActivityIndicator/> : result.error ? <><Text>{result.error}</Text><Button onPress={()=>retry(n=>n+1)}>Retry</Button></> :
-			result.rows.length ? result.rows.slice(0,20).map(r=><List.Item key={r.name} title={r.name} description={[r.receipt_status || r.stock_entry_type || r.display_status,r.posting_date || r.transaction_date].filter(Boolean).join(" · ")}
-				onPress={()=>nav?.open(kind==="transit"?"transit":kind==="entries"?"entry":"request",r.name)} right={p=><List.Icon {...p} icon="chevron-right"/>}/>) :
-			<Text>No {kind==="transit"?"incoming transfers":submitted?"submitted documents":"drafts"} for this warehouse.</Text>}
-		<View style={{flexDirection:"row",justifyContent:"space-between"}}>
-			{page>0 && <Button onPress={()=>setPage(page-1)}>Previous</Button>}
-			{result?.key===key && result.rows.length>20 && <Button onPress={()=>setPage(page+1)}>Next</Button>}
-		</View>
-	</View>;
-}
 
 function Picker({
 	label,

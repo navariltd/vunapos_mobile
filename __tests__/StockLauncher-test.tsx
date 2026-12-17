@@ -1,3 +1,5 @@
+import { PaperProvider } from "react-native-paper";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { StockWorkspace } from "@/features/stock/StockLauncher";
 import { StockDocumentScreen } from "@/features/stock/StockDocumentScreen";
@@ -32,7 +34,7 @@ jest.mock("@/features/restaurant/components/Sheet", () => ({
 }));
 const mockRead = jest.mocked(getVunaMethod);
 const mockWrite = jest.mocked(postVunaJsonMethod);
-beforeEach(() => jest.resetAllMocks());
+beforeEach(() => { jest.resetAllMocks(); jest.mocked(useSafeAreaInsets).mockReturnValue({ top: 0, bottom: 0, left: 0, right: 0 }); });
 it("suggests available outgoing batches in stock UOM and does not allocate inward rows from existing stock", async () => {
 	const suggest = jest.mocked(postFrappeJsonMethod);
 	suggest.mockResolvedValue([{batch_no:"A",qty:8},{batch_no:"B",qty:10}]);
@@ -66,7 +68,7 @@ it("opens on history and offers permitted document types only after New", async 
 		? {warehouse:"Depot",can_create_entry:true,can_view_entries:true}
 		: [{name:"STE-2",stock_entry_type:"Material Issue"}]);
 	const open = jest.fn();
-	const s = await render(<StockWorkspace profile="Depot" close={jest.fn()} onNew={open}/>);
+	const s = await render(<PaperProvider><StockWorkspace profile="Depot" close={jest.fn()} onNew={open}/></PaperProvider>);
 	expect(await s.findByText("STE-2")).toBeTruthy();
 	expect(s.queryByText("Stock entry")).toBeNull();
 	await fireEvent.press(s.getByText("New"));
@@ -82,7 +84,7 @@ it("falls back from a forbidden remembered tab and opens the permitted history r
 	await fireEvent.press(await s.findByText("MR-8"));
 	expect(history.open).toHaveBeenCalledWith("request","MR-8");
 	expect(mockRead).toHaveBeenCalledWith("site","sid","vunapos.api.stock.list_requests",{pos_profile:"Depot",docstatus:"0",start:"0"},expect.anything());
-	await fireEvent.press(s.getByText("Submitted"));
+	await fireEvent.press(s.getByText("Submitted Requests"));
 	expect(history.remember).toHaveBeenCalledWith("requests:submitted");
 	expect(s.queryByText("New")).toBeNull();
 });
@@ -255,4 +257,18 @@ it("creates a transfer request from the stock catalogue rather than the selling 
 	);
 	expect(await s.findByText("Saved as draft")).toBeTruthy();
 	expect(s.queryByText("Submit stock entry")).toBeNull();
+});
+
+it("appends stock pages on scroll without losing earlier rows or repeating the lookahead record", async () => {
+  mockRead.mockImplementation(async (_site, _sid, method, args) => method.endsWith("capabilities")
+    ? { warehouse:"Depot",can_view_requests:true }
+    : Number(args?.start) === 0 ? Array.from({length:21},(_,i)=>({name:"MR-"+i,display_status:"Draft"})) : [{name:"MR-20",display_status:"Draft"}]);
+  const screen = await render(<StockWorkspace profile="Depot" close={jest.fn()}/>);
+  await screen.findByText("MR-0");
+  expect(screen.getByText("20 transactions loaded")).toBeTruthy();
+  await fireEvent(screen.getByTestId("stock-transactions-list"), "endReached");
+  await screen.findByText("21 transactions");
+  expect(screen.getByText("MR-0")).toBeTruthy();
+  expect(mockRead).toHaveBeenCalledWith("site", "sid", "vunapos.api.stock.list_requests", { pos_profile:"Depot", start:"20", docstatus:"0" }, expect.anything());
+  expect(screen.queryByText("Next")).toBeNull();
 });

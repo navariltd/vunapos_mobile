@@ -8,6 +8,18 @@ import {
 
 const mockSetPreference = jest.fn();
 const onSignOut = jest.fn().mockResolvedValue(undefined);
+const mockCheckForUpdates = jest.fn().mockResolvedValue(undefined);
+const mockReopenUpdateSheet = jest.fn();
+let mockAvailableRelease: { versionName: string } | null = null;
+
+jest.mock("@/features/appUpdates/AppUpdateProvider", () => ({
+	useAppUpdate: () => ({
+		availableRelease: mockAvailableRelease,
+		checkForUpdates: mockCheckForUpdates,
+		reopenUpdateSheet: mockReopenUpdateSheet,
+		status: mockAvailableRelease ? "available" : "idle",
+	}),
+}));
 
 jest.mock("react-native-safe-area-context", () => ({
 	useSafeAreaInsets: () => ({ bottom: 24, left: 0, right: 0, top: 0 }),
@@ -45,10 +57,29 @@ describe("ProfileScreen", () => {
 
 	beforeEach(() => {
 		jest.clearAllMocks();
+		mockAvailableRelease = null;
 	});
 
 	afterEach(async () => {
 		await cleanup();
+	});
+
+	it("checks for updates without leaving Profile", async () => {
+		const screen = await render(<ProfileScreen onClose={onClose} />);
+		await fireEvent.press(screen.getByLabelText("Check for app updates"));
+		expect(mockCheckForUpdates).toHaveBeenCalledWith({ force: true });
+		expect(mockReopenUpdateSheet).toHaveBeenCalledTimes(1);
+		expect(onClose).not.toHaveBeenCalled();
+		expect(screen.getByText("Profile")).toBeTruthy();
+	});
+
+	it("reopens an available update over Profile without checking again", async () => {
+		mockAvailableRelease = { versionName: "1.2.0" };
+		const screen = await render(<ProfileScreen onClose={onClose} />);
+		await fireEvent.press(screen.getByLabelText("View app update"));
+		expect(mockReopenUpdateSheet).toHaveBeenCalledTimes(1);
+		expect(mockCheckForUpdates).not.toHaveBeenCalled();
+		expect(onClose).not.toHaveBeenCalled();
 	});
 
 	it("shows appearance without sale mode or device settings", async () => {

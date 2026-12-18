@@ -229,7 +229,6 @@ export function ProfileScreen({
 							availableRelease ? "View app update" : "Check for app updates"
 						}
 						onPress={() => {
-							onClose();
 							reopenUpdateSheet();
 							if (!availableRelease) void checkForUpdates({ force: true });
 						}}

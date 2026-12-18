@@ -1,6 +1,7 @@
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
 import { useRef, useState } from "react";
+import { printSaleReceipt } from "@/features/pos/saleReceipt";
 
 import { renderReceipt, renderSessionBill } from "@/features/restaurant/api/restaurantApi";
 import { restaurantErrorCode, restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
@@ -19,6 +20,12 @@ export function useReceipt() {
     setWorking(action);
     setError(null);
     try {
+      if (action === "print" && "doctype" in document) {
+        await printSaleReceipt(connection.companyUrl, connection.sessionId, {
+          invoiceDoctype: document.doctype, invoiceName: document.name, printFormat: profile.print_format,
+        });
+        return;
+      }
       const { html } = "session" in document ? await renderSessionBill(connection, {
         ...document, pos_profile: posProfile,
       }) : await renderReceipt(connection, {

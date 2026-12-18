@@ -41,6 +41,7 @@ import {
   PosSession,
 } from "@/features/pos/types";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
+import { useCheckoutReceipt } from "@/features/pos/hooks/useCheckoutReceipt";
 import { usePosCustomerShippingAddresses } from "@/features/pos/hooks/usePosCustomerShippingAddresses";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { usePosBootstrapConfig } from "@/features/pos/hooks/usePosBootstrap";
@@ -88,6 +89,7 @@ export function PosWorkspaceScreen() {
   const bootstrap = workspaceConfig.data;
   const posProfileConfig = bootstrap?.pos_profile;
   const posProfile = posProfileConfig?.name;
+  const printCheckoutReceipt = useCheckoutReceipt(posProfile, posProfileConfig?.print_format);
   const [salesHistoryView, setSalesHistoryView] = useState<{ profile?: string; state: SalesHistoryViewState } | null>(null);
   const rememberSalesHistory = useCallback((state: SalesHistoryViewState) => {
     setSalesHistoryView({ profile: posProfile, state });
@@ -565,6 +567,7 @@ export function PosWorkspaceScreen() {
           }}
           shippingAddressName={shippingAddressName}
           onComplete={(result) => {
+            void printCheckoutReceipt(result);
             cart.clear();
             setShippingAddressName("");
             setDraftCheckoutFieldValues({});

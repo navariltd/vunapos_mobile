@@ -7,6 +7,9 @@ import { draftStore } from "@/features/restaurant/state/draftStore";
 // FlashList 2.3 ships ES modules jest-expo does not transform; these tests are about
 // Sell's behaviour, so FlatList (same list API) stands in for it.
 jest.mock("@shopify/flash-list", () => ({ FlashList: jest.requireActual("react-native").FlatList }));
+jest.mock("@/features/pos/hooks/useCheckoutReceipt", () => ({
+  useCheckoutReceipt: () => jest.fn(),
+}));
 
 const mockParams: { session?: string; view?: string } = {};
 jest.mock("expo-router", () => ({

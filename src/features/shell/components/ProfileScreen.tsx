@@ -2,6 +2,7 @@ import { ProfileVersion } from "./ProfileVersion";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
 	BackHandler,
+	Modal,
 	Pressable,
 	ScrollView,
 	StyleSheet,
@@ -59,7 +60,7 @@ export function ProfileScreen({
 	const [isSigningOut, setIsSigningOut] = useState(false);
 
 	async function confirmSignOut() {
-		if (!onSignOut) return;
+		if (!onSignOut || isSigningOut) return;
 		setIsSigningOut(true);
 		try {
 			await onSignOut();
@@ -290,73 +291,9 @@ export function ProfileScreen({
 							>
 								Account
 							</Text>
-							{confirmingSignOut ? (
-								<View
-									style={[
-										styles.clearConfirmation,
-										{
-											backgroundColor: palette.errorSurface,
-											borderColor: palette.error,
-										},
-									]}
-								>
-									<Text
-										style={[
-											styles.confirmationTitle,
-											{ color: palette.onError },
-										]}
-									>
-										Sign out?
-									</Text>
-									<Text
-										style={[
-											styles.confirmationCopy,
-											{ color: palette.onError },
-										]}
-									>
-										Your saved workspace data will be cleared from this device.
-									</Text>
-									<View style={styles.confirmationActions}>
-										<Pressable
-											accessibilityLabel="Cancel signing out"
-											disabled={isSigningOut}
-											onPress={() => setConfirmingSignOut(false)}
-											style={[
-												styles.clearAction,
-												{ borderColor: palette.error },
-											]}
-										>
-											<Text
-												style={[
-													styles.clearActionLabel,
-													{ color: palette.onError },
-												]}
-											>
-												Cancel
-											</Text>
-										</Pressable>
-										<Pressable
-											accessibilityLabel="Confirm signing out"
-											disabled={isSigningOut}
-											onPress={() => void confirmSignOut()}
-											style={[
-												styles.clearAction,
-												{ backgroundColor: palette.error },
-											]}
-										>
-											<Text
-												style={[
-													styles.clearActionLabel,
-													{ color: palette.onPrimary },
-												]}
-											>
-												{isSigningOut ? "Signing out…" : "Sign out"}
-											</Text>
-										</Pressable>
-									</View>
-								</View>
-							) : (
 								<Pressable
+									accessibilityRole="button"
+									disabled={busy}
 									accessibilityLabel="Sign out"
 									onPress={() => setConfirmingSignOut(true)}
 									style={[
@@ -375,12 +312,107 @@ export function ProfileScreen({
 										Sign out
 									</Text>
 								</Pressable>
-							)}
+
 						</>
 					) : null}
 				</ScrollView>
 				<ProfileVersion />
 			</View>
+
+			<Modal
+				testID="sign-out-modal"
+				visible={confirmingSignOut}
+				transparent
+				animationType="fade"
+				statusBarTranslucent
+				onRequestClose={() => { if (!busy) setConfirmingSignOut(false); }}
+			>
+				<View style={{
+					flex: 1, justifyContent: "center", alignItems: "center",
+					backgroundColor: palette.scrim, padding: spacing.lg,
+					paddingTop: Math.max(insets.top, spacing.lg),
+					paddingBottom: Math.max(insets.bottom, spacing.lg),
+				}}>
+					<Pressable
+						accessibilityLabel="Dismiss sign out confirmation"
+						disabled={busy}
+						onPress={() => setConfirmingSignOut(false)}
+						style={StyleSheet.absoluteFill}
+					/>
+					<ScrollView style={{ flexGrow: 0, width: "100%", maxWidth: 480 }}
+						contentContainerStyle={{ flexGrow: 0 }}>
+								<View
+									accessibilityViewIsModal
+									testID="sign-out-dialog"
+									style={[
+										styles.clearConfirmation,
+										{
+											backgroundColor: palette.surface,
+											borderColor: palette.border,
+										},
+									]}
+								>
+									<Text
+										style={[
+											styles.confirmationTitle,
+											{ color: palette.onSurface },
+										]}
+									>
+										Sign out?
+									</Text>
+									<Text
+										style={[
+											styles.confirmationCopy,
+											{ color: palette.onSurface },
+										]}
+									>
+										Your saved workspace data will be cleared from this device.
+									</Text>
+									<View style={styles.confirmationActions}>
+										<Pressable
+											accessibilityLabel="Cancel signing out"
+											accessibilityRole="button"
+											disabled={isSigningOut}
+											onPress={() => setConfirmingSignOut(false)}
+											style={[
+												styles.clearAction,
+												{ borderColor: palette.border },
+											]}
+										>
+											<Text
+												style={[
+													styles.clearActionLabel,
+													{ color: palette.onSurface },
+												]}
+											>
+												Cancel
+											</Text>
+										</Pressable>
+										<Pressable
+											accessibilityLabel="Confirm signing out"
+											accessibilityRole="button"
+											disabled={isSigningOut}
+											onPress={() => void confirmSignOut()}
+											style={[
+												styles.clearAction,
+												{ backgroundColor: palette.error },
+											]}
+										>
+											<Text
+												style={[
+													styles.clearActionLabel,
+													{ color: palette.onPrimary },
+												]}
+											>
+												{isSigningOut ? "Signing out…" : "Sign out"}
+											</Text>
+										</Pressable>
+									</View>
+								</View>
+
+					</ScrollView>
+				</View>
+			</Modal>
 		</View>
 	);
 }
@@ -416,7 +448,7 @@ const styles = StyleSheet.create({
 		borderWidth: 1,
 		flex: 1,
 		justifyContent: "center",
-		minHeight: 42,
+		minHeight: 44,
 		paddingHorizontal: spacing.sm,
 	},
 	clearActionLabel: {
@@ -424,11 +456,10 @@ const styles = StyleSheet.create({
 		fontSize: typography.size.small,
 	},
 	clearConfirmation: {
-		borderRadius: radii.md,
+		borderRadius: radii.lg,
 		borderWidth: 1,
-		gap: spacing.sm,
-		marginTop: spacing.sm,
-		padding: spacing.sm,
+		gap: spacing.md,
+		padding: spacing.lg,
 	},
 	clearDataButton: {
 		alignItems: "center",

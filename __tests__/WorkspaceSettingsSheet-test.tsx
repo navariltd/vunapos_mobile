@@ -1,4 +1,5 @@
 import {
+	act,
 	cleanup,
 	fireEvent,
 	render,
@@ -97,10 +98,44 @@ describe("ProfileScreen", () => {
 		);
 
 		await fireEvent.press(screen.getByLabelText("Sign out"));
+		expect(screen.getByTestId("sign-out-modal")).toBeTruthy();
+		expect(screen.getByTestId("sign-out-dialog").props.accessibilityViewIsModal).toBe(true);
 		expect(onSignOut).not.toHaveBeenCalled();
 		await fireEvent.press(screen.getByLabelText("Confirm signing out"));
 
 		await waitFor(() => expect(onSignOut).toHaveBeenCalledTimes(1));
+		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it("dismisses the popup with Cancel, outside tap and Android Back without signing out", async () => {
+		const screen = await render(<ProfileScreen onClose={onClose} onSignOut={onSignOut} />);
+		for (const dismissal of ["Cancel signing out", "Dismiss sign out confirmation", "back"]) {
+			await fireEvent.press(screen.getByLabelText("Sign out"));
+			if (dismissal === "back") {
+				await fireEvent(screen.getByTestId("sign-out-modal"), "requestClose");
+			} else {
+				await fireEvent.press(screen.getByLabelText(dismissal));
+			}
+			expect(screen.queryByTestId("sign-out-dialog")).toBeNull();
+		}
+		expect(onSignOut).not.toHaveBeenCalled();
+		expect(onClose).not.toHaveBeenCalled();
+	});
+
+	it("keeps the confirmation open and prevents repeated actions while signing out", async () => {
+		let finish!: () => void;
+		onSignOut.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+		const screen = await render(<ProfileScreen onClose={onClose} onSignOut={onSignOut} />);
+		await fireEvent.press(screen.getByLabelText("Sign out"));
+		await fireEvent.press(screen.getByLabelText("Confirm signing out"));
+		await fireEvent.press(screen.getByLabelText("Confirm signing out"));
+		await fireEvent.press(screen.getByLabelText("Cancel signing out"));
+		await fireEvent.press(screen.getByLabelText("Dismiss sign out confirmation"));
+		await fireEvent(screen.getByTestId("sign-out-modal"), "requestClose");
+		expect(screen.getByTestId("sign-out-dialog")).toBeTruthy();
+		expect(onSignOut).toHaveBeenCalledTimes(1);
+		expect(onClose).not.toHaveBeenCalled();
+		await act(async () => finish());
 		expect(onClose).toHaveBeenCalledTimes(1);
 	});
 

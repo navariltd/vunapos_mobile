@@ -145,7 +145,7 @@ jobs:
               'Increase expo.android.versionCode to establish a new version-code base.'
             );
           }
-          const versionName = `${baseVersionName}+${versionCode}`;
+          const versionName = execFileSync('node', ['scripts/android-version-name.mjs'], { encoding: 'utf8' }).trim();
           console.log(`Android release version: ${versionName} (code ${versionCode}; main commits ${commitCount}; latest published ${latestPublishedCode})`);
           appendFileSync(process.env.GITHUB_OUTPUT, `name=${versionName}\ncode=${versionCode}\n`);
           })().catch((error) => {

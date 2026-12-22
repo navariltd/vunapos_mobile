@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Button, HelperText, Text, TextInput } from "react-native-paper";
 
@@ -79,6 +79,8 @@ export function KitchenTicketActions({
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [cancelOpen, setCancelOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [reasonAttempted, setReasonAttempted] = useState(false);
+  const reasonInput = useRef<{ focus: () => void } | null>(null);
   const [pinOpen, setPinOpen] = useState(false);
   const running = actions.busyControl(ticket.name);
   const busy = running !== null;
@@ -99,6 +101,7 @@ export function KitchenTicketActions({
   }
 
   async function cancel(token?: string) {
+    if (busy || !reason.trim()) return;
     const outcome = await actions.cancelOrder(ticket, reason, token);
     if (outcome.ok) {
       setCancelOpen(false);
@@ -113,12 +116,16 @@ export function KitchenTicketActions({
       <KitchenRoutineButtons actions={actions} ticket={ticket} />
       {lines.map(({ line, action, maximum }) => {
         const key = lineControl(line.line_id, action);
+        const qty = Number(amounts[key] || maximum);
+        const invalid = !Number.isFinite(qty) || qty <= 0 || qty > maximum;
         return (
           <View key={key} style={[styles.lineAction, { borderColor: palette.border }]}>
             <Text numberOfLines={1} style={[styles.lineName, { color: palette.onSurface }]}>
               {line.item_name}
             </Text>
             <TextInput
+              error={invalid}
+              accessibilityHint={invalid ? `Enter more than 0, up to ${maximum}.` : undefined}
               accessibilityLabel={`${line.item_name} ${action === "Ready" ? "ready" : "served"} quantity`}
               dense
               disabled={busy}
@@ -142,7 +149,7 @@ export function KitchenTicketActions({
         );
       })}
       {ticket.can_cancel_order ? (
-        <Button compact disabled={busy} icon="cancel" mode="text" onPress={() => setCancelOpen(true)} textColor={palette.error}>
+        <Button compact disabled={busy} icon="cancel" mode="text" onPress={() => { setReasonAttempted(false); setCancelOpen(true); }} textColor={palette.error}>
           Cancel order
         </Button>
       ) : null}
@@ -151,23 +158,34 @@ export function KitchenTicketActions({
           description="Unprepared items are cancelled. Explain why for the record."
           footer={
             <>
-              <Button onPress={() => setCancelOpen(false)}>Back</Button>
+              <Button disabled={busy} onPress={() => setCancelOpen(false)}>Back</Button>
               <Button
                 buttonColor={palette.error}
-                disabled={!reason.trim() || busy}
+                disabled={busy}
                 loading={running === CANCEL_CONTROL}
                 mode="contained"
-                onPress={() => (ticket.requires_cancel_pin ? setPinOpen(true) : void cancel())}
+                onPress={() => {
+                  if (busy) return;
+                  setReasonAttempted(true);
+                  if (!reason.trim()) { reasonInput.current?.focus(); return; }
+                  if (ticket.requires_cancel_pin) setPinOpen(true);
+                  else void cancel();
+                }}
               >
                 Cancel order
               </Button>
             </>
           }
-          onClose={() => setCancelOpen(false)}
+          onClose={() => { if (!busy) setCancelOpen(false); }}
           title={`Cancel ${ticket.sales_order}`}
           visible
         >
-          <TextInput label="Reason" mode="outlined" multiline onChangeText={setReason} value={reason} />
+          <TextInput label="Reason" accessibilityLabel="Order cancellation reason" mode="outlined" multiline disabled={busy}
+            ref={(input: { focus: () => void } | null) => { reasonInput.current = input; }}
+            error={reasonAttempted && !reason.trim()}
+            accessibilityHint={reasonAttempted && !reason.trim() ? "Enter a reason for cancellation." : undefined}
+            onChangeText={setReason} value={reason} />
+          {reasonAttempted && !reason.trim() ? <HelperText type="error">Enter a reason for cancellation.</HelperText> : null}
           {/* The server already exempts managers when it sets this flag. */}
           {ticket.requires_cancel_pin ? (
             <HelperText type="info">A manager PIN is required to cancel.</HelperText>

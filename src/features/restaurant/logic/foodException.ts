@@ -1,5 +1,6 @@
 import type { KitchenTicketDTO } from "../types";
 import { newId } from "./ids";
+import { ActionFieldError } from "./fieldValidation";
 
 export const exceptionTypes = {
   remake: { flag: "can_remake", label: "Request remake", review: "preview_remake", method: "request_remake",
@@ -24,7 +25,7 @@ export function choices(kind: Incident) {
 }
 export function foodCommand(review: FoodReview, form: FoodForm, request_key: string) {
   const { kind, quote } = review;
-  if (!form.reason.trim() || form.reason.trim().length > 500) throw new Error("Enter a reason of up to 500 characters.");
+  if (!form.reason.trim() || form.reason.trim().length > 500) throw new ActionFieldError("reason", "Enter a reason of up to 500 characters.");
   const common = { ticket: quote.ticket, reason: form.reason.trim(), request_key };
   if (kind === "cancel") {
     if (!review.modified) throw new Error("Refresh the ticket before cancelling its replacement.");
@@ -37,11 +38,11 @@ export function foodCommand(review: FoodReview, form: FoodForm, request_key: str
     const row = quote.lines.find(l => l.line_id === id);
     const n = Number(raw);
     if (!row || !/^\d*\.?\d+$/.test(raw.trim()) || !Number.isFinite(n) || n > row.max_qty)
-      throw new Error(`Check the quantity for ${row?.item_name ?? "this item"}.`);
+      throw new ActionFieldError(id, `Check the quantity for ${row?.item_name ?? "this item"}.`);
     if (n > 0) quantities[id] = n;
   }
-  if (!Object.keys(quantities).length) throw new Error("Enter at least one eligible portion.");
-  if (choices(kind).length && !choices(kind).includes(form.decision)) throw new Error("Choose an outcome before confirming.");
+  if (!Object.keys(quantities).length) throw new ActionFieldError("selection", "Enter at least one eligible portion.");
+  if (choices(kind).length && !choices(kind).includes(form.decision)) throw new ActionFieldError("decision", "Choose an outcome before confirming.");
   return { ...common, quantities, fingerprint: quote.fingerprint,
     ...(kind === "remake" ? { disposition: form.decision } : kind === "reject" ? { charge: form.decision } : {}) };
 }

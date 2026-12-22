@@ -37,12 +37,14 @@ export function StockActions({ actions, disabled, onChoose }: { actions: Transit
   if (!actions.length) return null;
   const anchor=<Button mode="contained" icon="chevron-down" buttonColor={palette.primary} textColor={palette.onPrimary} disabled={disabled} onPress={() => setOpen(true)}>Actions</Button>;
   if(width<1024)return <>{anchor}<Modal visible={open && !disabled} transparent animationType="fade" onRequestClose={()=>setOpen(false)}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Close actions menu" onPress={()=>setOpen(false)} style={{position:"absolute",top:0,bottom:0,left:0,right:0}}/>
-    <View accessibilityViewIsModal style={{position:"absolute",right:12+insets.right,bottom:insets.bottom+72,width:Math.min(280,width-insets.left-insets.right-24),maxHeight:height-insets.top-insets.bottom-100,borderRadius:8,borderWidth:1,borderColor:palette.border,backgroundColor:palette.surface}}>
-      <ScrollView keyboardShouldPersistTaps="handled">{actions.map(action=><Pressable key={action.action} accessibilityRole="button" onPress={()=>{setOpen(false);onChoose(action)}} style={({pressed})=>({minHeight:48,padding:12,justifyContent:"center",backgroundColor:pressed?palette.surfaceContainer:palette.surface})}><Text style={{color:palette.onSurface}}>{action.action}</Text></Pressable>)}</ScrollView>
+    <View style={{flex:1}} accessibilityViewIsModal>
+    <Pressable accessibilityRole="button" accessibilityLabel="Close actions menu" onPress={()=>setOpen(false)} style={{position:"absolute",top:0,bottom:0,left:0,right:0,backgroundColor:palette.scrim}}/>
+    <View testID="stock-actions-panel" style={{position:"absolute",right:12+insets.right,bottom:insets.bottom+72,width:Math.min(280,width-insets.left-insets.right-24),maxHeight:height-insets.top-insets.bottom-100,borderRadius:12,borderWidth:1,borderColor:palette.border,backgroundColor:palette.surfaceContainerHigh,elevation:8,shadowColor:palette.scrim,shadowOpacity:0.2,shadowRadius:12,shadowOffset:{width:0,height:4}}}>
+      <ScrollView keyboardShouldPersistTaps="handled" style={{borderRadius:12}} contentContainerStyle={{padding:4}}>{actions.map(action=><Pressable key={action.action} accessibilityRole="button" onPress={()=>{setOpen(false);onChoose(action)}} style={({pressed})=>({minHeight:48,padding:12,borderRadius:8,justifyContent:"center",backgroundColor:pressed?palette.surfaceContainer:palette.surfaceContainerHigh})}><Text style={{color:palette.onSurface}}>{action.action}</Text></Pressable>)}</ScrollView>
+    </View>
     </View>
   </Modal></>;
-  return <Menu visible={open && !disabled} contentStyle={{backgroundColor:palette.surface}} onDismiss={() => setOpen(false)} anchor={anchor}>
+  return <Menu visible={open && !disabled} contentStyle={{backgroundColor:palette.surfaceContainerHigh,borderWidth:1,borderColor:palette.border,borderRadius:12}} onDismiss={() => setOpen(false)} anchor={anchor}>
     {actions.map(action => <Menu.Item key={action.action} title={action.action} onPress={() => { setOpen(false); onChoose(action); }} />)}
   </Menu>;
 }

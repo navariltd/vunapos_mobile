@@ -71,6 +71,32 @@ it("after restarting, recovery only looks up the original key; it never sends a 
 	expect(mockStorage.size).toBe(0);
 });
 
+it("requires a handover reason before submitting and retains the receipt context", async () => {
+	const bill = { invoice: { totals: { grand_total: 400 } }, session: { name: "VISIT" }, fingerprint: "current",
+		gateway_links: [{ name: "G1", amount: 100, status: "Paid", mode_of_payment: "Mobile", handover_required: true, can_handover: true }],
+	} as SessionBillDTO;
+	jest.mocked(restaurantWrite).mockResolvedValue({});
+	await render(<VisitGateway bill={bill} refresh={jest.fn().mockResolvedValue(undefined)} onBusy={jest.fn()} onUncertain={jest.fn()} />);
+	await fireEvent.press(screen.getByText("Gateway payment"));
+	await fireEvent.press(screen.getByText("Take over this receipt"));
+	expect(screen.getByText("Enter a reason for the handover.")).toBeTruthy();
+	expect(restaurantWrite).not.toHaveBeenCalled();
+	await fireEvent.changeText(screen.getByLabelText("Handover reason for G1"), " Till changed ");
+	expect(screen.queryByText("Enter a reason for the handover.")).toBeNull();
+	await fireEvent.press(screen.getByText("Take over this receipt"));
+	await waitFor(() => expect(restaurantWrite).toHaveBeenCalledWith(expect.anything(), "handover_session_payment", {
+		link: "G1", session: "VISIT", pos_profile: "Cashier", reason: "Till changed",
+	}));
+});
+it("keeps handover unavailable for a stale bill", async () => {
+	const bill = { invoice: { totals: { grand_total: 400 } }, session: { name: "VISIT" }, fingerprint: "current",
+		gateway_links: [{ name: "G1", amount: 100, status: "Paid", mode_of_payment: "Mobile", handover_required: true, can_handover: true }],
+	} as SessionBillDTO;
+	await render(<VisitGateway bill={bill} stale refresh={jest.fn().mockResolvedValue(undefined)} onBusy={jest.fn()} onUncertain={jest.fn()} />);
+	await fireEvent.press(screen.getByText("Gateway payment"));
+	await fireEvent.press(screen.getByText("Take over this receipt"));
+	expect(restaurantWrite).not.toHaveBeenCalled();
+});
 it("uses the shared gateway frame and locks the attempt while sending", async () => {
 	let finish!: () => void;
 	jest.mocked(restaurantWrite).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({}); }));

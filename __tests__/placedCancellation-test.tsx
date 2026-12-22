@@ -40,6 +40,20 @@ it("rejects quantities beyond the server limit and unknown line IDs", () => {
   expect(selection(quote, { other: "1" })).toBeNull();
   expect(selection(quote, { l1: "2" })).toEqual({ l1: 2 });
 });
+it("shows quantity and missing reason feedback without requesting cancellation or approval", async () => {
+  await open();
+  await fireEvent.changeText(screen.getByLabelText(/Cancel quantity for Pizza/), "3");
+  expect(screen.getByText("Enter a quantity from 0 to 2.")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText(/Cancel quantity for Pizza/), "1");
+  expect(screen.queryByText("Enter a quantity from 0 to 2.")).toBeNull();
+  await fireEvent.press(screen.getByText("Confirm cancellation"));
+  expect(screen.getByText("Enter a reason for cancellation.")).toBeTruthy();
+  expect(cancel).not.toHaveBeenCalled();
+  expect(verifyManagerPin).not.toHaveBeenCalled();
+  expect(journal.exists()).toBe(false);
+  await fireEvent.changeText(screen.getByLabelText("Reason for cancellation"), "Wrong dish");
+  expect(screen.queryByText("Enter a reason for cancellation.")).toBeNull();
+});
 it("recovers the unchanged request after reopening, scoped to the original user", async () => {
   cancel.mockRejectedValueOnce(new RestaurantApiError("Disconnected", { isConnection: true }));
   const view = await open();

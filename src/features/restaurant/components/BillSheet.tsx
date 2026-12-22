@@ -201,9 +201,14 @@ function WalkoutReview({ bill, onSettled, back }: { bill: SessionBillDTO; onSett
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [attempted, setAttempted] = useState(false);
+  const [validationAttempted, setValidationAttempted] = useState(false);
+  const reasonRef = useRef<{ focus: () => void } | null>(null);
+  const reasonInvalid = validationAttempted && !reason.trim();
   const running = useRef(false);
   async function submit() {
-    if (running.current || !reason.trim() || !restaurant.shiftReady || !walkoutAllowed(bill)) return;
+    if (running.current || !restaurant.shiftReady || !walkoutAllowed(bill)) return;
+    setValidationAttempted(true);
+    if (!reason.trim()) { reasonRef.current?.focus(); return; }
     running.current = true; setBusy(true); setError("");
     try {
       const credentials = pin.credentials();
@@ -220,12 +225,16 @@ function WalkoutReview({ bill, onSettled, back }: { bill: SessionBillDTO; onSett
   return <Sheet visible title="Record walkout" description={bill.session.customer_name || bill.session.customer}
     onClose={() => { if (!running.current) back(); }} footer={<>
       <Button disabled={busy} onPress={back}>Back to bill</Button>
-      <Button mode="contained" disabled={busy || !reason.trim()} loading={busy} onPress={() => void submit()}>Confirm walkout</Button>
+      <Button mode="contained" disabled={busy || !restaurant.shiftReady || !walkoutAllowed(bill)} loading={busy} onPress={() => void submit()}>Confirm walkout</Button>
     </>}>
     <Text variant="titleMedium">Unpaid balance: {formatMoney(walkoutBalance(bill), bill.session.currency || restaurant.currency, restaurant.currencyPrecision)}</Text>
     <Text>No cash is recorded. Confirmed receipts stay allocated and the remaining amount is due from this customer. The table is released only when the invoice is submitted.</Text>
     <TextInput mode="outlined" label="Walkout reason" accessibilityLabel="Walkout reason" maxLength={500}
+      ref={(input: { focus: () => void } | null) => { reasonRef.current = input; }}
+      error={reasonInvalid}
+      accessibilityHint={reasonInvalid ? "Enter a reason for the walkout." : undefined}
       disabled={busy || attempted} value={reason} onChangeText={setReason} />
+    {reasonInvalid ? <HelperText type="error">Enter a reason for the walkout.</HelperText> : null}
     {!!error && <Text accessibilityRole="alert">{error}</Text>}
   </Sheet>;
 }
@@ -257,6 +266,7 @@ export function PaymentStep({
   const recovered = visitReceipts(bill, restaurant.paymentModes, precision);
   const [rows, setRows] = useState<PaymentRow[]>(() => recovered.remaining ? initialPaymentRows(restaurant.paymentModes, recovered.remaining, todayIso()) : []);
   const [fields,setFields] = useState<Record<string,string>>({});
+  const [detailsAttempted, setDetailsAttempted] = useState(false);
   const [address,setAddress] = useState("");
   const missing = restaurant.profile.checkout_fields?.find(f=>f.doctype===bill.invoice.doctype && f.required &&
     (f.fieldtype === "Check" ? fields[f.fieldname] !== "1" : !fields[f.fieldname]?.trim()));
@@ -303,7 +313,9 @@ export function PaymentStep({
   }
 
   async function submit() {
-    if (summary.error || creditError || missing || recovered.error || inFlight.current) return;
+    if (creditError || recovered.error || inFlight.current) return;
+    setDetailsAttempted(true);
+    if (summary.error || missing) return;
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
@@ -343,7 +355,7 @@ export function PaymentStep({
       reference={bill.session.name}
       locked={submitting}
       onBack={onBack}
-      footer={<Button disabled={Boolean(summary.error || creditError || recovered.error || missing || submitting)}
+      footer={<Button disabled={Boolean(creditError || recovered.error || submitting)}
         loading={submitting} mode="contained" contentStyle={{ minHeight: 48 }} onPress={() => void submit()}>
         {creditSale ? "Complete credit sale" : "Complete sale"}
       </Button>}
@@ -381,6 +393,8 @@ export function PaymentStep({
               onChange={amount => updateMode(mode.mode_of_payment, { amount })}
               onAllocate={() => allocateMode(mode.mode_of_payment)} />
             {restaurant.profile.require_bank_payment_reference && mode.requires_reference && !!row?.amount.trim() && <TextInput
+              error={detailsAttempted && !row.reference_no.trim()}
+              accessibilityHint={detailsAttempted && !row.reference_no.trim() ? "Enter the transaction reference." : undefined}
               disabled={paymentDisabled} autoCapitalize="characters" dense label="Transaction reference"
               accessibilityLabel={`${mode.mode_of_payment} transaction reference`} mode="outlined"
               value={row.reference_no} onChangeText={reference_no => updateMode(mode.mode_of_payment, { reference_no })} />}
@@ -403,11 +417,12 @@ export function PaymentStep({
       <CheckoutSection title="Additional invoice details" forceOpen={Boolean(missing)}>
       {receiptTaxId !== undefined ? <Text>{receiptTaxId ? "Receipt KRA PIN: "+receiptTaxId : "Receipt without KRA PIN"}</Text> :
         <TextInput dense label="Customer tax ID (optional)" mode="outlined" onChangeText={setTaxId} value={taxId} />}
-      <VisitFields bill={bill} fields={fields} setFields={setFields} address={address} setAddress={setAddress} />
+      <VisitFields bill={bill} fields={fields} setFields={setFields} address={address} setAddress={setAddress}
+        disabled={submitting} invalidFieldname={detailsAttempted ? missing?.fieldname : undefined} />
       {!!missing && <HelperText type="info">Complete {missing.label} before checkout.</HelperText>}
       </CheckoutSection>
       {creditError ? <HelperText type="error">{creditError}</HelperText> : null}
-      {summary.error && rows.some((row) => row.amount.trim()) ? <HelperText type="info">{summary.error}</HelperText> : null}
+      {summary.error && (detailsAttempted || rows.some((row) => row.amount.trim())) ? <HelperText type={detailsAttempted ? "error" : "info"}>{summary.error}</HelperText> : null}
       {error ? <HelperText type="error">{error}</HelperText> : null}
     </CheckoutWorkflowFrame>
   );

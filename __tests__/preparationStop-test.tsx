@@ -28,6 +28,21 @@ async function submit() {
   await fireEvent.changeText(screen.getByLabelText("Reason for stopping"), "Oven failure");
   await fireEvent.press(screen.getByText("Confirm stop"));
 }
+it("shows local selection, outcome and reason errors without journaling or stopping", async () => {
+  await render(element());
+  await fireEvent.press(screen.getByText("Stop preparation"));
+  await screen.findByLabelText("Stop unfinished Pizza");
+  await fireEvent.press(screen.getByText("Confirm stop"));
+  expect(screen.getByText("Select the dishes to stop.")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Stop unfinished Pizza"));
+  expect(screen.getByText("Choose what happens to the charge.")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Remove charge"));
+  expect(screen.getByText("Enter a reason of up to 500 characters.")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Reason for stopping"), "Oven failure");
+  expect(screen.queryByText("Enter a reason of up to 500 characters.")).toBeNull();
+  expect(stop).not.toHaveBeenCalled();
+  expect(mockStorage.size).toBe(0);
+});
 it("requires explicit usage for each selected material and valid charge configuration", () => {
   const q = { ...quote, lines: [{ ...quote.lines[0], materials: [
     { id: "flour", item_name: "Flour", kind: "Store", warehouse: "Bakery", max_qty: 2, uom: "Kg" },

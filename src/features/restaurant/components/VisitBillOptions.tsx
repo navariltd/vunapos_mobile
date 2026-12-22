@@ -52,12 +52,16 @@ export function VisitFields({
 	setFields,
 	address,
 	setAddress,
+	invalidFieldname,
+	disabled,
 }: {
 	bill: SessionBillDTO;
 	fields: Record<string, string>;
 	setFields: (f: Record<string, string>) => void;
 	address: string;
 	setAddress: (a: string) => void;
+	invalidFieldname?: string;
+	disabled?: boolean;
 }) {
 	const r = useRestaurant();
 	const addresses = usePosCustomerShippingAddresses(
@@ -99,6 +103,8 @@ export function VisitFields({
 			{(bill.invoice.doctype === "POS Invoice" ||
 				bill.invoice.doctype === "Sales Invoice") && (
 				<PosCheckoutFieldsCard
+					invalidFieldname={invalidFieldname}
+					disabled={disabled}
 					fields={r.profile.checkout_fields}
 					values={fields}
 					transactionDoctype={bill.invoice.doctype}

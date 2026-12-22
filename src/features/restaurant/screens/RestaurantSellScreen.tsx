@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { pendingBill } from "@/features/restaurant/logic/pendingBill";
+import { useCheckoutReceipt } from "@/features/pos/hooks/useCheckoutReceipt";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspace";
@@ -63,6 +64,7 @@ export function RestaurantSellScreen() {
   const { palette } = useAppearance();
   const toast = useToast();
   const restaurant = useRestaurant();
+  const printCheckoutReceipt = useCheckoutReceipt(restaurant.posProfile, restaurant.profile.print_format);
   const params = useLocalSearchParams<{ session?: string; view?: string }>();
   const sessionName = typeof params.session === "string" && params.session ? params.session : null;
   const sessionFetcher = useCallback(
@@ -591,6 +593,7 @@ export function RestaurantSellScreen() {
           key={JSON.stringify([restaurant.connection.companyUrl,restaurant.posProfile,session.name])}
           onClose={() => {setBillOpen(false); void sessionResult.refresh();}}
           onSettled={(settlement) => {
+            void printCheckoutReceipt(settlement.invoice);
             setBillOpen(false);
             // Let the bill sheet finish dismissing before the receipt sheet presents.
             setTimeout(() => setSettled(settlement), MODAL_SETTLE_MS);

@@ -104,7 +104,7 @@ base64 < /secure/path/vunapos-release.jks | tr -d '\n'
 - `expo.version` (for example, `1.0.0`); and
 - `expo.android.versionCode` (a positive base for the deterministic CI code).
 
-For each protected-main build, CI derives one deterministic Android version code from the complete `main` Git history: `expo.android.versionCode + commit_count - 1`. The generated version name is the base version plus that code, for example `1.0.0+142`. This allows every merge—including a styling-only merge—to produce a distinct installable APK without relying on GitHub run numbers. CI rejects a code that is not newer than the latest Published release, which means an exceptional manually published higher code requires deliberately increasing `expo.android.versionCode` to establish a new base.
+For each protected-main build, CI derives one deterministic Android version code from the complete `main` Git history: `expo.android.versionCode + commit_count - 1`. This internal code remains separate from the displayed semantic version. `scripts/android-version-name.mjs` uses an exact release tag when present; otherwise it derives a major, minor or patch candidate from conventional commits since the latest reachable release tag (falling back to `expo.version` before the first tag). The displayed name is simply `MAJOR.MINOR.PATCH`, without a build-code suffix. Builds between release tags can share a candidate name; their internal codes still distinguish updates. CI rejects a code that is not newer than the latest Published release, which means an exceptional manually published higher code requires deliberately increasing `expo.android.versionCode` to establish a new base.
 
 Draft releases are intentionally not included in version selection. A retry of the same unmerged `main` commit has the same identity and is accepted only when its APK bytes are identical; Mobile Release Manager rejects a conflicting artifact rather than silently allocating another production version. A later `main` commit always has a greater commit count and therefore a distinct identity.
 
@@ -146,7 +146,7 @@ node scripts/prepare-android-release.mjs
 cd android
 ./gradlew :app:assembleRelease \
   -PreactNativeArchitectures=armeabi-v7a,arm64-v8a \
-  -PVUNAPOS_VERSION_NAME=1.0.0+123 \
+  -PVUNAPOS_VERSION_NAME=1.3.0 \
   -PVUNAPOS_VERSION_CODE=123 \
   --build-cache
 cd ..

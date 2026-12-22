@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, View } from "react-native";
-import { Button, Text, TextInput } from "react-native-paper";
+import { Button, HelperText, Text, TextInput } from "react-native-paper";
 import storage from "expo-sqlite/kv-store";
 import {
 	restaurantRead,
@@ -44,7 +44,13 @@ export function VisitGateway({
 	const [method, setMethod] = useState<"prompt" | "receipt">("prompt");
 	const [value, setValue] = useState("");
 	const [amount, setAmount] = useState("");
+	const [attempted, setAttempted] = useState(false);
+	const amountInput = useRef<{ focus: () => void } | null>(null);
+	const valueInput = useRef<{ focus: () => void } | null>(null);
+	const amountInvalid = !Number.isFinite(Number(amount.trim())) || Number(amount.trim()) <= 0 || Number(amount.trim()) > recovered.remaining;
 	const [reason, setReason] = useState("");
+	const [handoverAttempted, setHandoverAttempted] = useState<string | null>(null);
+	const reasonRefs = useRef<Record<string, { focus: () => void } | null>>({});
 	const [error, setError] = useState("");
 	const [matches, setMatches] = useState<PosC2BGatewayPayment[]>([]);
 	const [busy, setBusy] = useState(false);
@@ -222,13 +228,22 @@ export function VisitGateway({
 						<>
 							<TextInput
 								label="Handover reason"
+								accessibilityLabel={`Handover reason for ${link.name}`}
+								ref={(input: { focus: () => void } | null) => { reasonRefs.current[link.name] = input; }}
+								disabled={disabled}
+								error={handoverAttempted === link.name && !reason.trim()}
+								accessibilityHint={handoverAttempted === link.name && !reason.trim() ? "Enter a reason for the handover." : undefined}
 								value={reason}
 								onChangeText={setReason}
 								maxLength={500}
 							/>
+							{handoverAttempted === link.name && !reason.trim() ? <HelperText type="error">Enter a reason for the handover.</HelperText> : null}
 							<Button
-								disabled={disabled || !reason.trim()}
-								onPress={() =>
+								disabled={disabled}
+								onPress={() => {
+									if (disabled || lock.current) return;
+									setHandoverAttempted(link.name);
+									if (!reason.trim()) { reasonRefs.current[link.name]?.focus(); return; }
 									void run(async () => {
 										await restaurantWrite(
 											r.connection,
@@ -241,8 +256,9 @@ export function VisitGateway({
 											},
 										);
 										setReason("");
+										setHandoverAttempted(null);
 									})
-								}
+								}}
 							>
 								Take over this receipt
 							</Button>
@@ -292,13 +308,20 @@ export function VisitGateway({
 									onChange={key => { if (disabled) return; setMethod(key as "prompt" | "receipt"); setValue(""); setMatches([]); }} />
 								<TextInput
 									label={`Amount (${bill.session.currency || r.currency})`}
+									ref={(input: { focus: () => void } | null) => { amountInput.current = input; }}
+									error={attempted && amountInvalid}
+									accessibilityHint={attempted && amountInvalid ? "Enter an amount above zero within the remaining balance." : undefined}
 									mode="outlined"
 									disabled={disabled}
 									keyboardType="decimal-pad"
 									value={amount}
 									onChangeText={setAmount}
 								/>
+								{attempted && amountInvalid ? <HelperText type="error">Enter an amount above zero within the remaining balance.</HelperText> : null}
 								<TextInput
+									ref={(input: { focus: () => void } | null) => { valueInput.current = input; }}
+									error={attempted && !value.trim()}
+									accessibilityHint={attempted && !value.trim() ? "Enter the phone number or transaction reference." : undefined}
 									mode="outlined"
 									disabled={disabled}
 									keyboardType={method === "prompt" ? "phone-pad" : "default"}
@@ -308,6 +331,7 @@ export function VisitGateway({
 									value={value}
 									onChangeText={setValue}
 								/>
+								{attempted && !value.trim() ? <HelperText type="error">Enter the phone number or transaction reference.</HelperText> : null}
 								{method === "receipt" && (
 									<>
 										<Button
@@ -352,9 +376,15 @@ export function VisitGateway({
 								)}
 								<Button
 									mode="contained"
-									disabled={disabled || !value.trim()}
+									disabled={disabled}
 									loading={busy}
-									onPress={() => void run(send)}
+									onPress={() => {
+										if (disabled || lock.current) return;
+										setAttempted(true);
+										if (amountInvalid) { amountInput.current?.focus(); return; }
+										if (!value.trim()) { valueInput.current?.focus(); return; }
+										void run(send);
+									}}
 								>
 									{method === "prompt"
 										? "Send payment request"

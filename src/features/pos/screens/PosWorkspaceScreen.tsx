@@ -41,6 +41,7 @@ import {
   PosSession,
 } from "@/features/pos/types";
 import { usePosCart } from "@/features/pos/hooks/usePosCart";
+import { useCheckoutReceipt } from "@/features/pos/hooks/useCheckoutReceipt";
 import { usePosCustomerShippingAddresses } from "@/features/pos/hooks/usePosCustomerShippingAddresses";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { usePosBootstrapConfig } from "@/features/pos/hooks/usePosBootstrap";
@@ -88,6 +89,7 @@ export function PosWorkspaceScreen() {
   const bootstrap = workspaceConfig.data;
   const posProfileConfig = bootstrap?.pos_profile;
   const posProfile = posProfileConfig?.name;
+  const printCheckoutReceipt = useCheckoutReceipt(posProfile, posProfileConfig?.print_format);
   const [salesHistoryView, setSalesHistoryView] = useState<{ profile?: string; state: SalesHistoryViewState } | null>(null);
   const rememberSalesHistory = useCallback((state: SalesHistoryViewState) => {
     setSalesHistoryView({ profile: posProfile, state });
@@ -196,8 +198,8 @@ export function PosWorkspaceScreen() {
   );
   const shippingAddressName =
     shippingAddressSelection.customer === saleCustomer?.customer
-      ? shippingAddressSelection.addressName
-      : "";
+      ? shippingAddressSelection.addressName || customerShippingAddresses.data?.find(address => address.is_default)?.name || ""
+      : customerShippingAddresses.data?.find(address => address.is_default)?.name || "";
   function setShippingAddressName(addressName: string) {
     setShippingAddressSelection({
       customer: saleCustomer?.customer,
@@ -375,7 +377,7 @@ export function PosWorkspaceScreen() {
     );
     setCheckoutVisible(checkout);
     setCartVisible(!checkout);
-    setShippingAddressName("");
+    setShippingAddressSelection({ customer: restored.customer, addressName: restored.shipping_address_name || "" });
     setActiveTab("Home");
     setHeldRefreshKey((current) => current + 1);
   }
@@ -565,6 +567,7 @@ export function PosWorkspaceScreen() {
           }}
           shippingAddressName={shippingAddressName}
           onComplete={(result) => {
+            void printCheckoutReceipt(result);
             cart.clear();
             setShippingAddressName("");
             setDraftCheckoutFieldValues({});
@@ -677,6 +680,15 @@ export function PosWorkspaceScreen() {
                 items={cart.items}
                 onBack={() => cartDrawerRef.current?.close()}
                 onCheckout={() => {
+                  if (customerShippingAddresses.isLoading) {
+                    toast.info("Loading customer addresses. Please try again shortly.");
+                    return;
+                  }
+                  const doctype = orderType === "Order" ? "Sales Order" : posProfileConfig?.invoice_mode || "Sales Invoice";
+                  if (posProfileConfig?.shipping_address_required?.[doctype] && !shippingAddressName) {
+                    toast.error("This customer needs an address before you can continue. Add a primary address to the customer, or ask your manager to add one.");
+                    return;
+                  }
                   if (!cart.requiresCustomer && !cart.needsPricing && !cart.isUpdating && !cart.error)
                     setCheckoutVisible(true);
                 }}
@@ -719,6 +731,7 @@ export function PosWorkspaceScreen() {
                 customerShippingAddresses={customerShippingAddresses.data ?? []}
                 customerShippingAddressesLoading={customerShippingAddresses.isLoading}
                 shippingAddressName={shippingAddressName}
+                showShippingAddress={posProfileConfig?.show_shipping_address}
                 onSelectShippingAddress={setShippingAddressName}
                 onSelectPriceList={(priceList) => {
                   setSelectedPriceList(priceList);

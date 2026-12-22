@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, BackHandler, View } from "react-native";
+import { Alert, BackHandler, View, type TextInput as NativeInput } from "react-native";
+import { inspectionInputErrors } from "./inspectionValidation";
 import {
 	ActivityIndicator,
 	Button,
@@ -173,6 +174,10 @@ export function ReceiptInspection({
 		[source, receipt, row],
 	);
 	const [doc, setDoc] = useState<Inspection>();
+	const [attempted, setAttempted] = useState(false);
+	const sampleInput = useRef<NativeInput>(null);
+	const readingInputs = useRef<Record<number, NativeInput | null>>({});
+	const fieldErrors = doc ? inspectionInputErrors(doc) : null;
 	const [dirty, setDirty] = useState(false),
 		[busy, setBusy] = useState(false),
 		[error, report] = useState("");
@@ -292,6 +297,13 @@ export function ReceiptInspection({
 	}
 	function persist(submit = false, action?: string) {
 		if (!doc) return;
+		setAttempted(true);
+		const errors = inspectionInputErrors(doc);
+		if (!action && (errors.sample || errors.readings.some(Boolean))) {
+			if (errors.sample) sampleInput.current?.focus();
+			else readingInputs.current[errors.readings.findIndex(Boolean)]?.focus();
+			return;
+		}
 		const apply = () =>
 			void run(async () => {
 				const saved = await write<Inspection>("save_inspection", {
@@ -380,12 +392,15 @@ export function ReceiptInspection({
 						)}
 						<TextInput
 							mode="outlined"
-							label="Sample size"
+							label="Sample size *"
+							ref={sampleInput}
+							error={attempted && !!fieldErrors?.sample}
 							keyboardType="decimal-pad"
 							disabled={!editable}
 							value={String(doc.sample_size)}
 							onChangeText={(v) => edit({ sample_size: v })}
 						/>
+						{attempted && fieldErrors?.sample && <Text accessibilityRole="alert" style={{color:palette.error}}>{fieldErrors.sample}</Text>}
 						{doc.readings.map((r, i) => (
 							<View
 								key={r.specification}
@@ -418,6 +433,8 @@ export function ReceiptInspection({
 												dense
 												mode="outlined"
 												key={j}
+												ref={j === 0 ? (input: NativeInput | null) => { readingInputs.current[i] = input; } : undefined}
+												error={attempted && j === 0 && !!fieldErrors?.readings[i]}
 												accessibilityLabel={
 													r.specification + " reading " + (j + 1)
 												}
@@ -438,11 +455,14 @@ export function ReceiptInspection({
 										dense
 										mode="outlined"
 										label="Observed value"
+										ref={(input: NativeInput | null) => { readingInputs.current[i] = input; }}
+										error={attempted && !!fieldErrors?.readings[i]}
 										disabled={!editable}
 										value={r.reading_value || ""}
 										onChangeText={(v) => reading(i, { reading_value: v })}
 									/>
 								)}
+								{attempted && fieldErrors?.readings[i] && <Text accessibilityRole="alert" style={{color:palette.error}}>{fieldErrors.readings[i]}</Text>}
 								{r.manual_inspection && editable ? (
 									<Result
 										value={r.status}

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ScrollView,
   Pressable,
@@ -186,12 +186,16 @@ export function ShiftClosingTotals({ payments, counted, money }: {
 }
 
 export function ShiftBalance({
+  error,
+  onClearError,
   name,
   paymentType,
   detail,
   currency,
   ...input
-}: TextInputProps & { name: string; paymentType?: string | null; detail?: string; currency?: string }) {
+}: TextInputProps & { name: string; paymentType?: string | null; detail?: string; currency?: string; error?: string; onClearError?: () => void }) {
+  const inputRef = useRef<TextInput>(null);
+  useEffect(() => { if (error) inputRef.current?.focus(); }, [error]);
   const { palette, appearance } = useAppearance();
   const [focused, setFocused] = useState(false);
   const phone = useWindowDimensions().width < 600;
@@ -234,7 +238,7 @@ export function ShiftBalance({
           paddingVertical: phone && !active ? 1 : 0,
           borderRadius: 8,
           borderWidth: active ? 2 : 1,
-          borderColor: active ? accent : palette.border,
+          borderColor: error ? palette.error : active ? accent : palette.border,
           backgroundColor: palette.surface,
         }}
       >
@@ -243,6 +247,9 @@ export function ShiftBalance({
         </Text>
         <TextInput
           {...input}
+          ref={inputRef}
+          accessibilityHint={error || input.accessibilityHint}
+          onChangeText={value => { onClearError?.(); input.onChangeText?.(value); }}
           onFocus={event => { setFocused(true); input.onFocus?.(event); }}
           onBlur={event => { setFocused(false); input.onBlur?.(event); }}
           keyboardType="decimal-pad"
@@ -256,6 +263,7 @@ export function ShiftBalance({
         />
       </View>
       {phone && hint}
+      {error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: palette.error, fontSize: 12, flexShrink: 1 }}>{error}</Text>}
     </View>
   );
 }

@@ -12,7 +12,7 @@ import { useAppearance } from "@/theme/AppearanceProvider";
 import { radii, spacing, typography } from "@/theme/tokens";
 
 export function SignInScreen() {
-  const { appearance, palette } = useAppearance();
+  const { palette } = useAppearance();
   const router = useRouter();
   const { authState, companyUrl, signIn } = useAppSession();
   const [email, setEmail] = useState("");
@@ -26,6 +26,7 @@ export function SignInScreen() {
   const passwordHasError = attemptedSubmit && password.length === 0;
 
   async function handleSubmit() {
+    if (isSubmitting) return;
     setAttemptedSubmit(true);
     setSubmitError(null);
 
@@ -54,59 +55,29 @@ export function SignInScreen() {
   }
 
   return (
-    <Screen>
-      <KeyboardAwareFormScroll
-        contentContainerStyle={styles.content}
-        style={styles.keyboardView}
-      >
-        <FadeIn style={styles.introduction}>
-          <BrandMark />
+    <Screen style={{ backgroundColor: palette.surface }}>
+      <KeyboardAwareFormScroll contentContainerStyle={styles.content} style={styles.keyboardView}>
+        <FadeIn style={styles.workspace}>
+          <View style={styles.brand}>
+            <BrandMark size="small" />
+            <Text style={[styles.brandName, { color: palette.onSurface }]}>VunaPOS</Text>
+          </View>
+
           <View style={styles.heading}>
-            <Text
-              variant="headlineMedium"
-              style={[styles.title, { color: palette.onSurface }]}
-            >
-              Welcome back
+            <Text accessibilityRole="header" style={[styles.title, { color: palette.onSurface }]}>
+              Sign in
             </Text>
-            <Text
-              variant="bodyMedium"
-              style={[styles.subtitle, { color: palette.onSurfaceMuted }]}
-            >
-              Sign in to your VunaPOS workspace.
+            <Text style={[styles.subtitle, { color: palette.onSurfaceMuted }]}>
+              Enter your account details to continue.
             </Text>
           </View>
-        </FadeIn>
 
-        <FadeIn
-          delay={70}
-          style={[
-            styles.formCard,
-            {
-              backgroundColor: palette.surface,
-              borderColor: palette.borderSubtle,
-              shadowOpacity: appearance === "dark" ? 0 : 0.08,
-            },
-          ]}
-        >
-          <Text
-            variant="titleMedium"
-            style={[styles.formTitle, { color: palette.onSurface }]}
-          >
-            Sign in
-          </Text>
           {authState === "sessionExpired" ? (
-            <View
-              style={[
-                styles.expiredSessionNotice,
-                {
-                  backgroundColor: palette.errorSurface,
-                  borderColor: palette.error,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.expiredSessionText, { color: palette.onError }]}
-              >
+            <View style={[styles.expiredSessionNotice, {
+              backgroundColor: palette.errorSurface, borderColor: palette.error,
+            }]}>
+              <Text accessibilityLiveRegion="polite"
+                style={[styles.expiredSessionText, { color: palette.onError }]}>
                 Your session has expired. Sign in again to continue.
               </Text>
             </View>
@@ -118,55 +89,58 @@ export function SignInScreen() {
                 autoCapitalize="none"
                 autoComplete="username"
                 autoCorrect={false}
+                disabled={isSubmitting}
                 error={emailHasError}
                 label="Email, phone, or username"
                 mode="outlined"
                 onChangeText={setEmail}
                 outlineStyle={styles.inputOutline}
+                outlineColor={palette.border}
+                activeOutlineColor={palette.primary}
+                style={[styles.input, { backgroundColor: palette.surface }]}
                 placeholder="Enter your sign-in ID"
                 returnKeyType="next"
                 value={email}
               />
-              <HelperText type="error" visible={emailHasError}>
-                Enter your sign-in ID.
-              </HelperText>
+              {emailHasError ? <HelperText type="error" visible>Enter your sign-in ID.</HelperText> : null}
             </View>
-
             <View>
               <TextInput
                 autoComplete="current-password"
+                disabled={isSubmitting}
                 error={passwordHasError}
                 label="Password"
                 mode="outlined"
                 onChangeText={setPassword}
                 outlineStyle={styles.inputOutline}
+                outlineColor={palette.border}
+                activeOutlineColor={palette.primary}
+                style={[styles.input, { backgroundColor: palette.surface }]}
                 returnKeyType="done"
-                right={
-                  <TextInput.Icon
-                    icon={passwordVisible ? "eye-off-outline" : "eye-outline"}
-                    onPress={() => setPasswordVisible((visible) => !visible)}
-                  />
-                }
+                onSubmitEditing={() => void handleSubmit()}
+                right={<TextInput.Icon
+                  icon={passwordVisible ? "eye-off-outline" : "eye-outline"}
+                  accessibilityLabel={passwordVisible ? "Hide password" : "Show password"}
+                  onPress={() => setPasswordVisible(visible => !visible)}
+                />}
                 secureTextEntry={!passwordVisible}
                 value={password}
               />
-              <HelperText type="error" visible={passwordHasError}>
-                Enter your password.
-              </HelperText>
+              {passwordHasError ? <HelperText type="error" visible>Enter your password.</HelperText> : null}
             </View>
           </View>
 
-          {submitError ? (
-            <HelperText type="error" visible>
-              {submitError}
-            </HelperText>
-          ) : null}
+          {submitError ? <HelperText type="error" visible accessibilityLiveRegion="polite">
+            {submitError}
+          </HelperText> : null}
 
           <Button
             contentStyle={styles.submitContent}
             disabled={isSubmitting}
             loading={isSubmitting}
             mode="contained"
+            buttonColor={palette.primary}
+            textColor={palette.onPrimary}
             onPress={() => void handleSubmit()}
             style={styles.submitButton}
           >
@@ -174,93 +148,62 @@ export function SignInScreen() {
           </Button>
           <Button
             mode="text"
+            disabled={isSubmitting}
+            textColor={palette.onSurfaceMuted}
             onPress={() => router.push("/(auth)/forgot-password")}
-            style={styles.forgotPasswordButton}
+            contentStyle={styles.secondaryContent}
+            style={styles.secondaryButton}
           >
             Forgot password?
           </Button>
+
+          <View style={[styles.site, { borderTopColor: palette.border }]}>
+            <Button
+              mode="text"
+              disabled={isSubmitting}
+              textColor={palette.onSurfaceMuted}
+              onPress={() => router.push("/(auth)/company-url")}
+              contentStyle={styles.secondaryContent}
+            >
+              Change site
+            </Button>
+          </View>
         </FadeIn>
       </KeyboardAwareFormScroll>
-      <Button
-        mode="text"
-        textColor={palette.onSurfaceMuted}
-        onPress={() => router.push("/(auth)/company-url")}
-        style={styles.changeSiteButton}
-      >
-        Change site
-      </Button>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  keyboardView: {
-    flex: 1,
-  },
+  keyboardView: { flex: 1 },
   content: {
     flexGrow: 1,
-    gap: spacing.xxxl,
     justifyContent: "center",
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.xxxl,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.xl,
   },
-  introduction: {
-    gap: spacing.lg,
-  },
-  heading: {
-    gap: spacing.xs,
-  },
-  title: {
-    fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.heading,
-    lineHeight: typography.lineHeight.heading,
-  },
+  workspace: { width: "100%", maxWidth: 440, alignSelf: "center", gap: spacing.md },
+  brand: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.sm },
+  brandName: { fontFamily: typography.fontFamily.semibold, fontSize: 18 },
+  heading: { gap: spacing.xs, marginBottom: spacing.xs },
+  title: { fontFamily: typography.fontFamily.semibold, fontSize: 24, lineHeight: 32 },
   subtitle: {
     fontFamily: typography.fontFamily.regular,
-    fontSize: typography.size.body,
+    fontSize: typography.size.small,
     lineHeight: typography.lineHeight.body,
   },
-  formCard: {
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    gap: spacing.lg,
-    padding: spacing.lg,
-    shadowColor: "#000000",
-    shadowOffset: { height: 1, width: 0 },
-    shadowOpacity: 0.08,
-    shadowRadius: 3,
-  },
-  formTitle: {
-    fontFamily: typography.fontFamily.semibold,
-  },
-  expiredSessionNotice: {
-    borderRadius: radii.md,
-    borderWidth: 1,
-    padding: spacing.sm,
-  },
+  expiredSessionNotice: { borderRadius: radii.md, borderWidth: 1, padding: spacing.sm },
   expiredSessionText: {
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.small,
     lineHeight: typography.lineHeight.body,
   },
-  fields: {
-    gap: spacing.xs,
-  },
-  inputOutline: {
-    borderRadius: radii.md,
-  },
-  submitButton: {
-    borderRadius: radii.md,
-  },
-  submitContent: {
-    height: 46,
-  },
-  changeSiteButton: {
-    alignSelf: "center",
-    marginBottom: spacing.xs,
-  },
-  forgotPasswordButton: {
-    alignSelf: "center",
-    marginTop: -spacing.sm,
-  },
+  fields: { gap: spacing.sm },
+  input: { fontSize: typography.size.body },
+  inputOutline: { borderRadius: radii.md },
+  submitButton: { borderRadius: radii.md, marginTop: spacing.xs },
+  submitContent: { minHeight: 48 },
+  secondaryContent: { minHeight: 44 },
+  secondaryButton: { alignSelf: "center" },
+  site: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.xs, alignItems: "center" },
 });

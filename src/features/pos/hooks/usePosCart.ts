@@ -131,6 +131,7 @@ function isStockRefusal(message: string) {
 }
 
 type RestoredInvoiceResponse = CartResponse & {
+  shipping_address_name?: string | null;
   customer_is_walkin?: boolean;
   tax_id?: string | null;
   customer?: string;
@@ -760,6 +761,7 @@ export function usePosCart({
         customer_name: restored.customer_name,
         customer_is_walkin: restored.customer_is_walkin,
         tax_id: restored.tax_id,
+        shipping_address_name: restored.shipping_address_name,
         selling_price_list: restored.selling_price_list,
         source,
       };

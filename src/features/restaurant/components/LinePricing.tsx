@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { Button, Chip, HelperText, TextInput } from "react-native-paper";
 import type { PosPricingOverride } from "@/features/pos/types";
@@ -34,6 +34,7 @@ export function LinePricing({
 	onApply,
 }: Props) {
 	const [open, setOpen] = useState(false);
+	const input = useRef<{ focus: () => void } | null>(null);
 	const kinds: Kind[] = [
 		...(allowRate ? ["rate" as const] : []),
 		...(allowDiscount
@@ -69,6 +70,7 @@ export function LinePricing({
 					? "Enter a percentage from 0 to 100."
 					: "Enter a non-negative amount.",
 			);
+			input.current?.focus();
 			return;
 		}
 		onApply({ type: kind, value: number });
@@ -111,6 +113,9 @@ export function LinePricing({
 						</View>
 					)}
 					<TextInput
+						ref={(node: { focus: () => void } | null) => { input.current = node; }}
+						error={!!error}
+						accessibilityHint={error || undefined}
 						dense
 						mode="outlined"
 						label={

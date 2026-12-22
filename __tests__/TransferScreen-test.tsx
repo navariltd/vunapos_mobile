@@ -131,7 +131,7 @@ it("does not confirm mismatched multi-batch edits, but confirms after allocation
   await fireEvent.changeText(s.getByLabelText("Quantity for Milk"),"6");
   await fireEvent.press(s.getByText("Confirm items"));
   expect(s.queryByText("Receipt draft")).toBeNull();
-  expect(mockToastError).toHaveBeenCalledWith(expect.stringContaining("Select batches or serial numbers totalling 6"));
+  expect(s.getByText(/Select batches or serial numbers totalling 6/)).toBeTruthy();
   await fireEvent.changeText(s.getByLabelText("Accepted quantity from B"),"2");
   await fireEvent.press(s.getByText("Confirm items"));
   expect(s.getByText("6 Pcs")).toBeTruthy();

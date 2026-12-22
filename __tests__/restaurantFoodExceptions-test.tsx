@@ -28,6 +28,25 @@ async function reject() {
   await fireEvent.press(screen.getByLabelText("Remove charge"));
   await fireEvent.press(screen.getByText("Confirm: Record rejected food"));
 }
+it("identifies reason, quantity and outcome requirements before saving a request", async () => {
+  await render(element());
+  await fireEvent.press(screen.getByText("Food exceptions"));
+  await fireEvent.press(screen.getByText("Record rejected food"));
+  await screen.findByLabelText("Portions of Pizza");
+  await fireEvent.press(screen.getByText("Confirm: Record rejected food"));
+  expect(screen.getByText("Enter a reason of up to 500 characters.")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Exception reason"), "Cold");
+  expect(screen.queryByText("Enter a reason of up to 500 characters.")).toBeNull();
+  expect(screen.getByText("Enter at least one eligible portion.")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Portions of Pizza"), "3");
+  expect(screen.getByText("Check the quantity for Pizza.")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Portions of Pizza"), "1");
+  expect(screen.getByText("Choose an outcome before confirming.")).toBeTruthy();
+  expect(submit).not.toHaveBeenCalled();
+  expect(mockStore.size).toBe(0);
+  await fireEvent.press(screen.getByLabelText("Remove charge"));
+  expect(screen.queryByText("Choose an outcome before confirming.")).toBeNull();
+});
 it("replays a lost response with the original reviewed quantities and charge decision", async () => {
   submit.mockRejectedValueOnce(new Error("Connection lost"));
   const first = await render(element());

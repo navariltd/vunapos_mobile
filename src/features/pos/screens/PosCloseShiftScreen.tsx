@@ -57,6 +57,7 @@ export function PosCloseShiftScreen({
   );
   const [confirmationVisible, setConfirmationVisible] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [invalidMode, setInvalidMode] = useState<string>();
   useEffect(() => {
     const message = validationError || preview.error || closeShift.error;
     if (message) {
@@ -94,6 +95,7 @@ export function PosCloseShiftScreen({
         payment.expected_amount,
       );
       if (!rawAmount.trim()) {
+        setInvalidMode(payment.mode_of_payment);
         setValidationError(
           `Enter a counted amount for ${payment.mode_of_payment}.`,
         );
@@ -101,6 +103,7 @@ export function PosCloseShiftScreen({
       }
       const amount = parseAmountInput(rawAmount);
       if (amount === null || amount < 0) {
+        setInvalidMode(payment.mode_of_payment);
         setValidationError(
           `Enter a valid counted amount for ${payment.mode_of_payment}.`,
         );
@@ -182,6 +185,8 @@ export function PosCloseShiftScreen({
                     <ShiftBalance
                       key={p.mode_of_payment}
                       name={p.mode_of_payment}
+                      error={invalidMode === p.mode_of_payment ? "Enter a valid counted amount of zero or more." : undefined}
+                      onClearError={() => { if (invalidMode === p.mode_of_payment) { setInvalidMode(undefined); setValidationError(null); } }}
                       currency={currency}
                       detail={`Expected ${money(p.expected_amount)} · ${count === null ? "Awaiting count" : count === p.expected_amount ? "Matched" : money(Math.abs(count - p.expected_amount)) + (count < p.expected_amount ? " short" : " over")}`}
                       value={raw}

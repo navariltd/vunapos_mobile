@@ -168,6 +168,7 @@ export type PosCartData = {
 export type PosCartSource = { doctype: string; name: string };
 
 export type PosRestoredInvoice = PosCartData & {
+  shipping_address_name?: string | null;
   customer_is_walkin?: boolean;
   tax_id?: string | null;
   customer?: string;
@@ -288,6 +289,8 @@ export type PosBootstrapData = {
     auto_allocate_payment_balance?: boolean;
     automatically_add_filtered_item_to_cart?: boolean;
     checkout_fields?: PosCheckoutFieldDefinition[];
+    show_shipping_address?: boolean;
+    shipping_address_required?: Record<string, boolean>;
     currency?: string;
     currency_precision?: number;
     disable_rounded_total?: boolean;

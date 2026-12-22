@@ -262,6 +262,12 @@ it("creates a transfer request from the stock catalogue rather than the selling 
 	await fireEvent.press(s.getByLabelText("Cart, 1 items"));
 	await fireEvent.press(s.getByText("Confirm items"));
 	expect(mockWrite).not.toHaveBeenCalled();
+	await fireEvent.changeText(s.getByLabelText("Required by"), "");
+	await fireEvent.press(s.getByText("Send transfer request"));
+	expect(s.getByText("Enter the required date as YYYY-MM-DD.")).toBeTruthy();
+	expect(mockWrite).not.toHaveBeenCalled();
+	await fireEvent.changeText(s.getByLabelText("Required by"), "2027-01-01");
+	expect(s.queryByText("Enter the required date as YYYY-MM-DD.")).toBeNull();
 	await fireEvent.press(s.getByText("Send transfer request"));
 	await waitFor(() =>
 		expect(mockWrite).toHaveBeenCalledWith(

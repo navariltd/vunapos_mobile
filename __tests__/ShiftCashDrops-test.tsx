@@ -43,6 +43,20 @@ const preview = {
 		{ name: "DROP-1", mode_of_payment: "Cash", amount: 15, status: "In safe" },
 	],
 };
+test("cash drop identifies the invalid field and clears feedback when edited", async () => {
+ jest.mocked(storage.getItemSync).mockReturnValue(null);
+ const ui = await render(<ShiftCashDrops currency="KES" precision={2} disabled={false}
+   onRecorded={jest.fn()} preview={{...preview,payments:[{mode_of_payment:"Cash",expected_amount:100}]}} />);
+ await fireEvent.press(ui.getByText("Cash drop"));
+ await fireEvent.press(ui.getByText("Continue"));
+ expect(ui.getByText("Enter a positive amount using the currency precision.")).toBeTruthy();
+ expect(postFrappeJsonMethod).not.toHaveBeenCalled();
+ await fireEvent.changeText(ui.getAllByDisplayValue("")[0], "10");
+ expect(ui.queryByText("Enter a positive amount using the currency precision.")).toBeNull();
+ await fireEvent.press(ui.getByText("Continue"));
+ expect(ui.getByText(/Enter the receiver’s name/)).toBeTruthy();
+ expect(postFrappeJsonMethod).not.toHaveBeenCalled();
+});
 afterEach(() => {
 	jest.restoreAllMocks();
 	jest.clearAllMocks();
@@ -104,9 +118,14 @@ test("banks multiple cashiers’ handovers with one slip and reuses the original
 	);
 	const ui = await render(screen);
 	await fireEvent.press(ui.getByText("Bank deposit"));
+	await fireEvent.press(await ui.findByText("Continue"));
+	expect(ui.getByText("Select at least one handover.")).toBeTruthy();
+	expect(ui.getByText("Enter the bank slip reference.")).toBeTruthy();
+	expect(postFrappeJsonMethod).not.toHaveBeenCalled();
 	await fireEvent.press(await ui.findByRole("checkbox", { name: /DROP-A/ }));
 	await fireEvent.press(ui.getByRole("checkbox", { name: /DROP-B/ }));
 	await fireEvent.changeText(ui.getByDisplayValue(""), " SLIP-1 ");
+	expect(ui.queryByText("Enter the bank slip reference.")).toBeNull();
 	expect(ui.getByText(/2 selected.*30.50/)).toBeTruthy();
 	await fireEvent.press(ui.getByText("Continue"));
 	expect(postFrappeJsonMethod).not.toHaveBeenCalled();

@@ -54,6 +54,7 @@ type PosCartScreenProps = {
   customerShippingAddresses?: PosCustomerShippingAddress[];
   customerShippingAddressesLoading?: boolean;
   shippingAddressName?: string;
+  showShippingAddress?: boolean;
   onSelectShippingAddress?: (addressName: string) => void;
   onSelectPriceList?: (priceList?: string) => void;
   onClear: (managerPinToken?: string) => void | Promise<void>;
@@ -702,6 +703,7 @@ export function PosCartScreen({
   onSelectPriceList,
   onSelectSaleCustomer,
   customerShippingAddresses = [],
+  showShippingAddress = true,
   customerShippingAddressesLoading = false,
   shippingAddressName = "",
   onSelectShippingAddress,
@@ -847,7 +849,7 @@ export function PosCartScreen({
               selectedCustomer={saleCustomer}
             />
           </View>
-          <View
+          {showShippingAddress && <View
             onTouchStart={(event) => {
               customerComboRef.current?.dismiss();
               event.stopPropagation();
@@ -950,6 +952,7 @@ export function PosCartScreen({
               </ScrollView>
             ) : null}
           </View>
+          }
           {saleCustomer && customerLoyalty.isLoading ? (
             <Text style={styles.loyaltyLoading}>Checking loyalty balance…</Text>
           ) : null}

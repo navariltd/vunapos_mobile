@@ -1,10 +1,11 @@
 import { StockHistory } from "./StockTransactionList";
 import { useSellingPalette } from "@/theme/useSellingPalette";
 import { createContext, useContext, type PropsWithChildren, useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState, BackHandler, useWindowDimensions, View } from "react-native";
+import { Alert, AppState, BackHandler, useWindowDimensions, View, type TextInput as NativeTextInput } from "react-native";
 import { ActivityIndicator, Button, IconButton, Menu, Text, TextInput } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
+import { useValidationScroll } from "@/components/forms/useValidationScroll";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { spacing } from "@/theme/tokens";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
@@ -14,7 +15,7 @@ import {
 	postVunaJsonMethod,
 	isFrappeConnectionError,
 } from "@/services/frappeClient";
-import { Choice, code, entryPayload, Line } from "./model";
+import { Choice, code, entryPayload, Line, StockItemValidationError } from "./model";
 import { StockItemSelector } from "./StockItemSelector";
 import type { Draft, Form } from "./stockDraft";
 
@@ -145,18 +146,22 @@ function Picker({
 	choices,
 	selected,
 	onSelect,
+	error,
 }: {
 	label: string;
 	choices: string[];
 	selected: string;
 	onSelect: (s: string) => void;
+	error?: string;
 }) {
+	const palette = useSellingPalette();
 	const [open, show] = useState(false),
 		[query, search] = useState("");
 	return (
 		<View>
 			<Button
 				mode="outlined"
+				style={error ? {borderColor:palette.error} : undefined}
 				onPress={() => {
 					show(!open);
 					search("");
@@ -164,6 +169,7 @@ function Picker({
 			>
 				{label}: {selected || "Select"}
 			</Button>
+			{error && <Text accessibilityRole="alert" style={{color:palette.error,fontSize:12}}>{error}</Text>}
 			{open && (
 				<>
 					<TextInput
@@ -191,7 +197,7 @@ function Picker({
 	);
 }
 
-function SelectedItems({title,rows,disabled,onAdd}:{title:string;rows:Line[];disabled:boolean;onAdd:()=>void}) {
+function SelectedItems({title,rows,disabled,onAdd,error}:{title:string;rows:Line[];disabled:boolean;onAdd:()=>void;error?:string}) {
   const palette=useSellingPalette();
   return <View style={{gap:spacing.sm}}>
     <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
@@ -203,6 +209,7 @@ function SelectedItems({title,rows,disabled,onAdd}:{title:string;rows:Line[];dis
       <Text style={{fontVariant:["tabular-nums"],maxWidth:"40%"}}>{row.qty} {row.uom}</Text>
     </View>)}
     {!rows.length && <Text style={{color:palette.onSurfaceMuted}}>No items selected.</Text>}
+    {error && <Text accessibilityRole="alert" style={{color:palette.error}}>{error}</Text>}
   </View>;
 }
 
@@ -246,8 +253,21 @@ export function Editor({
 		[uncertain, block] = useState(false);
 	const lock = useRef(false),
 		key = useRef<string | null>(null);
+	const dateInput = useRef<NativeTextInput>(null);
+	const { scrollRef: formScrollRef, targetRef: formTargetRef, reveal: revealFormError } = useValidationScroll();
+	const [attemptedSave, setAttemptedSave] = useState(false);
+	const dateError = attemptedSave && !/^\d{4}-\d{2}-\d{2}$/.test(date) ? "Enter the required date as YYYY-MM-DD." : "";
 	const req = mode === "request",
 		layout = choice?.layout;
+	const sectionError = (rows: Line[]) => !attemptedSave ? "" : !rows.length ? "Add at least one item." :
+		rows.some(row => !Number.isFinite(Number(row.qty)) || Number(row.qty) <= 0) ? "Enter a positive quantity for each item. Open Add items to correct it." : "";
+	let itemIssue: StockItemValidationError | undefined;
+	if (attemptedSave && !req && choice) {
+		try { entryPayload(choice, source, target, inputs, outputs); }
+		catch (error) { if (error instanceof StockItemValidationError) itemIssue = error; }
+	}
+	const itemError = (section: "inputs" | "outputs") => itemIssue?.section === section
+		? `${itemIssue.itemCode}: ${itemIssue.message} Open Add items to correct it.` : "";
 	const {palette} = useAppearance();
 	const backToStock = close;
 	useEffect(()=>{
@@ -300,9 +320,22 @@ export function Editor({
 		else change();
 	}
 	async function save(hold=false) {
+		setAttemptedSave(true);
+		if (!req && choice) {
+			try { entryPayload(choice, source, target, inputs, outputs); }
+			catch (error) {
+				const section = error instanceof StockItemValidationError ? error.section :
+					(layout !== "receipt" && !source) || (layout !== "issue" && !target) || (layout === "transfer" && source === target) ? "warehouses" :
+					!inputs.length ? "inputs" : "outputs";
+				revealFormError(section);
+				throw error;
+			}
+		}
 		if (req) {
-			if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
-				throw Error("Enter the required date as YYYY-MM-DD.");
+			if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+				dateInput.current?.focus();
+				return;
+			}
 			const items = inputs.map((r) => ({
 				item_code: code(r.item),
 				qty: Number(r.qty),
@@ -311,8 +344,10 @@ export function Editor({
 			if (
 				!items.length ||
 				items.some((r) => !Number.isFinite(r.qty) || r.qty <= 0)
-			)
+			) {
+				revealFormError("inputs");
 				throw Error("Add an item and enter a positive quantity.");
+			}
 			record(
 				await write<Saved>("create_request", {
 					items,
@@ -361,7 +396,7 @@ export function Editor({
 					<Text variant="bodySmall" style={{color:palette.onSurfaceMuted}}>{cap.warehouse}</Text>
 				</View>
 			</View>
-			<KeyboardAwareFormScroll key={mode ?? "home"} style={{flex:1}} contentContainerStyle={{padding:spacing.md,gap:spacing.md}}>
+			<KeyboardAwareFormScroll ref={formScrollRef} key={mode ?? "home"} style={{flex:1}} contentContainerStyle={{padding:spacing.md,gap:spacing.md}}>
 			{mode==="entry" && !form && (error ? <Button onPress={()=>{fail("");retry(n=>n+1)}}>Retry</Button> : <ActivityIndicator/>)}
 			{saved ? (
 				<>
@@ -405,11 +440,17 @@ export function Editor({
 					style={{ gap: 12 }}
 				>
 					{req ? (
+						<View>
 						<TextInput
-							label="Required by (YYYY-MM-DD)"
+							ref={dateInput}
+							accessibilityLabel="Required by"
+							label="Required by (YYYY-MM-DD) *"
+							error={!!dateError}
 							value={date}
 							onChangeText={setDate}
 						/>
+						{dateError && <Text accessibilityRole="alert" style={{color:palette.error,fontSize:12}}>{dateError}</Text>}
+						</View>
 					) : (
 						form && (
 							<Picker
@@ -440,10 +481,11 @@ export function Editor({
 						)
 					)}
 					{layout && form && (
-						<>
+						<View ref={view => formTargetRef("warehouses")(view)} collapsable={false} style={{gap:12}}>
 							{layout !== "receipt" && (
 								<Picker
 									label="Source warehouse"
+									error={attemptedSave && !source ? "Select a source warehouse." : undefined}
 									choices={
 										layout === "issue" || (target && target !== cap.warehouse)
 											? [cap.warehouse]
@@ -462,6 +504,7 @@ export function Editor({
 							{layout !== "issue" && (
 								<Picker
 									label="Target warehouse"
+									error={attemptedSave && (!target || (layout === "transfer" && source === target)) ? "Select a different destination warehouse." : undefined}
 									choices={(layout === "receipt" || source !== cap.warehouse
 										? [cap.warehouse]
 										: form.warehouses
@@ -483,10 +526,10 @@ export function Editor({
 									}
 								/>
 							)}
-						</>
+						</View>
 					)}
-                    {(req || layout) && <SelectedItems title={inputTitle} rows={inputs} disabled={!inputWarehouse || busy} onAdd={()=>selectItems("inputs")}/>}
-                    {layout==="conversion" && <SelectedItems title={outputTitle} rows={outputs} disabled={!target || busy} onAdd={()=>selectItems("outputs")}/>}
+                    {(req || layout) && <View ref={view => formTargetRef("inputs")(view)} collapsable={false}><SelectedItems title={inputTitle} rows={inputs} error={sectionError(inputs) || itemError("inputs")} disabled={!inputWarehouse || busy} onAdd={()=>selectItems("inputs")}/></View>}
+                    {layout==="conversion" && <View ref={view => formTargetRef("outputs")(view)} collapsable={false}><SelectedItems title={outputTitle} rows={outputs} error={sectionError(outputs) || itemError("outputs")} disabled={!target || busy} onAdd={()=>selectItems("outputs")}/></View>}
 					{draft && <TextInput label={req?"Notes":"Remarks"} value={notes} onChangeText={setNotes} multiline/>}
 				</View>
 			)}
@@ -498,7 +541,7 @@ export function Editor({
 						<Button
 							mode="contained"
 							loading={busy}
-							disabled={busy || uncertain || !inputs.length}
+							disabled={busy || uncertain}
 							onPress={() => {
 								if(req && draft?.submitRequest) Alert.alert("Submit "+draft.name+"?","This saves your changes and submits the material request.",[
 									{text:"Cancel",style:"cancel"},{text:"Submit",onPress:()=>void action(save)}]);

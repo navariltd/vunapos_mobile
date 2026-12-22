@@ -47,6 +47,18 @@ const details: PosCustomerDetails = {
 };
 const save = jest.mocked(postVunaJsonMethod);
 beforeEach(() => save.mockReset());
+it("shows missing required fields inline and clears them after correction without saving invalid data", async () => {
+ const screen = await render(<CustomerAddressBook details={details} profile="Ruiru" online refresh={jest.fn()} />);
+ await fireEvent.press(screen.getByLabelText("Edit ABC-Billing"));
+ await fireEvent.changeText(screen.getByDisplayValue("Nairobi"), "   ");
+ await fireEvent.press(screen.getByText("Save address"));
+ expect(save).not.toHaveBeenCalled();
+ expect(screen.getByText("Enter City before saving.")).toBeTruthy();
+ await fireEvent.changeText(screen.getByDisplayValue("   "), "Ruiru");
+ expect(screen.queryByText("Enter City before saving.")).toBeNull();
+ await fireEvent.press(screen.getByText("Save address"));
+ expect(save).toHaveBeenCalledTimes(1);
+});
 it("keeps an edit on conflict or disconnection and only submits changes with the original version", async () => {
 	const refresh = jest.fn();
 	const props = { details, profile: "Ruiru", online: true, refresh };

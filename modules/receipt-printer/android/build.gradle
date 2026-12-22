@@ -1,0 +1,9 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+android {
+  namespace 'ke.co.navari.vunapos.printer'
+  defaultConfig { minSdk 24; versionCode 1; versionName '1.0.0' }
+  buildFeatures { aidl true }
+}

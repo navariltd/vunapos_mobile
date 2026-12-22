@@ -1,5 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
-import type { PropsWithChildren, ReactNode } from "react";
+import type { PropsWithChildren, ReactNode, Ref } from "react";
+import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
@@ -25,9 +26,9 @@ export function PosCartHeader({ subtitle, onBack, action }: { subtitle: string; 
   );
 }
 
-export function PosCartBody({ children, stickyHeader = false }: PropsWithChildren<{ stickyHeader?: boolean }>) {
+export function PosCartBody({ children, stickyHeader = false, scrollRef }: PropsWithChildren<{ stickyHeader?: boolean; scrollRef?: Ref<KeyboardAwareScrollViewRef> }>) {
   const { height } = useWindowDimensions();
-  return <KeyboardAwareFormScroll testID="cart-body-scroll" stickyHeaderIndices={stickyHeader && height >= 800 ? [0] : undefined} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>{children}</KeyboardAwareFormScroll>;
+  return <KeyboardAwareFormScroll ref={scrollRef} testID="cart-body-scroll" stickyHeaderIndices={stickyHeader && height >= 800 ? [0] : undefined} style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>{children}</KeyboardAwareFormScroll>;
 }
 
 export function PosCartFooter({ children }: PropsWithChildren) {

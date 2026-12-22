@@ -7,6 +7,8 @@ import { prepareCancellation, selection, type CancellationQuote, type PendingCan
 import { cancellationJournal } from "../state/cancellationJournal";
 import { ManagerPinSheet } from "./ManagerPinSheet";
 import { Sheet } from "./Sheet";
+import { useAppearance } from "@/theme/AppearanceProvider";
+import { View } from "react-native";
 
 export function PlacedCancellationSheet({ order, onClose, onApplied }: {
   order: string; onClose: () => void; onApplied: () => void;
@@ -19,6 +21,9 @@ export function PlacedCancellationSheet({ order, onClose, onApplied }: {
   const [pending, setPending] = useState<PendingCancellation | null>(null);
   const [inputs, setInputs] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
+  const [attempted, setAttempted] = useState(false);
+  const reasonInput = useRef<{ focus: () => void } | null>(null);
+  const { palette } = useAppearance();
   const [error, setError] = useState("");
   const [pin, setPin] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -63,10 +68,15 @@ export function PlacedCancellationSheet({ order, onClose, onApplied }: {
       setError(restaurantErrorMessage(e, "Cancellation not confirmed."));
     } finally { running.current = false; setBusy(false); }
   }
-  const valid = quote && (pending || (selection(quote, inputs) && reason.trim()));
+  const valid = quote && (pending || selection(quote, inputs));
   return <Sheet visible title="Cancel placed items" description={order} onClose={() => { if (!running.current) onClose(); }}
     footer={!pin && <Button mode="contained" loading={busy} disabled={!valid || busy}
-      onPress={() => quote?.requires_manager_pin ? setPin(true) : void submit()}>
+      onPress={() => {
+        if (busy || !valid) return;
+        setAttempted(true);
+        if (!pending && !reason.trim()) { reasonInput.current?.focus(); return; }
+        if (quote?.requires_manager_pin) setPin(true); else void submit();
+      }}>
       {pending ? "Retry original cancellation" : "Confirm cancellation"}
     </Button>}>
     {error ? <Text accessibilityRole="alert">{error}</Text> : null}
@@ -79,13 +89,24 @@ export function PlacedCancellationSheet({ order, onClose, onApplied }: {
       {quote && <>
         <Text>{pending ? "The last cancellation is unconfirmed. Retry those same quantities to check its result." :
           "Enter only the quantities to cancel. Linked add-ons follow their dish."}</Text>
-        {quote.lines.map(line => <TextInput key={line.line_id} mode="outlined" keyboardType="decimal-pad"
+        {quote.lines.map(line => {
+          const raw = inputs[line.line_id]?.trim() || "";
+          const invalid = !pending && !!raw && (!/^\d*\.?\d+$/.test(raw) || !Number.isFinite(Number(raw)) || Number(raw) > line.max_cancel_qty);
+          const message = `Enter a quantity from 0 to ${line.max_cancel_qty}.`;
+          return <View key={line.line_id}><TextInput mode="outlined" keyboardType="decimal-pad"
+          error={invalid} accessibilityHint={invalid ? message : undefined}
           label={line.item_name} accessibilityLabel={`Cancel quantity for ${line.item_name}, up to ${line.max_cancel_qty} ${line.uom}`}
           placeholder={line.max_cancel_qty ? `Up to ${line.max_cancel_qty} ${line.uom}` : "None available to cancel"}
           disabled={busy || !!pending || !line.max_cancel_qty} value={inputs[line.line_id] ?? ""}
-          onChangeText={text => setInputs(current => ({ ...current, [line.line_id]: text }))} />)}
+          onChangeText={text => setInputs(current => ({ ...current, [line.line_id]: text }))} />
+          {invalid && <Text accessibilityRole="alert" style={{ color: palette.error }}>{message}</Text>}</View>;
+        })}
         <TextInput label="Reason for cancellation" accessibilityLabel="Reason for cancellation" mode="outlined" maxLength={500} disabled={busy || !!pending}
+          ref={(input: { focus: () => void } | null) => { reasonInput.current = input; }}
+          error={attempted && !pending && !reason.trim()}
+          accessibilityHint={attempted && !pending && !reason.trim() ? "Enter a reason for cancellation." : undefined}
           value={reason} onChangeText={setReason} />
+        {attempted && !pending && !reason.trim() && <Text accessibilityRole="alert" style={{ color: palette.error }}>Enter a reason for cancellation.</Text>}
         {Object.values(inputs).some(v => v.trim() && Number(v) !== 0) && !selection(quote, inputs) ?
           <Text accessibilityRole="alert">Enter a positive quantity within the limit shown for each item.</Text> : null}
       </>}

@@ -71,6 +71,22 @@ describe('authentication screens', () => {
   });
 
   describe('CompanyUrlScreen', () => {
+    it('uses a compact heading without repeating the field label as a section title', async () => {
+      const screen = await render(<CompanyUrlScreen />);
+      expect(screen.getByRole('header', { name: 'Set up your workspace' })).toBeTruthy();
+      expect(screen.queryByText('Enter your company’s VunaPOS address.')).toBeNull();
+      expect(screen.getByLabelText('Company URL')).toBeTruthy();
+      expect(screen.queryByText('Company URL')).toBeNull();
+    });
+
+    it('accepts the keyboard Go action after entering a URL', async () => {
+      saveCompanyUrl.mockResolvedValue({ ok: true });
+      const screen = await render(<CompanyUrlScreen />);
+      await fireEvent.changeText(screen.getByLabelText('Company URL'), 'vuna.example.com');
+      await fireEvent(screen.getByLabelText('Company URL'), 'submitEditing');
+      await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/sign-in'));
+    });
+
     it('keeps Continue disabled until a company URL is entered', async () => {
       const screen = await render(<CompanyUrlScreen />);
 
@@ -123,6 +139,27 @@ describe('authentication screens', () => {
   });
 
   describe('SignInScreen', () => {
+    it('uses one compact heading and preserves password recovery', async () => {
+      setSession({ companyUrl: 'https://vuna.example.com' });
+      const screen = await render(<SignInScreen />);
+      expect(screen.getByRole('header', { name: 'Sign in' })).toBeTruthy();
+      expect(screen.queryByText('Welcome back')).toBeNull();
+      expect(screen.queryByText('Enter your sign-in ID.')).toBeNull();
+      expect(screen.queryByText('Enter your password.')).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: 'Forgot password?' }));
+      expect(mockRouter.push).toHaveBeenCalledWith('/(auth)/forgot-password');
+    });
+
+    it('preserves mandatory password reset routing', async () => {
+      setSession({ companyUrl: 'https://vuna.example.com' });
+      signIn.mockResolvedValue({ ok: false, requiresPasswordReset: true });
+      const screen = await render(<SignInScreen />);
+      await fireEvent.changeText(screen.getByPlaceholderText('Enter your sign-in ID'), 'cashier');
+      await fireEvent.changeText(screen.getByLabelText('Password'), 'temporary-password');
+      await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
+      await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/reset-password'));
+    });
+
     it('redirects to company setup when the device has no company URL', async () => {
       const screen = await render(<SignInScreen />);
 

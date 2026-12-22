@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
-import { Modal, ScrollView, Switch, View } from "react-native";
+import { Modal, Switch, View } from "react-native";
+import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
+import { useValidationScroll } from "@/components/forms/useValidationScroll";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button, Text, TextInput } from "react-native-paper";
 import * as Location from "expo-location";
@@ -141,6 +143,9 @@ function AddressEditor({
 	const { companyUrl, sessionId } = useAppSession();
 	const { palette } = useAppearance();
 	const [values, set] = useState(form.values);
+	const [attempted, setAttempted] = useState(false);
+	const inputs = useRef<Record<string, { focus: () => void } | null>>({});
+	const { scrollRef, targetRef, reveal } = useValidationScroll();
 	const [error, fail] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [locating, setLocating] = useState(false);
@@ -175,12 +180,15 @@ function AddressEditor({
 	async function save() {
 		if (!companyUrl || !sessionId || !online || sending.current || locating)
 			return;
+		setAttempted(true);
 		const fields = form.fields.filter(
 			(f) => !f.readonly && !f.type.endsWith(" Break")
 		);
 		const missing = fields.find((f) => f.required && !values[f.name]?.trim());
 		if (missing) {
-			fail(`Enter ${missing.label} before saving.`);
+			fail("");
+			reveal(missing.name);
+			requestAnimationFrame(() => inputs.current[missing.name]?.focus());
 			return;
 		}
 		const changes = Object.fromEntries(
@@ -228,7 +236,8 @@ function AddressEditor({
 				<Text variant="titleLarge" style={{ color: palette.onSurface }}>
 					{row ? "Edit address" : "Add address"}
 				</Text>
-				<ScrollView
+				<KeyboardAwareFormScroll
+					ref={scrollRef}
 					keyboardShouldPersistTaps="handled"
 					contentContainerStyle={{ paddingVertical: 12, gap: 12 }}
 				>
@@ -259,9 +268,11 @@ function AddressEditor({
 							(f.required ? " *" : "") +
 							(f.type === "Duration" ? " (seconds)" : "");
 						const value = values[f.name] || "";
+						const fieldError = attempted && f.required && !f.readonly && !value.trim()
+							? `Enter ${f.label} before saving.` : "";
 						if (f.type === "Check" || f.type === "Select" || f.type === "Link")
 							return (
-								<View key={f.name}>
+								<View key={f.name} ref={view => targetRef(f.name)(view)} collapsable={false}>
 									<Text style={{ color: palette.onSurface }}>{label}</Text>
 									{f.type === "Check" ? (
 										<Switch
@@ -272,6 +283,7 @@ function AddressEditor({
 										/>
 									) : (
 										<PosCheckoutLinkComboBox
+											invalid={Boolean(fieldError)}
 											field={{
 												doctype: "Address",
 												fieldname: f.name,
@@ -286,11 +298,16 @@ function AddressEditor({
 											onChange={change}
 										/>
 									)}
+									{fieldError && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: palette.error }}>{fieldError}</Text>}
 								</View>
 							);
 						return (
+							<View key={f.name} ref={view => targetRef(f.name)(view)} collapsable={false}>
 							<TextInput
-								key={f.name}
+								ref={(input: { focus: () => void } | null) => { inputs.current[f.name] = input; }}
+								error={Boolean(fieldError)}
+								accessibilityLabel={label}
+								accessibilityHint={fieldError || undefined}
 								mode="outlined"
 								label={label}
 								value={value}
@@ -307,9 +324,11 @@ function AddressEditor({
 								}
 								onChangeText={(v) => change(f.name, v)}
 							/>
+							{fieldError && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: palette.error }}>{fieldError}</Text>}
+							</View>
 						);
 					})}
-				</ScrollView>
+				</KeyboardAwareFormScroll>
 				{(!online || error) && (
 					<Text
 						accessibilityLiveRegion="polite"

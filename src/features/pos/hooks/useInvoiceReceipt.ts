@@ -3,14 +3,8 @@ import * as Sharing from 'expo-sharing';
 import { useState } from 'react';
 
 import { useAppSession } from '@/features/auth/AppSessionProvider';
-import { FrappeClientError, getVunaMethod } from '@/services/frappeClient';
-
-type InvoiceReceipt = {
-  html: string;
-  invoice_doctype: string;
-  invoice_name: string;
-  print_format?: string | null;
-};
+import { FrappeClientError } from '@/services/frappeClient';
+import { renderReceipt, printSaleReceipt } from '@/features/pos/saleReceipt';
 
 type ReceiptRequest = {
   invoiceDoctype: string;
@@ -37,22 +31,6 @@ export function useInvoiceReceipt(): UseInvoiceReceiptResult {
   const [activeAction, setActiveAction] = useState<'print' | 'share' | null>(null);
   const [isWorking, setIsWorking] = useState(false);
 
-  async function renderReceipt({ invoiceDoctype, invoiceName, printFormat }: ReceiptRequest) {
-    if (!companyUrl || !sessionId) {
-      throw new Error('Your session has expired. Sign in again to continue.');
-    }
-
-    const receipt = await getVunaMethod<InvoiceReceipt>(companyUrl, sessionId, 'vunapos.api.print.render_invoice', {
-      invoice_doctype: invoiceDoctype,
-      invoice_name: invoiceName,
-      ...(printFormat?.trim() ? { print_format: printFormat.trim() } : {}),
-    });
-    if (!receipt.html?.trim()) {
-      throw new Error('The server did not return a receipt for this invoice.');
-    }
-    return receipt.html;
-  }
-
   async function perform(request: ReceiptRequest, action: 'print' | 'share') {
     if (isWorking) return;
     setError(null);
@@ -60,11 +38,13 @@ export function useInvoiceReceipt(): UseInvoiceReceiptResult {
     setIsWorking(true);
 
     try {
-      const html = await renderReceipt(request);
+      if (!companyUrl || !sessionId) throw new Error('Your session has expired. Sign in again to continue.');
       if (action === 'print') {
-        await Print.printAsync({ html });
+        await printSaleReceipt(companyUrl, sessionId, request);
         return;
       }
+
+      const html = await renderReceipt(companyUrl, sessionId, request);
 
       if (!await Sharing.isAvailableAsync()) {
         throw new Error('Sharing is not available on this device.');

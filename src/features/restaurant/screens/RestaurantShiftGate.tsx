@@ -29,6 +29,7 @@ export function RestaurantShiftGate() {
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+  const [invalidMode, setInvalidMode] = useState<string>();
   const state = shiftGateState(restaurant.shift);
   const modes = restaurant.paymentModes.map((mode) => mode.mode_of_payment);
 
@@ -80,6 +81,7 @@ export function RestaurantShiftGate() {
     if (opening) return;
     const result = openingBalances(modes, amounts);
     if ("invalidMode" in result) {
+      setInvalidMode(result.invalidMode);
       setError(`Enter a valid opening balance for ${result.invalidMode}.`);
       return;
     }
@@ -119,6 +121,8 @@ export function RestaurantShiftGate() {
           modes.map((mode) => (
             <ShiftBalance
               name={mode}
+              error={invalidMode === mode ? "Enter a valid opening balance of zero or more." : undefined}
+              onClearError={() => { if (invalidMode === mode) { setInvalidMode(undefined); setError(null); } }}
               currency={restaurant.currency}
               accessibilityLabel={`${mode} opening balance`}
               editable={!opening}

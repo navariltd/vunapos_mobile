@@ -4,6 +4,7 @@ import {Button,Icon,IconButton,List,Text,TextInput} from "react-native-paper";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {ToastProvider,useToast} from "@/components/feedback/ToastProvider";
 import {KeyboardAwareFormScroll} from "@/components/layout/KeyboardAwareFormScroll";
+import {useValidationScroll} from "@/components/forms/useValidationScroll";
 import {PosItemSearch} from "@/features/pos/components/PosItemSearch";
 import {PosItemCard} from "@/features/pos/components/PosItemCard";
 import {PosItemListRow} from "@/features/pos/components/PosItemListRow";
@@ -109,17 +110,21 @@ export function ReceiveStockForm({transfer,qty,setQty,units,setUnits,parts,setPa
 
 function ReceivingCart({rows,selection,change,busy,confirm}:{rows:TransitItem[];selection:Selection;change:Setter<Selection>;busy:boolean;confirm:()=>string}){
   const palette=useSellingPalette(),toast=useToast();
+  const [attempted,setAttempted]=useState(false);
+  const validationScroll=useValidationScroll();
+  const rowIssues=Object.fromEntries(rows.filter(row=>!selection.removed[row.name]).map(row=>[row.name,selectionIssue([row],selection)]));
   const [expanded,setExpanded]=useState<Record<string,boolean>>({}),[unitRow,setUnitRow]=useState<TransitItem|null>(null);
   function update(row:TransitItem,value:string,unit=selection.units[row.name],parts?:string[]){
     const limit=receiptEditLimit(row,value,unit,parts);if(limit){toast.error(limit,{dedupeKey:"receipt-limit-"+row.name});return;}
     change(current=>({...current,qty:{...current.qty,[row.name]:value},units:{...current.units,[row.name]:unit},parts:parts?{...current.parts,[row.name]:parts}:current.parts}));
   }
   function quantity(row:TransitItem,value:string){const unit=selection.units[row.name],stock=Number(value||0)*receiptFactor(row,unit);update(row,value,unit,row.tracking?.length===1&&!row.tracking[0].serial_no?[String(stock)]:undefined);}
-  return <><PosCartBody>
+  return <><PosCartBody scrollRef={validationScroll.scrollRef}>
     {!rows.some(row=>!selection.removed[row.name])&&<Text style={{padding:16,color:palette.onSurfaceMuted}}>Select a transferred item to receive.</Text>}
     {rows.filter(row=>!selection.removed[row.name]).map(row=>{
       const value=selection.qty[row.name]||"",unit=selection.units[row.name],stock=Number((Number(value||0)*receiptFactor(row,unit)).toFixed(row.stock_precision??6));
-      return <View key={row.name} style={{paddingVertical:8,borderBottomWidth:1,borderColor:palette.borderSubtle}}>
+      const issue=attempted?rowIssues[row.name]:"";
+      return <View key={row.name} ref={validationScroll.targetRef(row.name)} collapsable={false} style={{paddingVertical:8,borderBottomWidth:1,borderColor:palette.borderSubtle}}>
         <View style={{flexDirection:"row",alignItems:"flex-start"}}>
           <Pressable accessibilityRole="button" accessibilityLabel={"Expand "+row.item_name} accessibilityState={{expanded:!!expanded[row.name]}} onPress={()=>setExpanded(current=>({...current,[row.name]:!current[row.name]}))} style={{flex:1,flexDirection:"row",gap:8,minHeight:44}}>
             <View style={{flex:1}}><Text variant="titleSmall">{row.item_name}</Text><Text variant="bodySmall" style={{color:palette.onSurfaceMuted}}>{row.item_code}</Text></View>{!!row.tracking?.length&&<Icon source={expanded[row.name]?"chevron-up":"chevron-down"} size={18} color={palette.onSurfaceMuted}/>}
@@ -127,17 +132,18 @@ function ReceivingCart({rows,selection,change,busy,confirm}:{rows:TransitItem[];
           <IconButton icon="trash-can-outline" size={18} iconColor={palette.error} style={{width:44,height:44,margin:0}} accessibilityLabel={"Remove "+row.item_name} disabled={busy} onPress={()=>change(current=>({...current,removed:{...current.removed,[row.name]:true},qty:{...current.qty,[row.name]:"0"},parts:{...current.parts,[row.name]:(row.tracking||[]).map(()=>"0")}}))}/>
         </View>
         <View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",gap:8,paddingTop:8}}>
-          <QuantityStepper name={row.item_name} value={value} disabled={busy} decreaseDisabled={Number(value)<=1} onChangeText={next=>quantity(row,next)} onDecrease={()=>quantity(row,String(Number(value)-1))} onIncrease={()=>quantity(row,String(Number(value)+1))}/>
+          <QuantityStepper name={row.item_name} value={value} error={issue} disabled={busy} decreaseDisabled={Number(value)<=1} onChangeText={next=>quantity(row,next)} onDecrease={()=>quantity(row,String(Number(value)-1))} onIncrease={()=>quantity(row,String(Number(value)+1))}/>
           {row.uom&&row.uom!==row.stock_uom?<Button mode="outlined" compact icon="chevron-down" textColor={palette.onSurface} contentStyle={{flexDirection:"row-reverse",minHeight:44}} accessibilityLabel={"Change unit: "+unit} disabled={busy} onPress={()=>setUnitRow(row)}>{unit}</Button>:<Text variant="bodySmall">{unit}</Text>}
           <View style={{marginLeft:"auto"}}><Text variant="bodySmall" style={{color:palette.onSurfaceMuted,textAlign:"right",fontVariant:["tabular-nums"]}}>In transit: {row.remaining_qty} {row.stock_uom}</Text><Text variant="bodySmall" style={{color:palette.onSurfaceMuted,textAlign:"right",fontVariant:["tabular-nums"]}}>Remaining: {Number((row.remaining_qty-stock).toFixed(row.stock_precision??6))} {row.stock_uom}</Text></View>
         </View>
+        {!!issue&&<Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{color:palette.error,fontSize:12,marginTop:4}}>{issue}</Text>}
         {expanded[row.name]&&!!row.tracking?.length&&<View style={{padding:12,gap:8,marginTop:12,borderRadius:8,backgroundColor:palette.surfaceContainer}}>{row.tracking.map((part,index)=><View key={index} style={{flexDirection:"row",alignItems:"center",gap:8}}>
           <Text variant="bodySmall" style={{flex:1}}>{part.serial_no?"Serial: "+part.serial_no:"Batch: "+part.batch_no}{part.serial_no&&part.batch_no?" · "+part.batch_no:""}</Text>
-          <TextInput mode="outlined" dense activeOutlineColor={palette.primary} style={{width:96}} label={"Max "+part.qty} accessibilityLabel={"Accepted quantity from "+(part.serial_no||part.batch_no)} keyboardType="decimal-pad" disabled={busy} value={selection.parts[row.name]?.[index]??""} onChangeText={next=>{const allocations=[...(selection.parts[row.name]||[])];allocations[index]=next;const total=Number(allocations.reduce((sum,v)=>sum+Number(v||0),0).toFixed(row.stock_precision??6));update(row,String(total),row.stock_uom,allocations);}}/>
+          <TextInput mode="outlined" dense error={!!issue} activeOutlineColor={palette.primary} style={{width:96}} label={"Max "+part.qty} accessibilityLabel={"Accepted quantity from "+(part.serial_no||part.batch_no)} accessibilityHint={issue || undefined} keyboardType="decimal-pad" disabled={busy} value={selection.parts[row.name]?.[index]??""} onChangeText={next=>{const allocations=[...(selection.parts[row.name]||[])];allocations[index]=next;const total=Number(allocations.reduce((sum,v)=>sum+Number(v||0),0).toFixed(row.stock_precision??6));update(row,String(total),row.stock_uom,allocations);}}/>
         </View>)}</View>}
       </View>;
     })}
-  </PosCartBody><PosCartFooter><Button style={{marginTop:12}} mode="contained" buttonColor={palette.primary} textColor={palette.onPrimary} disabled={busy} onPress={()=>{const issue=confirm();if(issue){setExpanded(Object.fromEntries(rows.filter(row=>row.tracking?.length).map(row=>[row.name,true])));toast.error(issue);}}}>Confirm items</Button></PosCartFooter>
+  </PosCartBody><PosCartFooter><Button style={{marginTop:12}} mode="contained" buttonColor={palette.primary} textColor={palette.onPrimary} disabled={busy} onPress={()=>{setAttempted(true);const issue=confirm();if(issue){const first=rows.find(row=>rowIssues[row.name]);if(first){setExpanded(current=>({...current,[first.name]:true}));validationScroll.reveal(first.name);}else toast.error(issue);}}}>Confirm items</Button></PosCartFooter>
     {unitRow&&<Sheet visible title="Select unit" onClose={()=>setUnitRow(null)}>{[unitRow.uom!,unitRow.stock_uom].map(unit=><List.Item key={unit} title={unit} onPress={()=>{const next=convertReceiptInput(unitRow,selection.qty[unitRow.name],selection.units[unitRow.name],unit);if(!next){toast.error("This quantity cannot be represented in that unit.");return;}update(unitRow,next,unit);setUnitRow(null);}}/>)}</Sheet>}
   </>;
 }

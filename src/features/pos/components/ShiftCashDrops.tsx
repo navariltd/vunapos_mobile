@@ -18,6 +18,7 @@ import { formatPosCurrency } from "../currency";
 import { BankDeposit } from "./BankDeposit";
 import {
 	prepareDrop,
+	CashDropFieldError,
 	restoreDrop,
 	type CashPreviewFields,
 	type DropCommand,
@@ -106,9 +107,15 @@ function CashDropPanel({
 		[pin, setPin] = useState(""),
 		[error, setError] = useState("");
 	const lock = useRef(false);
+	const [fieldError, setFieldError] = useState<CashDropFieldError | null>(null);
+	const fieldInputs = useRef<Record<string, { focus: () => void } | null>>({});
+	const clearField = (field: string) => { if (fieldError?.field === field) setFieldError(null); };
+	const fieldMessage = (field: string) => fieldError?.field === field
+		? <Text accessibilityRole="alert" style={{ color: palette.error }}>{fieldError.message}</Text> : null;
 	const hide = () => {
 		if (!lock.current) {
 			setOpen(false);
+			setFieldError(null);
 			setPin("");
 			setError("");
 		}
@@ -170,7 +177,8 @@ function CashDropPanel({
 		}
 	}
 	function review() {
-		if (!control) return;
+		if (!control || lock.current || !isOnline || disabled) return;
+		setFieldError(null);
 		try {
 			const cmd =
 				pending ??
@@ -184,11 +192,17 @@ function CashDropPanel({
 					precision,
 				);
 			if (control.requires_pin && !pin.trim())
-				throw Error("Enter the manager PIN.");
+				throw new CashDropFieldError("pin", "Enter the manager PIN.");
 			setError("");
 			Keyboard.dismiss();
 			setConfirmation(cmd);
 		} catch (e) {
+			if (e instanceof CashDropFieldError) {
+				setError("");
+				setFieldError(e);
+				fieldInputs.current[e.field]?.focus();
+				return;
+			}
 			setError((e as Error).message);
 		}
 	}
@@ -340,9 +354,13 @@ function CashDropPanel({
 						label={"Amount (" + currency + ")"}
 						keyboardType="decimal-pad"
 						value={pending?.amount ?? amount}
-						onChangeText={setAmount}
+						ref={(input: { focus: () => void } | null) => { fieldInputs.current.amount = input; }}
+						error={fieldError?.field === "amount"}
+						accessibilityHint={fieldError?.field === "amount" ? fieldError.message : undefined}
+						onChangeText={value => { setAmount(value); clearField("amount"); }}
 						disabled={!!pending || busy}
 					/>
+					{fieldMessage("amount")}
 					<TextInput
 						mode="outlined"
 						dense
@@ -351,10 +369,14 @@ function CashDropPanel({
 						style={{ backgroundColor: palette.surface }}
 						label="Received by"
 						value={pending?.received_by ?? receiver}
+						ref={(input: { focus: () => void } | null) => { fieldInputs.current.receiver = input; }}
+						error={fieldError?.field === "receiver"}
+						accessibilityHint={fieldError?.field === "receiver" ? fieldError.message : undefined}
 						maxLength={140}
-						onChangeText={setReceiver}
+						onChangeText={value => { setReceiver(value); clearField("receiver"); }}
 						disabled={!!pending || busy}
 					/>
+					{fieldMessage("receiver")}
 					<TextInput
 						mode="outlined"
 						dense
@@ -363,10 +385,13 @@ function CashDropPanel({
 						style={{ backgroundColor: palette.surface }}
 						label="Bag reference (optional)"
 						value={pending?.bag_reference ?? bag}
+						ref={(input: { focus: () => void } | null) => { fieldInputs.current.bag = input; }}
+						error={fieldError?.field === "bag"}
 						maxLength={140}
-						onChangeText={setBag}
+						onChangeText={value => { setBag(value); clearField("bag"); }}
 						disabled={!!pending || busy}
 					/>
+					{fieldMessage("bag")}
 					{control.requires_pin ? (
 						<TextInput
 							mode="outlined"
@@ -377,10 +402,14 @@ function CashDropPanel({
 							label="Manager PIN"
 							secureTextEntry
 							value={pin}
-							onChangeText={setPin}
+							ref={(input: { focus: () => void } | null) => { fieldInputs.current.pin = input; }}
+							error={fieldError?.field === "pin"}
+							accessibilityHint={fieldError?.field === "pin" ? fieldError.message : undefined}
+							onChangeText={value => { setPin(value); clearField("pin"); }}
 							disabled={busy}
 						/>
 					) : null}
+					{fieldMessage("pin")}
 					{error ? (
 						<Text accessibilityRole="alert" style={{ color: palette.error }}>
 							{error}

@@ -134,5 +134,8 @@ describe("PosSessionGateScreen", () => {
     expect(
       screen.getByText("Enter a valid opening balance for Cash."),
     ).toBeTruthy();
+    expect(screen.getByLabelText("Cash opening balance").props.accessibilityHint).toBe("Enter a valid opening balance of zero or more.");
+    await fireEvent.changeText(screen.getByLabelText("Cash opening balance"), "0");
+    expect(screen.queryByText("Enter a valid opening balance of zero or more.")).toBeNull();
   });
 });

@@ -22,6 +22,11 @@ export type CashPreviewFields = {
 };
 
 export type DropCommand = ReturnType<typeof prepareDrop>;
+export class CashDropFieldError extends Error {
+	constructor(public field: "amount" | "receiver" | "bag" | "pin", message: string) {
+		super(message);
+	}
+}
 export function prepareDrop(
 	profile: string,
 	shift: string,
@@ -33,18 +38,18 @@ export function prepareDrop(
 ) {
 	const amount = parsePaymentAmount(raw, precision);
 	if (amount === null || amount <= 0)
-		throw Error("Enter a positive amount using the currency precision.");
+		throw new CashDropFieldError("amount", "Enter a positive amount using the currency precision.");
 	if (
 		!Number.isFinite(available) ||
 		amount > totalToMinorUnits(available, precision)
 	)
-		throw Error("The amount exceeds the expected cash in this drawer.");
+		throw new CashDropFieldError("amount", "The amount exceeds the expected cash in this drawer.");
 	if (
 		!receiver.trim() ||
 		receiver.trim().length > 140 ||
 		bag.trim().length > 140
 	)
-		throw Error(
+		throw new CashDropFieldError(bag.trim().length > 140 ? "bag" : "receiver",
 			"Enter the receiver’s name. Names and bag references must be at most 140 characters.",
 		);
 	return {

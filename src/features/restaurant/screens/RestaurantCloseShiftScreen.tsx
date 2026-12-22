@@ -41,6 +41,7 @@ export function RestaurantCloseShiftScreen() {
   const [counted, setCounted] = useState<Record<string, string>>({});
   const [showCounts, setShowCounts] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [invalidMode, setInvalidMode] = useState<string>();
   const [error, setError] = useState<string | null>(null);
   const money = (value: number) =>
     formatMoney(value, restaurant.currency, restaurant.currencyPrecision);
@@ -92,6 +93,7 @@ export function RestaurantCloseShiftScreen() {
     if (closing || data.can_close === false) return;
     const result = balances();
     if ("invalid" in result) {
+      setInvalidMode(result.invalid);
       setError(`Enter a valid counted amount for ${result.invalid}.`);
       return;
     }
@@ -161,6 +163,8 @@ export function RestaurantCloseShiftScreen() {
                     <ShiftBalance
                       key={payment.mode_of_payment}
                       name={payment.mode_of_payment}
+                      error={invalidMode === payment.mode_of_payment ? "Enter a valid counted amount of zero or more." : undefined}
+                      onClearError={() => { if (invalidMode === payment.mode_of_payment) { setInvalidMode(undefined); setError(null); } }}
                       currency={restaurant.currency}
                       detail={`Opening ${money(payment.opening_amount)} · Expected ${money(payment.expected_amount)} · ${Math.abs(difference) > 0.0001 ? money(Math.abs(difference)) + (difference > 0 ? " over" : " short") : "Matched"}`}
                       accessibilityLabel={`Counted amount ${payment.mode_of_payment}`}

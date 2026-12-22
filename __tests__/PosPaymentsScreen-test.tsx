@@ -872,6 +872,14 @@ describe("PosPaymentsScreen", () => {
       "0",
     );
     expect(screen.getByText("Enter an amount greater than zero.")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Submit customer payment"));
+    expect(screen.getByLabelText("Receive payment amount").props.accessibilityHint).toBe("Enter an amount greater than zero.");
+    await fireEvent.changeText(screen.getByLabelText("Receive payment amount"), "10");
+    expect(screen.queryByText("Enter an amount greater than zero.")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Submit customer payment"));
+    expect(screen.getByText("Enter the payment reference number.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Payment reference number"), "REF-1");
+    expect(screen.queryByText("Enter the payment reference number.")).toBeNull();
     await fireEvent.press(screen.getByText("Add remarks"));
     await fireEvent.changeText(
       screen.getByLabelText("Payment remarks"),
@@ -1093,6 +1101,12 @@ describe("PosPaymentsScreen", () => {
       screen.getByRole("button", { name: "Apply payment to SINV-0001" }),
     );
     await fireEvent.press(screen.getByLabelText("Verify payment"));
+    await fireEvent.changeText(screen.getByLabelText("Gateway customer phone number"), "");
+    await fireEvent.press(screen.getByRole("button", { name: "Send STK payment request" }));
+    expect(initiate).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter the customer phone number.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Gateway customer phone number"), "0712345678");
+    expect(screen.queryByText("Enter the customer phone number.")).toBeNull();
     await fireEvent.press(
       screen.getByRole("button", { name: "Send STK payment request" }),
     );

@@ -277,6 +277,8 @@ export function PosCheckoutScreen({
   const [gatewayPhoneError, setGatewayPhoneError] = useState<string | null>(
     null,
   );
+  const [gatewayValidationAttempted, setGatewayValidationAttempted] = useState(false);
+  const gatewayPhoneInput = useRef<TextInput>(null);
   const resolveCustomerPhoneRef = useRef(gatewayPayment.resolveCustomerPhone);
   resolveCustomerPhoneRef.current = gatewayPayment.resolveCustomerPhone;
   const [gatewayMethod, setGatewayMethod] = useState<"STK" | "C2B">("STK");
@@ -448,7 +450,7 @@ export function PosCheckoutScreen({
   const initialWorkflowAction = activeWorkflow?.transitions?.[0]?.action;
   const isEditingWorkflowDraft = Boolean(sourceInvoice && activeWorkflow);
   const requiredCheckoutField = profile?.checkout_fields
-    ?.filter((field) => field.doctype === transactionDoctype)
+    ?.filter((field) => field.doctype === transactionDoctype && !["shipping_address_name", "shipping_address"].includes(field.fieldname))
     .find(
       (field) =>
         field.required &&
@@ -805,6 +807,10 @@ export function PosCheckoutScreen({
   }
 
   function openGatewayPayment(mode: PosPaymentMode) {
+    if (profile?.shipping_address_required?.[transactionDoctype] && !shippingAddressName) {
+      setValidationError("This customer needs an address before you can continue. Add a primary address to the customer, or ask your manager to add one.");
+      return;
+    }
     if (isCreditSale) return;
     gatewayPayment.clearError();
     const name = mode.mode_of_payment;
@@ -823,6 +829,7 @@ export function PosCheckoutScreen({
     setC2bResults([]);
     setHasC2bSearched(false);
     setActiveGatewayMode(mode);
+    setGatewayValidationAttempted(false);
   }
 
   function clearGatewayPayment(modeOfPayment: string) {
@@ -856,7 +863,9 @@ export function PosCheckoutScreen({
         paymentAmounts[activeGatewayMode.mode_of_payment] || "",
         precision,
       ) || 0;
-    if (!validGatewayAmount || gatewayLocked || !gatewayPhone.trim()) return;
+    if (!validGatewayAmount || gatewayLocked) return;
+    setGatewayValidationAttempted(true);
+    if (!gatewayPhone.trim()) { gatewayPhoneInput.current?.focus(); return; }
     const modeOfPayment = activeGatewayMode.mode_of_payment;
     const idempotencyKey = gatewayKey(modeOfPayment);
     // Gateway providers need a stable transaction reference. A brand-new
@@ -1077,7 +1086,12 @@ export function PosCheckoutScreen({
       );
       return;
     }
+    if (profile.shipping_address_required?.[transactionDoctype] && !shippingAddressName) {
+      setValidationError("This customer needs an address before you can continue. Add a primary address to the customer, or ask your manager to add one.");
+      return;
+    }
     if (requiredCheckoutField) {
+      // Address selection is handled in the cart, not the additional fields.
       setInvalidCheckoutField(requiredCheckoutField.fieldname);
       setValidationError(
         `${requiredCheckoutField.label} is required before checkout.`,
@@ -1211,7 +1225,7 @@ export function PosCheckoutScreen({
     submissionInProgressRef.current = true;
     try {
       const result = await checkout.submit({
-        checkoutFields: checkoutFieldValues,
+        checkoutFields: Object.fromEntries(Object.entries(checkoutFieldValues).filter(([field]) => !["shipping_address_name", "shipping_address"].includes(field))),
         customer: saleCustomer?.customer,
         deliveryDate: !isInvoice ? deliveryDate : undefined,
         dueDate: isCreditSale ? dueDate : undefined,
@@ -1933,7 +1947,7 @@ export function PosCheckoutScreen({
 
         <PosCheckoutFieldsCard
           disabled={checkout.isSubmitting}
-          fields={profile?.checkout_fields}
+          fields={profile?.checkout_fields?.filter(field => !["shipping_address_name", "shipping_address"].includes(field.fieldname))}
           invalidFieldname={invalidCheckoutField}
           onChange={(fieldname, value) =>
             {
@@ -2126,6 +2140,8 @@ export function PosCheckoutScreen({
                     <MobileField label={<Text style={[styles.fieldLabel, { marginTop: 0 }]}>Customer phone number</Text>}>
 <TextInput
                       accessibilityLabel="Gateway customer phone number"
+                      ref={gatewayPhoneInput}
+                      accessibilityHint={gatewayValidationAttempted && !gatewayPhone.trim() ? "Enter the customer phone number." : undefined}
                       editable={
                         !gatewayPayment.isWorking && !isActiveGatewayPending
                       }
@@ -2134,13 +2150,14 @@ export function PosCheckoutScreen({
                       onChangeText={setGatewayPhone}
                       placeholder="Phone number"
                       placeholderTextColor={palette.onSurfaceMuted}
-                      style={[styles.input, { backgroundColor: palette.surface }]}
+                      style={[styles.input, { backgroundColor: palette.surface }, gatewayValidationAttempted && !gatewayPhone.trim() && { borderColor: palette.error }]}
                       value={gatewayPhone}
                     />
 </MobileField>
                     {gatewayPhoneError ? (
                       <Text style={styles.errorText}>{gatewayPhoneError}</Text>
                     ) : null}
+                    {gatewayValidationAttempted && !gatewayPhone.trim() ? <Text accessibilityRole="alert" style={styles.errorText}>Enter the customer phone number.</Text> : null}
                   </>
                 ) : (
                   <>
@@ -2251,7 +2268,6 @@ export function PosCheckoutScreen({
                       gatewayPayment.isWorking ||
                       startingGateway ||
                       !validGatewayAmount ||
-                      !gatewayPhone.trim() ||
                       isActiveGatewayPending ||
                       isActiveGatewayVerified
                     }
@@ -2260,7 +2276,6 @@ export function PosCheckoutScreen({
                       styles.submitButton,
                       (gatewayPayment.isWorking ||
                         !validGatewayAmount ||
-                        !gatewayPhone.trim() ||
                         isActiveGatewayPending ||
                         isActiveGatewayVerified) &&
                         styles.submitButtonDisabled,

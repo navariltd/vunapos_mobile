@@ -101,6 +101,8 @@ export function BankDeposit({
 		}
 	});
 	const [confirmation, setConfirmation] = useState<Attempt | null>(null);
+	const [attempted, setAttempted] = useState(false);
+	const referenceInput = useRef<{ focus: () => void } | null>(null);
 	const [pending, savePending] = useState(initial.attempt);
 	const [open, setOpen] = useState(false),
 		[version, reload] = useState(0);
@@ -178,6 +180,7 @@ export function BankDeposit({
 	}
 	function close() {
 		if (!lock.current) {
+			setAttempted(false);
 			setOpen(false);
 			select([]);
 			setRows(null);
@@ -236,6 +239,9 @@ export function BankDeposit({
 		}
 	}
 	function review() {
+		if (busy || disabled || mismatch || (!pending && !rows)) return;
+		setAttempted(true);
+		if (!pending && !reference.trim()) referenceInput.current?.focus();
 		if (
 			disabled ||
 			mismatch ||
@@ -268,7 +274,7 @@ export function BankDeposit({
 					disabled: !!(disabled || initial.broken || !!mismatch),
 				}}
 				disabled={!!(disabled || initial.broken || !!mismatch)}
-				onPress={() => setOpen(true)}
+				onPress={() => { setAttempted(false); setOpen(true); }}
 				style={{
 					flex: 1,
 					minHeight: 44,
@@ -334,7 +340,7 @@ export function BankDeposit({
 										busy ||
 										disabled ||
 										!!mismatch ||
-										(!pending && (!reference.trim() || !selected.length))
+										(!pending && !rows?.length)
 									}
 									onPress={review}
 								>
@@ -367,6 +373,7 @@ export function BankDeposit({
 					) : (
 						<>
 							<Text variant="titleMedium">Select handovers</Text>
+							{attempted && !selected.length && <Text accessibilityRole="alert" style={{ color: palette.error }}>Select at least one handover.</Text>}
 							{rows.map((r) => (
 								<Checkbox.Item
 									key={r.name}
@@ -405,6 +412,9 @@ export function BankDeposit({
 					{pending || rows?.length ? (
 						<>
 							<TextInput
+								ref={(input: { focus: () => void } | null) => { referenceInput.current = input; }}
+								error={attempted && !pending && !reference.trim()}
+								accessibilityHint={attempted && !pending && !reference.trim() ? "Enter the bank slip reference." : undefined}
 								mode="outlined"
 								dense
 								activeOutlineColor={palette.primary}
@@ -417,6 +427,7 @@ export function BankDeposit({
 								disabled={!!pending || busy}
 								onChangeText={setReference}
 							/>
+							{attempted && !pending && !reference.trim() && <Text accessibilityRole="alert" style={{ color: palette.error }}>Enter the bank slip reference.</Text>}
 							<Text
 								variant="titleMedium"
 								style={{ fontVariant: ["tabular-nums"], paddingVertical: 12 }}

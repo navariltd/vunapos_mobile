@@ -165,6 +165,19 @@ describe("PosCartScreen", () => {
     });
   }
 
+  it("hides the shipping selector when disabled by the POS Profile", async () => {
+    const screen = await render(<PosCartScreen
+      showShippingAddress={false} shippingAddressName="PRIMARY"
+      allowCustomerCreation={false} currency="KES" error={null} isUpdating={false}
+      items={[]} requiresCustomer={false} onBack={onBack} onCheckout={onCheckout} onClear={onClear}
+      onRemove={onRemove} onRetry={onRetry} onSelectSaleCustomer={onSelectSaleCustomer}
+      onUpdateQuantity={onUpdateQuantity} orderType="Invoice" posProfile="Test"
+      saleCustomer={{ customer: "CUST-001", customerName: "Test customer" }}
+      subtotal={0} taxes={[]} totals={{ grand_total: 0 }} />);
+    expect(screen.queryByLabelText("Search shipping addresses")).toBeNull();
+    expect(screen.getByLabelText("Search cart customers")).toBeTruthy();
+  });
+
   it("retains customer selection and a disabled checkout in an empty cart", async () => {
     const screen = await render(<PosCartScreen
       allowCustomerCreation={false} currency="KES" error={null} isUpdating={false}

@@ -1166,6 +1166,9 @@ function ReceivePaymentContext({
   );
   const [gatewayMethod, setGatewayMethod] = useState<"STK" | "C2B">("STK");
   const [gatewayPhone, setGatewayPhone] = useState("");
+  const [gatewayAttempted, setGatewayAttempted] = useState(false);
+  const gatewayPhoneRef = useRef<TextInput>(null);
+  const gatewayAmountRef = useRef<TextInput>(null);
   const [c2bQuery, setC2bQuery] = useState("");
   const [c2bResults, setC2bResults] = useState<PosC2BGatewayPayment[]>([]);
   const [isC2bSearching, setIsC2bSearching] = useState(false);
@@ -1223,6 +1226,12 @@ function ReceivePaymentContext({
   }, [gatewayPayment.error, receivePayment.error, toast, validationError]);
   const hasRequiredReference =
     !requiresReference || Boolean(referenceNo.trim() && referenceDate);
+  const [receiveAttempted, setReceiveAttempted] = useState(false);
+  const amountInputRef = useRef<TextInput>(null);
+  const referenceInputRef = useRef<TextInput>(null);
+  const amountIssue = hasInvalidAmount || (receiveAttempted && !paymentAmountInput.trim());
+  const referenceIssue = receiveAttempted && !isGatewayMode && requiresReference && !referenceNo.trim();
+  const dateIssue = receiveAttempted && !isGatewayMode && requiresReference && !referenceDate;
   const gatewayLocked = Boolean(
     gatewayPayment.isWorking ||
     (gatewayLink && !["Failed", "Cancelled"].includes(gatewayLink.status)),
@@ -1232,16 +1241,16 @@ function ReceivePaymentContext({
     !["Paid", "Failed", "Cancelled"].includes(gatewayLink.status),
   );
   const isGatewayVerified = gatewayLink?.status === "Paid";
+  const gatewayAmountInvalid = gatewayAttempted && (!Number.isFinite(Number(paymentAmountInput)) || Number(paymentAmountInput) <= 0);
+  const gatewayPhoneInvalid = gatewayAttempted && !gatewayPhone.trim();
   const canSubmit = Boolean(
     (paymentFor !== "invoice" || selectedInvoice) &&
     !receivePayment.isSubmitting &&
     selectedCustomer &&
     posProfile &&
     mode &&
-    paymentAmountInput.trim() &&
-    !hasInvalidAmount &&
-    (!isGatewayMode || isGatewayVerified) &&
-    hasRequiredReference,
+    !gatewayPayment.isWorking &&
+    (!isGatewayMode || isGatewayVerified),
   );
 
   const updateGatewayPaymentFromRealtime = useCallback(
@@ -1335,7 +1344,11 @@ function ReceivePaymentContext({
   }
 
   async function initiateStkPayment() {
+    if (gatewayLocked) return;
+    setGatewayAttempted(true);
     const paymentAmount = Number(paymentAmountInput);
+    if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) { gatewayAmountRef.current?.focus(); return; }
+    if (!gatewayPhone.trim()) { gatewayPhoneRef.current?.focus(); return; }
     const idempotencyKey = gatewayKey();
     if (
       !selectedCustomer ||
@@ -1417,6 +1430,8 @@ function ReceivePaymentContext({
   }
 
   async function submitPayment() {
+    if (receivePayment.isSubmitting || gatewayPayment.isWorking) return;
+    setReceiveAttempted(true);
     setValidationError(null);
     if (paymentFor === "invoice" && !selectedInvoice) {
       setValidationError("Select an invoice before receiving payment.");
@@ -1432,7 +1447,7 @@ function ReceivePaymentContext({
       return;
     }
     if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
-      setValidationError("Enter an amount greater than zero.");
+      amountInputRef.current?.focus();
       return;
     }
     if (isGatewayMode && !isGatewayVerified) {
@@ -1442,9 +1457,8 @@ function ReceivePaymentContext({
       return;
     }
     if (!hasRequiredReference) {
-      setValidationError(
-        "Reference number and date are required for this payment mode.",
-      );
+      if (!referenceNo.trim()) referenceInputRef.current?.focus();
+      else setDatePickerVisible(true);
       return;
     }
 
@@ -1468,6 +1482,7 @@ function ReceivePaymentContext({
       title: "Payment received",
     });
     setAmount("");
+    setReceiveAttempted(false);
     setHasEditedAmount(true);
     setSelectedInvoice(null);
     setReferenceNo("");
@@ -1629,6 +1644,8 @@ function ReceivePaymentContext({
           </Text>}>
 <TextInput
             accessibilityLabel="Receive payment amount"
+            ref={amountInputRef}
+            accessibilityHint={amountIssue ? "Enter an amount greater than zero." : undefined}
             editable={!gatewayLocked && !receivePayment.isSubmitting}
             inputMode="decimal"
             keyboardType="decimal-pad"
@@ -1643,11 +1660,12 @@ function ReceivePaymentContext({
                 borderColor: palette.border,
                 color: palette.onSurface,
               },
+              amountIssue && { borderColor: palette.error },
             ]}
             value={paymentAmountInput}
           />
 </MobileField>
-          {hasInvalidAmount ? (
+          {amountIssue ? (
             <Text
               accessibilityRole="alert"
               style={[styles.errorText, { color: palette.error }]}
@@ -1719,6 +1737,8 @@ function ReceivePaymentContext({
               </Text>}>
 <TextInput
                 accessibilityLabel="Payment reference number"
+                ref={referenceInputRef}
+                accessibilityHint={referenceIssue ? "Enter the payment reference number." : undefined}
                 onChangeText={setReferenceNo}
                 placeholder={
                   requiresReference
@@ -1733,10 +1753,13 @@ function ReceivePaymentContext({
                     borderColor: palette.border,
                     color: palette.onSurface,
                   },
+                  referenceIssue && { borderColor: palette.error },
                 ]}
                 value={referenceNo}
+                editable={!receivePayment.isSubmitting}
               />
 </MobileField>
+              {referenceIssue && <Text accessibilityRole="alert" style={{ color: palette.error }}>Enter the payment reference number.</Text>}
               {requiresReference || referenceNo ? (
                 <>
                   <MobileField label={<Text
@@ -1746,13 +1769,15 @@ function ReceivePaymentContext({
                   </Text>}>
 <Pressable
                     accessibilityLabel="Choose payment reference date"
+                    accessibilityHint={dateIssue ? "Select the reference date." : undefined}
+                    disabled={receivePayment.isSubmitting}
                     accessibilityRole="button"
                     onPress={() => setDatePickerVisible(true)}
                     style={[
                       styles.datePickerButton,
                       {
                         backgroundColor: palette.surfaceContainer,
-                        borderColor: palette.border,
+                        borderColor: dateIssue ? palette.error : palette.border,
                       },
                     ]}
                   >
@@ -1771,6 +1796,7 @@ function ReceivePaymentContext({
                     </Text>
                   </Pressable>
 </MobileField>
+                  {dateIssue && <Text accessibilityRole="alert" style={{ color: palette.error }}>Select the reference date.</Text>}
                   {datePickerVisible ? (
                     <DateTimePicker
                       mode="date"
@@ -1830,7 +1856,7 @@ function ReceivePaymentContext({
                   accessibilityRole="button"
                   accessibilityLabel="Verify payment"
                   disabled={paymentFor === "invoice" && !selectedInvoice}
-                  onPress={() => setGatewayVisible(true)}
+                  onPress={() => { setGatewayAttempted(false); setGatewayVisible(true); }}
                   style={[styles.textButton, { borderColor: palette.border }]}
                 >
                   <Text style={{ color: palette.primary }}>
@@ -1853,6 +1879,8 @@ function ReceivePaymentContext({
                 </Text>
                 <TextInput
                   accessibilityLabel="Gateway payment amount"
+                  ref={gatewayAmountRef}
+                  accessibilityHint={gatewayAmountInvalid ? "Enter an amount greater than zero." : undefined}
                   value={paymentAmountInput}
                   editable={!gatewayLocked}
                   onChangeText={changeAmount}
@@ -1861,12 +1889,13 @@ function ReceivePaymentContext({
                     styles.input,
                     {
                       color: palette.onSurface,
-                      borderColor: palette.border,
+                      borderColor: gatewayAmountInvalid ? palette.error : palette.border,
                       fontSize: 22,
                       fontVariant: ["tabular-nums"],
                     },
                   ]}
                 />
+                {gatewayAmountInvalid && <Text accessibilityRole="alert" style={{ color: palette.error }}>Enter an amount greater than zero.</Text>}
                 {gatewayLocked ? (
                   <>
                     <Text
@@ -1901,6 +1930,7 @@ function ReceivePaymentContext({
                             key={method}
                             onPress={() => {
                               gatewayPayment.clearError();
+                              setGatewayAttempted(false);
                               setGatewayMethod(method);
                             }}
                             style={[
@@ -1941,6 +1971,8 @@ function ReceivePaymentContext({
                         </Text>}>
 <TextInput
                           accessibilityLabel="Gateway customer phone number"
+                          ref={gatewayPhoneRef}
+                          accessibilityHint={gatewayPhoneInvalid ? "Enter the customer phone number." : undefined}
                           inputMode="tel"
                           keyboardType="phone-pad"
                           onChangeText={setGatewayPhone}
@@ -1953,18 +1985,17 @@ function ReceivePaymentContext({
                               borderColor: palette.border,
                               color: palette.onSurface,
                             },
+                            gatewayPhoneInvalid && { borderColor: palette.error },
                           ]}
                           value={gatewayPhone}
                         />
 </MobileField>
+                        {gatewayPhoneInvalid && <Text accessibilityRole="alert" style={{ color: palette.error }}>Enter the customer phone number.</Text>}
                         <Pressable
                           accessibilityLabel="Send STK payment request"
                           accessibilityRole="button"
                           disabled={
                             gatewayPayment.isWorking ||
-                            !gatewayPhone.trim() ||
-                            hasInvalidAmount ||
-                            !paymentAmountInput.trim() ||
                             isGatewayVerified
                           }
                           onPress={() => void initiateStkPayment()}
@@ -1974,9 +2005,6 @@ function ReceivePaymentContext({
                               backgroundColor: palette.primary,
                               opacity:
                                 gatewayPayment.isWorking ||
-                                !gatewayPhone.trim() ||
-                                hasInvalidAmount ||
-                                !paymentAmountInput.trim() ||
                                 isGatewayVerified
                                   ? 0.5
                                   : 1,

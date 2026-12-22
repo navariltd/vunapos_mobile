@@ -54,6 +54,7 @@ export function PosSessionGateScreen({
     Object.fromEntries(paymentModes.map((mode) => [mode.mode_of_payment, "0"])),
   );
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [invalidMode, setInvalidMode] = useState<string>();
   useEffect(() => {
     if (validationError || opening.error) {
       const message =
@@ -93,6 +94,7 @@ export function PosSessionGateScreen({
     });
     const invalid = openingBalances.find(({ amount }) => amount === null);
     if (invalid) {
+      setInvalidMode(invalid.mode_of_payment);
       setValidationError(
         `Enter a valid opening balance for ${invalid.mode_of_payment}.`,
       );
@@ -159,6 +161,8 @@ export function PosSessionGateScreen({
           <ShiftBalance
             key={mode.mode_of_payment}
             name={mode.mode_of_payment}
+            error={invalidMode === mode.mode_of_payment ? "Enter a valid opening balance of zero or more." : undefined}
+            onClearError={() => { if (invalidMode === mode.mode_of_payment) { setInvalidMode(undefined); setValidationError(null); } }}
             currency={currency}
             paymentType={mode.type}
             accessibilityLabel={`${mode.mode_of_payment} opening balance`}

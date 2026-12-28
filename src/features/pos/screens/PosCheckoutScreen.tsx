@@ -857,7 +857,25 @@ export function PosCheckoutScreen({
     gatewayInFlight.current = true;
     setStartingGateway(true);
     try { await action(); }
+    catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not confirm payment. Please retry.");
+    }
     finally { gatewayInFlight.current = false; setStartingGateway(false); }
+  }
+
+  async function confirmGatewayTotal() {
+    if (!isInvoice) return;
+    const refreshed = await preview.revalidate();
+    const refreshedTotal = refreshed.totals.rounded_total ?? refreshed.totals.grand_total;
+    if (refreshedTotal === undefined || !Number.isFinite(refreshedTotal)) {
+      throw new Error("Could not confirm the payment total. Please retry.");
+    }
+    const payable = Math.max(
+      refreshedTotal - (refreshed.loyalty_amount ?? 0), 0,
+    );
+    if (totalToMinorUnits(payable, precision) !== totalMinor) {
+      throw new Error("The total has changed. Review the updated amount before requesting payment.");
+    }
   }
 
   async function initiateGatewayPayment() {
@@ -870,6 +888,7 @@ export function PosCheckoutScreen({
     if (!validGatewayAmount || gatewayLocked) return;
     setGatewayValidationAttempted(true);
     if (!gatewayPhone.trim()) { gatewayPhoneInput.current?.focus(); return; }
+    await confirmGatewayTotal();
     const modeOfPayment = activeGatewayMode.mode_of_payment;
     const idempotencyKey = gatewayKey(modeOfPayment);
     // Gateway providers need a stable transaction reference. A brand-new
@@ -942,6 +961,7 @@ export function PosCheckoutScreen({
       totalToMinorUnits(payment.amount, precision) !== amountMinor
     )
       return;
+    await confirmGatewayTotal();
     const idempotencyKey = gatewayKey(modeOfPayment);
     const link = await gatewayPayment.attachC2B({
       amount: amountMinor / currencyScale(precision),

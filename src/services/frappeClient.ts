@@ -340,6 +340,55 @@ function isSessionDenial(payload: FrappeErrorResponse): boolean {
 type SessionExpiryListener = (companyUrl: string, sessionId: string) => void;
 const sessionExpiryListeners = new Set<SessionExpiryListener>();
 
+// Memory only. Tokens remain subject to Frappe's authentication/CSRF validation.
+const CSRF_REUSE_MS = 5 * 60_000;
+type CsrfEntry = { key: string; startedAt: number; controller: AbortController; task: Promise<{ csrf_token: string }> };
+let csrfEntry: CsrfEntry | undefined;
+
+export function clearFrappeCsrfCache() {
+  const previous = csrfEntry;
+  csrfEntry = undefined;
+  previous?.controller.abort();
+}
+
+function invalidateCsrfFor(companyUrl: string, sessionId: string) {
+  if (csrfEntry?.key === JSON.stringify([companyUrl, sessionId])) clearFrappeCsrfCache();
+}
+
+async function sessionCsrf(companyUrl: string, sessionId: string, signal?: AbortSignal) {
+  const aborted = () => new FrappeClientError("Request cancelled.", "aborted", undefined, "aborted");
+  if (signal?.aborted) throw aborted();
+  const key = JSON.stringify([companyUrl, sessionId]);
+  const age = csrfEntry ? Date.now() - csrfEntry.startedAt : Infinity;
+  if (!csrfEntry || csrfEntry.key !== key || age < 0 || age >= CSRF_REUSE_MS) {
+    clearFrappeCsrfCache();
+    const controller = new AbortController();
+    const entry: CsrfEntry = { key, startedAt: Date.now(), controller, task: Promise.resolve({ csrf_token: "" }) };
+    csrfEntry = entry;
+    entry.task = getVunaMethod<{ csrf_token: string }>(companyUrl, sessionId,
+      "vunapos.api.auth.get_csrf_token", {}, controller.signal).then(result => {
+      if (csrfEntry !== entry || controller.signal.aborted) throw aborted();
+      if (typeof result?.csrf_token !== "string" || !result.csrf_token) {
+        throw new FrappeClientError("Could not verify this session before submitting.", "INVALID_SERVER_RESPONSE");
+      }
+      return result;
+    }).catch(error => {
+      if (csrfEntry === entry) clearFrappeCsrfCache();
+      throw error;
+    });
+  }
+  const entry = csrfEntry;
+  // A cancelled caller must not cancel the shared token read for other callers.
+  return new Promise<{ csrf_token: string }>((resolve, reject) => {
+    const cancel = () => reject(aborted());
+    signal?.addEventListener("abort", cancel, { once: true });
+    entry.task.then(result => {
+      if (signal?.aborted || csrfEntry !== entry) reject(aborted());
+      else resolve(result);
+    }, reject).finally(() => signal?.removeEventListener("abort", cancel));
+  });
+}
+
 /** Reports a confirmed protected-request denial even when a feature handles its own error. */
 export function subscribeToFrappeSessionExpiry(listener: SessionExpiryListener) {
   sessionExpiryListeners.add(listener);
@@ -347,6 +396,7 @@ export function subscribeToFrappeSessionExpiry(listener: SessionExpiryListener) 
 }
 
 function sessionError(companyUrl: string, sessionId: string, status: number): FrappeClientError {
+  invalidateCsrfFor(companyUrl, sessionId);
   for (const listener of sessionExpiryListeners) listener(companyUrl, sessionId);
   return new FrappeClientError(
     "Your session has expired. Sign in again to continue.", "session", status,
@@ -364,6 +414,9 @@ function serverError(status: number) {
 async function readMethodResponse<T>(
   response: Response, method: string, companyUrl: string, sessionId: string,
 ): Promise<T> {
+  // Never replay a mutation automatically. A rejection forces a fresh token
+  // only on the next explicit attempt, including permission/CSRF denials.
+  if (response.status === 403 && method !== "vunapos.api.auth.get_csrf_token") invalidateCsrfFor(companyUrl, sessionId);
   // A protected 401 expires the session even when the body is empty, HTML, or JSON.
   if (response.status === 401) throw sessionError(companyUrl, sessionId, response.status);
   if (response.status >= 500) throw serverError(response.status);
@@ -751,13 +804,7 @@ async function postVunaEnvelopeMethod<T>(
   contentType: string,
   signal?: AbortSignal,
 ): Promise<T> {
-  const csrf = await getVunaMethod<{ csrf_token: string }>(
-    companyUrl,
-    sessionId,
-    "vunapos.api.auth.get_csrf_token",
-    {},
-    signal,
-  );
+  const csrf = await sessionCsrf(companyUrl, sessionId, signal);
   if (typeof csrf?.csrf_token !== "string" || !csrf.csrf_token) {
     throw new FrappeClientError("Could not verify this session before submitting.", "INVALID_SERVER_RESPONSE");
   }
@@ -832,13 +879,7 @@ export async function postFrappeJsonMethod<T>(
   params: FrappeJsonMethodParams = {},
   signal?: AbortSignal,
 ): Promise<T> {
-  const csrf = await getVunaMethod<{ csrf_token: string }>(
-    companyUrl,
-    sessionId,
-    "vunapos.api.auth.get_csrf_token",
-    {},
-    signal,
-  );
+  const csrf = await sessionCsrf(companyUrl, sessionId, signal);
   if (typeof csrf?.csrf_token !== "string" || !csrf.csrf_token) {
     throw new FrappeClientError("Could not verify this session before submitting.", "INVALID_SERVER_RESPONSE");
   }

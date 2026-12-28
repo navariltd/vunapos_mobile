@@ -1,5 +1,6 @@
 import {
   FrappeClientError,
+  clearFrappeCsrfCache,
   FRAPPE_REQUEST_TIMEOUT_MS,
   getVunaMethod,
   postFrappeJsonMethod,
@@ -43,8 +44,86 @@ const fetchMock = jest.fn();
 
 describe("frappeClient", () => {
   beforeEach(() => {
+    clearFrappeCsrfCache();
     fetchMock.mockReset();
     globalThis.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  describe("session-scoped CSRF reuse", () => {
+    const site = "https://vuna.example.com";
+    const token = () => mockResponse({ json: { message: { ok: true, data: { csrf_token: "token" } } } });
+    const success = () => mockResponse({ json: { message: { ok: true, data: "saved" } } });
+    const post = (url = site, sid = "sid", signal?: AbortSignal) => postVunaMethod(url, sid, "vunapos.api.sales.preview_invoice", {}, signal);
+    const reads = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith("get_csrf_token"));
+    beforeEach(() => fetchMock.mockImplementation((url: string) => Promise.resolve(url.endsWith("get_csrf_token") ? token() : success())));
+
+    it("shares one token across form and JSON posts, without omitting CSRF headers", async () => {
+      await post();
+      await postVunaJsonMethod(site, "sid", "example", {});
+      await postFrappeJsonMethod(site, "sid", "example", {});
+      expect(reads()).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      for (const [, init] of fetchMock.mock.calls.filter(([, init]) => init.method === "POST")) {
+        expect(init.headers["X-Frappe-CSRF-Token"]).toBe("token");
+      }
+    });
+
+    it("does not reuse tokens between servers or sessions", async () => {
+      await post(); await post(site, "other"); await post("https://other.example.com", "other");
+      expect(reads()).toHaveLength(3);
+    });
+
+    it("expires tokens and rejects clock rollback", async () => {
+      const clock = jest.spyOn(Date, "now").mockReturnValue(1000);
+      try {
+        await post(); clock.mockReturnValue(301000); await post();
+        clock.mockReturnValue(500); await post();
+        expect(reads()).toHaveLength(3);
+      } finally { clock.mockRestore(); }
+    });
+
+    it("coalesces concurrent reads without letting one cancelled caller cancel another", async () => {
+      let resolve!: (response: Response) => void;
+      fetchMock.mockImplementationOnce(() => new Promise<Response>(done => { resolve = done; }));
+      const controller = new AbortController();
+      const first = post(site, "sid", controller.signal);
+      const cancelled = expect(first).rejects.toMatchObject({ code: "aborted" });
+      const second = post();
+      controller.abort();
+      await cancelled;
+      resolve(token());
+      await expect(second).resolves.toBe("saved");
+      expect(reads()).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not send or restore credentials from a token read completed after sign-out", async () => {
+      let resolve!: (response: Response) => void;
+      fetchMock.mockImplementationOnce(() => new Promise<Response>(done => { resolve = done; }));
+      const pending = post();
+      const cancelled = expect(pending).rejects.toMatchObject({ code: "aborted" });
+      clearFrappeCsrfCache(); resolve(token()); await cancelled;
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await post(); expect(reads()).toHaveLength(2);
+    });
+
+    it("clears rejected tokens but never automatically retries a mutation", async () => {
+      await post();
+      fetchMock.mockResolvedValueOnce(mockResponse({ ok: false, status: 403, json: { exc_type: "CSRFTokenError" } }));
+      await expect(post()).rejects.toBeInstanceOf(FrappeClientError);
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      await post(); expect(reads()).toHaveLength(2);
+    });
+
+    it("does not cache failed token reads or replay a timed-out mutation", async () => {
+      fetchMock.mockRejectedValueOnce(new Error("Network failure"));
+      await expect(post()).rejects.toBeInstanceOf(FrappeClientError);
+      await post(); expect(reads()).toHaveLength(2);
+      const before = fetchMock.mock.calls.length;
+      fetchMock.mockRejectedValueOnce(new Error("Network failure"));
+      await expect(post()).rejects.toBeInstanceOf(FrappeClientError);
+      expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+    });
   });
 
   describe("verifyVunaPosSite", () => {

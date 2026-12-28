@@ -78,7 +78,7 @@ export function StockDocumentScreen({profile,kind,name,close}:{profile:string;ki
       {text:"Cancel",style:"cancel"},{text:title,onPress:execute}]);
   }
   if(draft && cap && allowed) return <SafeAreaView style={{flex:1,backgroundColor:palette.background}}>
-    <Editor draft={draft} mode={entry?"entry":"request"} cap={cap} read={read} write={write}
+    <Editor profile={profile} draft={draft} mode={entry?"entry":"request"} cap={cap} read={read} write={write}
       close={()=>{setDraft(null);reload(v=>v+1)}}/>
   </SafeAreaView>;
   const actions=doc && state && isOnline && (state.workflow?.actions.length || (state.docstatus===0 && (doc.editor || doc.can_edit || (!state.workflow && doc.can_submit)))) ? <>

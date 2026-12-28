@@ -26,8 +26,6 @@ export type ConfirmedCartPreview = {
   response: PosCheckoutPreview;
 };
 
-export const CART_PREVIEW_REUSE_MS = 15_000;
-
 export function previewKey(site: string, sid: string, profile: string, verification: string,
   customer: string | undefined, priceList: string | undefined, itemsPayload: string) {
   return JSON.stringify([site, sid, profile, verification, customer, priceList, itemsPayload]);

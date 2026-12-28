@@ -164,7 +164,7 @@ it("updates an editable entry without create permission, preserving row metadata
 		values:{remarks:"Keep this"},inputs:[{item_code:"MILK",qty:2,uom:"Box",tracking:[{batch_no:"B1",qty:12}],custom_shelf:"A"}],outputs:[]});
 	expect(mockWrite).toHaveBeenCalledTimes(1);
 });
-it("holds an existing request without submitting or creating a second request",async()=>{
+it("saves an existing request without holding, submitting or creating a second request",async()=>{
 	mockRead.mockImplementation(async (_site,_sid,method)=>{
 		if(method.endsWith("capabilities"))return {warehouse:"Depot",can_view_requests:true};
 		if(method.endsWith("request_draft"))return {name:"MR-8",modified:"v2",requiredBy:"2027-01-01",notes:"Keep cold",submitAllowed:true,lines:[{item:{item_code:"MILK",stock_uom:"L",item_name:"Milk"},qty:4,uom:"L"}]};
@@ -174,10 +174,12 @@ it("holds an existing request without submitting or creating a second request",a
 	const s=await render(<StockDocumentScreen profile="Depot" kind="request" name="MR-8" close={jest.fn()}/>);
 	await fireEvent.press(await s.findByText("Edit"));
 	await fireEvent.changeText(await s.findByDisplayValue("Keep cold"),"Deliver cold");
-	await fireEvent.press(s.getByText("Save and hold"));
-	expect(await s.findByText("Saved as draft")).toBeTruthy();
+	expect(s.queryByText("Save and hold")).toBeNull();
+	expect(s.queryByText("Save and submit")).toBeNull();
+	await fireEvent.press(s.getByText("Save"));
+	await s.findByText("Edit");
 	expect(mockWrite).toHaveBeenCalledWith("site","sid","vunapos.api.stock.create_request",expect.objectContaining({
-		draft_name:"MR-8",draft_modified:"v2",hold:true,notes:"Deliver cold",items:[{item_code:"MILK",qty:4,uom:"L"}]}));
+		draft_name:"MR-8",draft_modified:"v2",save_only:true,notes:"Deliver cold",items:[{item_code:"MILK",qty:4,uom:"L"}]}));
 });
 it("saves a receipt without posting when a workflow controls submission", async () => {
 	mockRead.mockImplementation(async (_site, _sid, method) => {
@@ -220,7 +222,7 @@ it("saves a receipt without posting when a workflow controls submission", async 
   expect(s.getByText(/KES\s*13\.45 \/ Nos/)).toBeTruthy();
   await fireEvent.press(s.getByText("Confirm items"));
   expect(mockWrite).not.toHaveBeenCalled();
-	await fireEvent.press(s.getByText("Save draft"));
+	await fireEvent.press(s.getByText("Save"));
 	expect(await s.findByText("STE-1")).toBeTruthy();
 	expect(mockWrite).toHaveBeenCalledWith(
 		"site",
@@ -263,12 +265,12 @@ it("creates a transfer request from the stock catalogue rather than the selling 
 	await fireEvent.press(s.getByText("Confirm items"));
 	expect(mockWrite).not.toHaveBeenCalled();
 	await fireEvent.changeText(s.getByLabelText("Required by"), "");
-	await fireEvent.press(s.getByText("Send transfer request"));
+	await fireEvent.press(s.getByText("Save"));
 	expect(s.getByText("Enter the required date as YYYY-MM-DD.")).toBeTruthy();
 	expect(mockWrite).not.toHaveBeenCalled();
 	await fireEvent.changeText(s.getByLabelText("Required by"), "2027-01-01");
 	expect(s.queryByText("Enter the required date as YYYY-MM-DD.")).toBeNull();
-	await fireEvent.press(s.getByText("Send transfer request"));
+	await fireEvent.press(s.getByText("Save"));
 	await waitFor(() =>
 		expect(mockWrite).toHaveBeenCalledWith(
 			"site",
@@ -278,10 +280,11 @@ it("creates a transfer request from the stock catalogue rather than the selling 
 				items: [{ item_code: "001", qty: 1, uom: "Box" }],
 				pos_profile: "Ruiru Depot",
 				request_key: expect.any(String),
+				save_only: true,
 			}),
 		),
 	);
-	expect(await s.findByText("Saved as draft")).toBeTruthy();
+	expect(await s.findByText("MR-1")).toBeTruthy();
 	expect(s.queryByText("Submit stock entry")).toBeNull();
 });
 
@@ -308,7 +311,7 @@ it("keeps section edits temporary and preserves parent draft fields and the othe
   const draft={name:"STE-9",modified:"v4",source:"Store",target:"Depot",notes:"Preserve me",
     inputs:[input],outputs:[output],choice:{name:"Repack",purpose:"Repack",layout:"conversion" as const},
     form:{choices:[{name:"Repack",purpose:"Repack",layout:"conversion" as const}],warehouses:["Store","Depot"],currency:"KES"}};
-  const s=await render(<Editor mode="entry" draft={draft} cap={{warehouse:"Depot",can_request:true,can_create_entry:true}} read={read} write={write} close={jest.fn()}/>);
+  const s=await render(<Editor profile="Depot" mode="entry" draft={draft} cap={{warehouse:"Depot",can_request:true,can_create_entry:true}} read={read} write={write} close={jest.fn()}/>);
   await fireEvent.press(s.getAllByText("Add items")[0]);
   await fireEvent.press(s.getByLabelText("Cart, 1 items"));
   await fireEvent.changeText(s.getByLabelText("Quantity for Milk"),"5");
@@ -341,7 +344,7 @@ it.each([
   ["Repack","conversion","Consumed items"],
 ] as const)("uses purpose-specific sections for %s without changing the custom type",async(purpose,layout,label)=>{
   const choice={name:"Custom "+purpose,purpose,layout};
-  const s=await render(<Editor mode="entry" draft={{name:"STE",modified:"v1",source:"Depot",target:"Other",notes:"",inputs:[],outputs:[],choice,
+  const s=await render(<Editor profile="Depot" mode="entry" draft={{name:"STE",modified:"v1",source:"Depot",target:"Other",notes:"",inputs:[],outputs:[],choice,
     form:{choices:[choice],warehouses:["Depot","Other"],currency:"KES"}}}
     cap={{warehouse:"Depot",can_request:true,can_create_entry:true}} read={jest.fn().mockResolvedValue([])} write={jest.fn()} close={jest.fn()}/>);
   expect(s.getByText(label)).toBeTruthy();

@@ -1,4 +1,5 @@
 import { StockHistory } from "./StockTransactionList";
+import { StockDocumentScreen } from "./StockDocumentScreen";
 import { useSellingPalette } from "@/theme/useSellingPalette";
 import { createContext, useContext, type PropsWithChildren, useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppState, BackHandler, useWindowDimensions, View, type TextInput as NativeTextInput } from "react-native";
@@ -118,7 +119,7 @@ export function StockWorkspace({profile, close, mode, onNew, history, focused=tr
 	const open = (kind:Kind) => { choose(false); onNew?.(kind); };
 	const permitted = cap && (mode === "entry" ? cap.can_create_entry : mode === "request" ? cap.can_request : cap.can_receive || cap.can_request || cap.can_create_entry || cap.can_view_entries || cap.can_view_requests);
 	return <SafeAreaView edges={embedded ? [] : undefined} style={{flex:1,backgroundColor:palette.background}}>
-		{cap && permitted ? mode ? <Editor mode={mode} cap={cap} read={read} write={write} close={close}/> : <>
+		{cap && permitted ? mode ? <Editor profile={profile} mode={mode} cap={cap} read={read} write={write} close={close}/> : <>
             <View style={{flexDirection:"row",alignItems:"center",gap:12,padding:16,backgroundColor:palette.surface}}>
                 <View style={{flex:1,minWidth:0}}><Text accessibilityRole="header" variant="titleMedium">Stock Transactions</Text><Text variant="bodySmall" style={{color:palette.onSurfaceMuted}}>{cap.warehouse}</Text></View>
                 {width >= 768 ? <View style={{flexDirection:"row",gap:8}}>
@@ -214,6 +215,7 @@ function SelectedItems({title,rows,disabled,onAdd,error}:{title:string;rows:Line
 }
 
 export function Editor({
+	profile,
 	draft,
 	mode,
 	cap,
@@ -221,6 +223,7 @@ export function Editor({
 	write,
 	close,
 }: {
+	profile: string;
 	draft?:Draft;
 	mode: Kind;
 	cap: Cap;
@@ -319,7 +322,7 @@ export function Editor({
 			);
 		else change();
 	}
-	async function save(hold=false) {
+	async function save() {
 		setAttemptedSave(true);
 		if (!req && choice) {
 			try { entryPayload(choice, source, target, inputs, outputs); }
@@ -352,7 +355,8 @@ export function Editor({
 				await write<Saved>("create_request", {
 					items,
 					required_by: date,
-					...(draft ? {draft_name:draft.name,draft_modified:draft.modified,notes,hold} : {}),
+					save_only: true,
+					...(draft ? {draft_name:draft.name,draft_modified:draft.modified,notes} : {}),
 					request_key: (key.current ??=
 						"mobile-stock-" +
 						Date.now() +
@@ -360,6 +364,7 @@ export function Editor({
 						Math.random().toString(36).slice(2)),
 				}),
 			);
+			if (draft) close();
 		} else if (choice) {
 			const payload = entryPayload(choice, source, target, inputs, outputs);
 			try {
@@ -380,6 +385,7 @@ export function Editor({
   const inputTitle=req?"Requested items":layout==="conversion"?(choice?.purpose==="Manufacture"?"Consumed materials":"Consumed items"):layout==="receipt"?"Incoming items":layout==="issue"?"Outgoing items":choice?.purpose==="Material Transfer for Manufacture"?"Materials to transfer":"Items to transfer";
   const outputTitle=choice?.purpose==="Manufacture"?"Finished goods":"Produced items";
   const inputWarehouse=req?cap.warehouse:layout==="receipt"?target:source;
+  if(saved && req)return <StockDocumentScreen profile={profile} kind="request" name={saved.name} close={backToStock}/>;
   if(selecting)return <StockItemSelector title={selecting==="inputs"?inputTitle:outputTitle}
     warehouse={selecting==="inputs"?inputWarehouse:target} request={req}
     inward={selecting==="outputs" || layout==="receipt"} initial={selecting==="inputs"?inputs:outputs}
@@ -537,18 +543,13 @@ export function Editor({
 			</KeyboardAwareFormScroll>
 			{!saved && mode && (req || layout) && (
 					<View style={{padding:spacing.md,backgroundColor:palette.surface,borderTopWidth:1,borderColor:palette.borderSubtle}}>
-						{req && draft && <Button disabled={busy || !inputs.length} onPress={()=>void action(()=>save(true))}>Save and hold</Button>}
 						<Button
 							mode="contained"
 							loading={busy}
 							disabled={busy || uncertain}
-							onPress={() => {
-								if(req && draft?.submitRequest) Alert.alert("Submit "+draft.name+"?","This saves your changes and submits the material request.",[
-									{text:"Cancel",style:"cancel"},{text:"Submit",onPress:()=>void action(save)}]);
-								else void action(save);
-							}}
+							onPress={() => void action(save)}
 						>
-							{draft ? (req && draft.submitRequest?"Save and submit":"Save") : req ? "Send transfer request" : "Save draft"}
+							Save
 						</Button>
 					</View>
 			)}

@@ -109,7 +109,7 @@ describe("PosCheckoutScreen", () => {
       data: { items: [], totals: { grand_total: 116, net_total: 100 } },
       error: null,
       isLoading: false,
-      previewLoyalty: jest.fn(),
+      revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn(),
     });
     mockUsePosCustomerLoyalty.mockReturnValue({
       data: null,
@@ -284,7 +284,7 @@ describe("PosCheckoutScreen", () => {
       data: { items: [], totals: { grand_total: 116, net_total: 100 } },
       error: null,
       isLoading: true,
-      previewLoyalty: jest.fn(),
+      revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn(),
     });
     await screen.rerender(<PosCheckoutScreen {...props} transactionReady />);
     expect(screen.getByLabelText("Complete sale").props.accessibilityState.disabled).toBe(true);
@@ -295,7 +295,7 @@ describe("PosCheckoutScreen", () => {
       data: { items: [], totals: { grand_total: 116, net_total: 100 } },
       error: null,
       isLoading: false,
-      previewLoyalty: jest.fn(),
+      revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn(),
     });
     await screen.rerender(<PosCheckoutScreen {...props} transactionReady />);
     expect(submit).not.toHaveBeenCalled();
@@ -598,6 +598,7 @@ describe("PosCheckoutScreen", () => {
       },
       error: null,
       isLoading: false,
+      revalidate: jest.fn(),
       previewLoyalty,
     }));
     const screen = await render(
@@ -1124,7 +1125,7 @@ describe("PosCheckoutScreen", () => {
       },
       error: null,
       isLoading: true,
-      previewLoyalty: jest.fn(),
+      revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn(),
     });
     const screen = await render(
       <PosCheckoutScreen
@@ -1155,12 +1156,31 @@ describe("PosCheckoutScreen", () => {
     expect(screen.getByDisplayValue("Keep this value")).toBeTruthy();
   });
 
+  it("shows payment fields before the first preview but blocks payment and submission until validated", async () => {
+    mockUsePosCheckoutPreview.mockReturnValue({ data: null, error: null, isLoading: true, revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn() });
+    const props = { currency: "KES", items: [{ allow_negative_stock: false, available_qty: 4,
+      is_stock_item: true, item_code: "ITEM-001", item_name: "Stock item", qty: 1, rate: 100, uom: "Nos" }],
+      onBack: jest.fn(), onComplete, orderType: "Invoice" as const,
+      saleCustomer: { customer: "CUST-001", customerName: "ABC Corps" }, subtotal: 100 };
+    const screen = await render(<PosCheckoutScreen {...props} />);
+    expect(screen.getByText("Estimated total")).toBeTruthy();
+    expect(screen.getByTestId("checkout-payment-methods")).toBeTruthy();
+    expect(screen.getByLabelText("Complete sale").props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByLabelText("Complete sale"));
+    expect(submit).not.toHaveBeenCalled();
+    mockUsePosCheckoutPreview.mockReturnValue({ data: { items: [], totals: { grand_total: 116, net_total: 100 } },
+      error: null, isLoading: false, revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn() });
+    await screen.rerender(<PosCheckoutScreen {...props} />);
+    expect(screen.queryByText("Estimated total")).toBeNull();
+    expect(screen.getByLabelText("Complete sale").props.accessibilityState.disabled).toBe(false);
+  });
+
   it("blocks submission during preview revalidation and allows it after success", async () => {
     mockUsePosCheckoutPreview.mockReturnValue({
       data: { items: [], totals: { grand_total: 116, net_total: 100 } },
       error: null,
       isLoading: true,
-      previewLoyalty: jest.fn(),
+      revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn(),
     });
     const props = {
       currency: "KES",
@@ -1194,7 +1214,7 @@ describe("PosCheckoutScreen", () => {
       data: { items: [], totals: { grand_total: 116, net_total: 100 } },
       error: null,
       isLoading: false,
-      previewLoyalty: jest.fn(),
+      revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn(),
     });
     await screen.rerender(<PosCheckoutScreen {...props} />);
     expect(screen.getByLabelText("Complete sale").props.accessibilityState).toEqual({
@@ -1207,7 +1227,7 @@ describe("PosCheckoutScreen", () => {
       data: { items: [], totals: { grand_total: 116, net_total: 100 } },
       error: "Connection interrupted",
       isLoading: false,
-      previewLoyalty: jest.fn(),
+      revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn(),
     });
     await screen.rerender(<PosCheckoutScreen {...props} />);
     expect(screen.getByLabelText("Complete sale").props.accessibilityState).toEqual({
@@ -1362,7 +1382,7 @@ describe("PosCheckoutScreen", () => {
       },
       error: null,
       isLoading: false,
-      previewLoyalty: jest.fn(),
+      revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn(),
     });
     const screen = await render(
       <PosCheckoutScreen
@@ -1432,7 +1452,7 @@ describe("PosCheckoutScreen", () => {
       },
       error: null,
       isLoading: false,
-      previewLoyalty: jest.fn(),
+      revalidate: jest.fn().mockResolvedValue({ items: [], totals: { grand_total: 116, net_total: 100 } }), previewLoyalty: jest.fn(),
     });
     const screen = await render(
       <PosCheckoutScreen
@@ -1880,7 +1900,14 @@ describe("PosCheckoutScreen", () => {
     );
   });
 
-  it.each([0, 16])("caps prompts and only auto-checks out a full confirmed gateway payment (cash split %i)", async (cash) => {
+  it.each([[0, "same"], [16, "same"], [0, "changed"], [0, "failed"]] as const)("caps prompts and revalidates gateway pricing (cash split %i, %s)", async (cash, pricing) => {
+    const revalidate = pricing === "failed"
+      ? jest.fn().mockRejectedValue(new Error("Could not confirm payment"))
+      : jest.fn().mockResolvedValue({ items: [], totals: { grand_total: pricing === "changed" ? 120 : 116 } });
+    mockUsePosCheckoutPreview.mockReturnValue({
+      data: { items: [], totals: { grand_total: 116, net_total: 100 } },
+      error: null, isLoading: false, previewLoyalty: jest.fn(), revalidate,
+    });
     const initiate = jest.fn().mockResolvedValue({
       amount: 116 - cash,
       mode_of_payment: "M-Pesa STK",
@@ -1957,6 +1984,16 @@ describe("PosCheckoutScreen", () => {
     }
     await fireEvent.changeText(screen.getByLabelText("Gateway payment amount"),String(116-cash));
     await fireEvent.press(screen.getByLabelText("Send STK payment request"));
+
+    await waitFor(() => expect(revalidate).toHaveBeenCalledTimes(1));
+    if (pricing !== "same") {
+      await waitFor(() => expect(mockToastError).toHaveBeenCalledWith(expect.stringContaining(
+        pricing === "changed" ? "total has changed" : "Could not confirm payment",
+      )));
+      expect(initiate).not.toHaveBeenCalled();
+      expect(submit).not.toHaveBeenCalled();
+      return;
+    }
 
     await waitFor(() =>
       expect(initiate).toHaveBeenCalledWith(

@@ -12,6 +12,7 @@ import {
 import { normalizeCompanyUrl } from "@/config/companyUrl";
 import {
   FrappeClientError,
+  clearFrappeCsrfCache,
   FrappePasswordResetRequiredError,
   requestFrappePasswordReset,
   signInToFrappe,
@@ -60,6 +61,7 @@ const AppSessionContext = createContext<AppSessionContextValue | null>(null);
 export function AppSessionProvider({ children }: PropsWithChildren) {
   const [companyUrl, setCompanyUrl] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  useEffect(() => () => clearFrappeCsrfCache(), [companyUrl, sessionId]);
   const [passwordResetKey, setPasswordResetKey] = useState<string | null>(null);
   const [authState, setAuthState] = useState<AuthState>("needsCompanyUrl");
   const [isBootstrapping, setIsBootstrapping] = useState(true);
@@ -372,6 +374,7 @@ export function AppSessionProvider({ children }: PropsWithChildren) {
   );
 
   const signOut = useCallback((): Promise<void> => {
+    clearFrappeCsrfCache();
     ++transitionVersion.current;
     const departingSite = activeCompanyUrl.current;
     const departingSid = activeSession.current;
@@ -414,6 +417,7 @@ export function AppSessionProvider({ children }: PropsWithChildren) {
     // A late response from another SID or site must not clear a newer login.
     if (activeSession.current !== rejectedSessionId ||
       activeCompanyUrl.current !== rejectedCompanyUrl) return Promise.resolve();
+    clearFrappeCsrfCache();
     ++transitionVersion.current;
     activeSession.current = null;
     activeCompanyUrl.current = null;

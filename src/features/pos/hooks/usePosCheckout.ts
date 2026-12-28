@@ -18,7 +18,7 @@ import {
 } from "@/services/posCacheInvalidation";
 import { refreshSoldItemStock } from "@/services/posInventoryRefresh";
 import { registerQueuedCheckout } from "@/sync/queuedCheckoutRegistry";
-import { CART_PREVIEW_REUSE_MS, type ConfirmedCartPreview, previewKey, toCartPayload } from "../cartPreview";
+import { type ConfirmedCartPreview, previewKey, toCartPayload } from "../cartPreview";
 
 type PreviewInput = {
   customer?: string;
@@ -131,11 +131,16 @@ export function usePosCheckoutPreview(input: PreviewInput | null, confirmed?: Co
   const [initialPreview] = useState(() => {
     if (!requestKey || !confirmed || !companyUrl || !sessionId || !posProfile || !verificationKey || loyaltyPoints) return null;
     const age = Date.now() - confirmed.confirmedAt;
-    if (age < 0 || age >= CART_PREVIEW_REUSE_MS ||
+    if (!Number.isFinite(age) || age < 0 ||
         confirmed.key !== previewKey(companyUrl, sessionId, posProfile, verificationKey, customer, priceList, itemsPayload)) return null;
     return { key: requestKey, data: confirmed.response, error: null };
   });
   const seededKey = useRef(initialPreview?.key);
+  const currentRequestKey = useRef(requestKey);
+  useEffect(() => {
+    currentRequestKey.current = requestKey;
+    return () => { currentRequestKey.current = null; };
+  }, [requestKey]);
   const [state, setState] = useState<{
     data: PosCheckoutPreview | null;
     error: string | null;
@@ -251,6 +256,15 @@ export function usePosCheckoutPreview(input: PreviewInput | null, confirmed?: Co
     sessionId,
   ]);
 
+  const revalidate = useCallback(async () => {
+    const data = await previewLoyalty(loyaltyPoints || 0);
+    if (!requestKey || currentRequestKey.current !== requestKey) {
+      throw new Error("The cart changed. Review it before requesting payment.");
+    }
+    setState({ data, error: null, key: requestKey });
+    return data;
+  }, [loyaltyPoints, previewLoyalty, requestKey]);
+
   return {
     // A previous preview is valid display data while a newer preview is in
     // flight. The caller decides whether submission must wait for the newer
@@ -259,6 +273,7 @@ export function usePosCheckoutPreview(input: PreviewInput | null, confirmed?: Co
     error: state.key === activeKey ? state.error : null,
     isLoading: Boolean(requestKey && state.key !== activeKey),
     previewLoyalty,
+    revalidate,
   };
 }
 

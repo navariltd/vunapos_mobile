@@ -258,6 +258,7 @@ export function PosCheckoutScreen({
     confirmedPreview,
   );
   const checkout = useSubmitPosCheckout();
+  const validationPending = !transactionAvailable || (isInvoice && (preview.isLoading || !preview.data || Boolean(preview.error)));
   useEffect(() => {
     if (checkout.salespersonTokenExpired) onSalespersonTokenExpired?.();
   }, [checkout.salespersonTokenExpired, onSalespersonTokenExpired]);
@@ -481,7 +482,7 @@ export function PosCheckoutScreen({
   const invoiceTotal = isInvoice
     ? (preview.data?.totals.rounded_total ??
       preview.data?.totals.grand_total ??
-      0)
+      subtotal)
     : subtotal;
   const loyaltyAmount = isInvoice ? (preview.data?.loyalty_amount ?? 0) : 0;
   const total = Math.max(invoiceTotal - loyaltyAmount, 0);
@@ -783,6 +784,7 @@ export function PosCheckoutScreen({
   }, [activeGatewayLink, isActiveGatewayVerified]);
 
   function selectPaymentMode(mode: string) {
+    if (validationPending) return;
     if (isCreditSale) return;
     setPaymentAmounts(
       allocateAllToMode(paymentModes, mode, totalMinor, precision),
@@ -791,7 +793,7 @@ export function PosCheckoutScreen({
   }
 
   function setPaymentAmount(mode: string, amount: string) {
-    if (isCreditSale) return;
+    if (validationPending || isCreditSale) return;
     setPaymentAmounts((current) => {
       const next = { ...current, [mode]: amount };
       return profile?.auto_allocate_payment_balance
@@ -807,6 +809,7 @@ export function PosCheckoutScreen({
   }
 
   function openGatewayPayment(mode: PosPaymentMode) {
+    if (validationPending) return;
     if (profile?.shipping_address_required?.[transactionDoctype] && !shippingAddressName) {
       setValidationError("This customer needs an address before you can continue. Add a primary address to the customer, or ask your manager to add one.");
       return;
@@ -849,11 +852,30 @@ export function PosCheckoutScreen({
   }
 
   async function startGateway(action: () => Promise<void>) {
+    if (validationPending) return;
     if (gatewayInFlight.current || gatewayLocked) return;
     gatewayInFlight.current = true;
     setStartingGateway(true);
     try { await action(); }
+    catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not confirm payment. Please retry.");
+    }
     finally { gatewayInFlight.current = false; setStartingGateway(false); }
+  }
+
+  async function confirmGatewayTotal() {
+    if (!isInvoice) return;
+    const refreshed = await preview.revalidate();
+    const refreshedTotal = refreshed.totals.rounded_total ?? refreshed.totals.grand_total;
+    if (refreshedTotal === undefined || !Number.isFinite(refreshedTotal)) {
+      throw new Error("Could not confirm the payment total. Please retry.");
+    }
+    const payable = Math.max(
+      refreshedTotal - (refreshed.loyalty_amount ?? 0), 0,
+    );
+    if (totalToMinorUnits(payable, precision) !== totalMinor) {
+      throw new Error("The total has changed. Review the updated amount before requesting payment.");
+    }
   }
 
   async function initiateGatewayPayment() {
@@ -866,6 +888,7 @@ export function PosCheckoutScreen({
     if (!validGatewayAmount || gatewayLocked) return;
     setGatewayValidationAttempted(true);
     if (!gatewayPhone.trim()) { gatewayPhoneInput.current?.focus(); return; }
+    await confirmGatewayTotal();
     const modeOfPayment = activeGatewayMode.mode_of_payment;
     const idempotencyKey = gatewayKey(modeOfPayment);
     // Gateway providers need a stable transaction reference. A brand-new
@@ -938,6 +961,7 @@ export function PosCheckoutScreen({
       totalToMinorUnits(payment.amount, precision) !== amountMinor
     )
       return;
+    await confirmGatewayTotal();
     const idempotencyKey = gatewayKey(modeOfPayment);
     const link = await gatewayPayment.attachC2B({
       amount: amountMinor / currencyScale(precision),
@@ -993,6 +1017,7 @@ export function PosCheckoutScreen({
   }
 
   async function applyDeliveryCharge() {
+    if (validationPending) return;
     if (!deliveryChargeItem || !onApplyDeliveryCharge) return;
     const amountMinor = parsePaymentAmount(
       displayedDeliveryChargeAmount,
@@ -1021,6 +1046,7 @@ export function PosCheckoutScreen({
   }
 
   async function applyLoyaltyPoints(points: number) {
+    if (validationPending) return;
     if (points < 0 || points > maximumLoyaltyPoints) {
       setLoyaltyError(
         `Enter between 1 and ${maximumLoyaltyPoints.toLocaleString()} points.`,
@@ -1205,6 +1231,7 @@ export function PosCheckoutScreen({
   }
 
   async function holdCheckout() {
+    if (validationPending) return;
     if (!onHold || isHolding) return;
     setHoldError(null);
     setIsHolding(true);
@@ -1401,7 +1428,7 @@ export function PosCheckoutScreen({
   );
 
 
-  if (bootstrap.isLoading || (isInvoice && preview.isLoading && !preview.data)) {
+  if (bootstrap.isLoading) {
     return (
       <View style={styles.state}>
         <Text style={styles.stateText}>
@@ -1411,7 +1438,7 @@ export function PosCheckoutScreen({
     );
   }
 
-  if (bootstrap.error || (isInvoice && preview.error && !preview.data)) {
+  if (bootstrap.error) {
     return (
       <View style={styles.state}>
         <Text style={styles.errorText}>{bootstrap.error || preview.error}</Text>
@@ -1459,7 +1486,7 @@ export function PosCheckoutScreen({
       >
         <View style={styles.overview}>
           <View style={styles.payableRow}>
-            <Text style={styles.cardHint}>Total payable</Text>
+            <Text style={styles.cardHint}>{validationPending ? "Estimated total" : "Total payable"}</Text>
             <Text style={styles.payableValue}>{formatCurrency(total, currency, precision)}</Text>
           </View>
           <View style={styles.paymentSummaryRow}>
@@ -1467,11 +1494,11 @@ export function PosCheckoutScreen({
             <PaymentSummary label={isInvoice ? paymentBalanceLabel : "Order balance"}
               value={formatCurrency(Math.abs(allocation.remainingMinor) / currencyScale(precision), currency, precision)} />
           </View>
-          {paymentStatus !== "Fully allocated" && <Text accessibilityLiveRegion="polite" style={[styles.cardHint, hasUnverifiedGatewayPayment && { color: palette.warning }]}>{paymentStatus}</Text>}
+          {!validationPending && paymentStatus !== "Fully allocated" && <Text accessibilityLiveRegion="polite" style={[styles.cardHint, hasUnverifiedGatewayPayment && { color: palette.warning }]}>{paymentStatus}</Text>}
         </View>
-        {isInvoice && preview.isLoading && preview.data ? (
-          <Text style={styles.previewRefreshing}>
-            Updating prices in the background…
+        {validationPending ? (
+          <Text accessibilityRole="text" accessibilityLiveRegion="polite" style={styles.previewRefreshing}>
+            {preview.error || "Confirming prices and stock… Payment actions will be available when validation finishes."}
           </Text>
         ) : null}
         {sourceInvoice ? (
@@ -1576,7 +1603,7 @@ export function PosCheckoutScreen({
               <Pressable
                 accessibilityLabel="Redeem maximum loyalty points"
                 disabled={
-                  !maximumLoyaltyPoints || isApplyingLoyalty
+                  validationPending || !maximumLoyaltyPoints || isApplyingLoyalty
                 }
                 onPress={() => void applyLoyaltyPoints(maximumLoyaltyPoints)}
                 style={[
@@ -1590,7 +1617,7 @@ export function PosCheckoutScreen({
               <Pressable
                 accessibilityLabel="Apply loyalty points"
                 disabled={
-                  Boolean(loyaltyInputError) ||
+                  validationPending || Boolean(loyaltyInputError) ||
                   !loyaltyInputPoints ||
                   isApplyingLoyalty
                 }
@@ -1634,7 +1661,7 @@ export function PosCheckoutScreen({
                 </Text>
                 <Pressable
                   accessibilityLabel="Remove loyalty redemption"
-                  disabled={isApplyingLoyalty}
+                  disabled={validationPending || isApplyingLoyalty}
                   onPress={() => void applyLoyaltyPoints(0)}
                 >
                   <Text style={styles.loyaltyRemoveLabel}>Remove</Text>
@@ -1672,7 +1699,7 @@ export function PosCheckoutScreen({
                   return (
                     <View key={mode.mode_of_payment} style={styles.paymentMode}>
                       <CheckoutPaymentControl mode={mode.mode_of_payment} amount={amount} currency={currency}
-                        disabled={isCreditSale} selected={isAll} placeholder={minorUnitsToInput(0, precision)}
+                        disabled={isCreditSale || validationPending} selected={isAll} placeholder={minorUnitsToInput(0, precision)}
                         onChange={value => setPaymentAmount(mode.mode_of_payment, value)}
                         onAllocate={() => selectPaymentMode(mode.mode_of_payment)} />
                       {needsReference ? (
@@ -1738,7 +1765,7 @@ export function PosCheckoutScreen({
                     <View key={mode.mode_of_payment} style={styles.paymentMode}>
                     <View style={styles.paymentModeRow}>
                     <Pressable accessibilityLabel={`${mode.mode_of_payment} amount`}
-                      accessibilityState={{ disabled: isCreditSale }} disabled={isCreditSale}
+                      accessibilityState={{ disabled: isCreditSale || validationPending }} disabled={isCreditSale || validationPending}
                       onPress={() => openGatewayPayment(mode)} style={styles.paymentAmountWrap}>
                       <Text numberOfLines={1} style={styles.paymentBorderLabel}>{mode.mode_of_payment}</Text>
                       <Text style={styles.currencyPrefix}>{currency}</Text>
@@ -1748,7 +1775,7 @@ export function PosCheckoutScreen({
                       accessibilityLabel={`Pay with ${mode.mode_of_payment}`}
                       accessibilityRole="button"
                       accessibilityState={{ disabled: isCreditSale }}
-                      disabled={isCreditSale}
+                      disabled={isCreditSale || validationPending}
                       onPress={() => openGatewayPayment(mode)}
                       style={[
                         styles.paymentModeButton,
@@ -1828,7 +1855,7 @@ export function PosCheckoutScreen({
                     accessibilityLabel="Enable credit sale"
                     accessibilityRole="switch"
                     accessibilityState={{ checked: isCreditSale }}
-                    disabled={checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking || (!isCreditSale && hasProtectedGatewayPayment)}
+                    disabled={validationPending || checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking || (!isCreditSale && hasProtectedGatewayPayment)}
                     onValueChange={setSaleType}
                     thumbColor={palette.onSurface}
                     trackColor={{
@@ -1924,7 +1951,7 @@ export function PosCheckoutScreen({
               />
               <Pressable
                 accessibilityLabel="Apply delivery charge"
-                disabled={!deliveryChargeCanChange || isApplyingDeliveryCharge}
+                disabled={validationPending || !deliveryChargeCanChange || isApplyingDeliveryCharge}
                 onPress={() => void applyDeliveryCharge()}
                 style={[
                   styles.secondaryButton,
@@ -1994,7 +2021,7 @@ export function PosCheckoutScreen({
           {onHold && isInvoice ? (
             <Pressable
               accessibilityLabel="Hold checkout"
-              disabled={exitBlocked}
+              disabled={exitBlocked || validationPending}
               onPress={() => void holdCheckout()}
               style={[
                 styles.holdActionButton,
@@ -2017,7 +2044,7 @@ export function PosCheckoutScreen({
             </Pressable>
           ) : null}
           {onClear && isInvoice ? <Pressable accessibilityRole="button" accessibilityLabel="Clear checkout"
-            disabled={exitBlocked}
+            disabled={exitBlocked || validationPending}
             onPress={() => profile?.require_manager_pin_item_removal ? setClearApproval(true) : setClearConfirmation(true)}
             style={[styles.holdActionButton, exitBlocked && styles.submitButtonDisabled]}>
             <MaterialCommunityIcons name="trash-can-outline" size={18} color={palette.error} />
@@ -2028,12 +2055,12 @@ export function PosCheckoutScreen({
             accessibilityLabel={submissionActionLabel}
             accessibilityState={{
               disabled:
-                checkout.isSubmitting || clearing ||
+                validationPending || checkout.isSubmitting || clearing ||
                 isHolding ||
                 (!isReadyToSubmit && !requiredCheckoutField),
             }}
             disabled={
-              checkout.isSubmitting || clearing ||
+              validationPending || checkout.isSubmitting || clearing ||
               isHolding ||
               (!isReadyToSubmit && !requiredCheckoutField)
             }

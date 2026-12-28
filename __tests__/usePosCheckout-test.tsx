@@ -45,7 +45,7 @@ import {
   useSubmitPosCheckout,
 } from "@/features/pos/hooks/usePosCheckout";
 import { FrappeClientError, getVunaMethod } from "@/services/frappeClient";
-import { CART_PREVIEW_REUSE_MS, previewKey, toCartPayload } from "@/features/pos/cartPreview";
+import { previewKey, toCartPayload } from "@/features/pos/cartPreview";
 
 const mockUseAppSession = jest.mocked(useAppSession);
 const mockGetVunaMethod = jest.mocked(getVunaMethod);
@@ -109,12 +109,12 @@ describe("POS checkout hooks", () => {
     );
   });
 
-  it.each(["exact", "expired", "customer", "quantity", "session", "loyalty", "unit", "price list", "profile", "configuration"])(
-    "only skips the opening preview for a fresh and exact server confirmation: %s",
+  it.each(["exact", "unchanged after one hour", "clock rollback", "customer", "quantity", "session", "loyalty", "unit", "price list", "profile", "configuration"])(
+    "only skips the opening preview for an exact server confirmation: %s",
     async scenario => {
       const response = { items: [], totals: { grand_total: 290 } };
       const confirmed = {
-        confirmedAt: Date.now() - (scenario === "expired" ? CART_PREVIEW_REUSE_MS : 0),
+        confirmedAt: Date.now() - (scenario === "unchanged after one hour" ? 3_600_000 : scenario === "clock rollback" ? -60_000 : 0),
         key: previewKey("https://vuna.example.com", scenario === "session" ? "old" : "sid-1",
           "POS-001", "OPEN-1", "CUST-001", undefined, JSON.stringify(toCartPayload([item]))),
         response,
@@ -129,10 +129,29 @@ describe("POS checkout hooks", () => {
         loyaltyPoints: scenario === "loyalty" ? 1 : 0,
       }, confirmed));
       await waitFor(() => expect(hook.result.current.isLoading).toBe(false));
-      expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(scenario === "exact" ? 0 : 1);
-      expect(hook.result.current.data?.totals.grand_total).toBe(scenario === "exact" ? 290 : 300);
+      const reuse = scenario === "exact" || scenario === "unchanged after one hour";
+      expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(reuse ? 0 : 1);
+      expect(hook.result.current.data?.totals.grand_total).toBe(reuse ? 290 : 300);
     },
   );
+
+  it("refreshes reused pricing only when explicitly requested before payment", async () => {
+    const input = { customer: "CUST-001", items: [item], posProfile: "POS-001", verificationKey: "OPEN-1" };
+    const confirmed = {
+      confirmedAt: Date.now() - 3_600_000,
+      key: previewKey("https://vuna.example.com", "sid-1", "POS-001", "OPEN-1", "CUST-001", undefined, JSON.stringify(toCartPayload([item]))),
+      response: { items: [], totals: { grand_total: 290 } },
+    };
+    const hook = await renderHook(() => usePosCheckoutPreview(input, confirmed));
+    expect(mockPreviewVunaMethod).not.toHaveBeenCalled();
+    mockPreviewVunaMethod.mockResolvedValueOnce({ items: [], totals: { grand_total: 300 } });
+    await act(async () => { await hook.result.current.revalidate(); });
+    expect(mockPreviewVunaMethod).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.data?.totals.grand_total).toBe(300);
+    mockPreviewVunaMethod.mockRejectedValueOnce(new Error("offline"));
+    await expect(hook.result.current.revalidate()).rejects.toThrow("offline");
+    expect(hook.result.current.data?.totals.grand_total).toBe(300);
+  });
 
   it("previews a large checkout cart in a POST body instead of a GET URL", async () => {
     const items = Array.from({ length: 25 }, (_, index) => ({

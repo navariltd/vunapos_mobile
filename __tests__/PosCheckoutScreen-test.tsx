@@ -1155,6 +1155,25 @@ describe("PosCheckoutScreen", () => {
     expect(screen.getByDisplayValue("Keep this value")).toBeTruthy();
   });
 
+  it("shows payment fields before the first preview but blocks payment and submission until validated", async () => {
+    mockUsePosCheckoutPreview.mockReturnValue({ data: null, error: null, isLoading: true, previewLoyalty: jest.fn() });
+    const props = { currency: "KES", items: [{ allow_negative_stock: false, available_qty: 4,
+      is_stock_item: true, item_code: "ITEM-001", item_name: "Stock item", qty: 1, rate: 100, uom: "Nos" }],
+      onBack: jest.fn(), onComplete, orderType: "Invoice" as const,
+      saleCustomer: { customer: "CUST-001", customerName: "ABC Corps" }, subtotal: 100 };
+    const screen = await render(<PosCheckoutScreen {...props} />);
+    expect(screen.getByText("Estimated total")).toBeTruthy();
+    expect(screen.getByTestId("checkout-payment-methods")).toBeTruthy();
+    expect(screen.getByLabelText("Complete sale").props.accessibilityState.disabled).toBe(true);
+    await fireEvent.press(screen.getByLabelText("Complete sale"));
+    expect(submit).not.toHaveBeenCalled();
+    mockUsePosCheckoutPreview.mockReturnValue({ data: { items: [], totals: { grand_total: 116, net_total: 100 } },
+      error: null, isLoading: false, previewLoyalty: jest.fn() });
+    await screen.rerender(<PosCheckoutScreen {...props} />);
+    expect(screen.queryByText("Estimated total")).toBeNull();
+    expect(screen.getByLabelText("Complete sale").props.accessibilityState.disabled).toBe(false);
+  });
+
   it("blocks submission during preview revalidation and allows it after success", async () => {
     mockUsePosCheckoutPreview.mockReturnValue({
       data: { items: [], totals: { grand_total: 116, net_total: 100 } },

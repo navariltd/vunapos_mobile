@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Thermal contrast test — not a sale</title>
+<style>
+  @page { size: 48mm 100mm; margin: 0; }
+  body { width: 46mm; margin: 1mm; color: black; background: white; font: 11px Arial, sans-serif; }
+  h1 { font-size: 12px; margin: 4px 0; }
+  p { margin: 4px 0; }
+  .print-format { page-size: Custom; page-width: 48mm; page-height: 100mm; margin: 0; }
+  .bold { font-weight: 700; }
+  .rule { border-top: 1px solid black; margin: 6px 0; }
+  .gray { color: #999; }
+  .pale { color: #ddd; }
+</style>
+<body class="print-format">
+  <h1>PRINTER CONTRAST TEST</h1>
+  <p class="bold">TEST ONLY — NOT A SALE</p>
+  <p>48 mm / 384-dot rendering</p>
+  <div class="rule"></div>
+  <p>Regular: ABC abc 0123456789</p>
+  <p class="bold">Bold: ABC abc 0123456789</p>
+  <p>Quantity 2 · Unit 10.50</p>
+  <p class="bold">Example total 21.00</p>
+  <div class="rule"></div>
+  <p class="gray">Medium gray: should print solid</p>
+  <p class="pale">Pale gray: should disappear</p>
+  <div class="rule"></div>
+  <p>No transaction or payment created.</p>
+</body>
+</html>

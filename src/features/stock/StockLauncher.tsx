@@ -324,7 +324,7 @@ export function Editor({
 	}
 	async function save() {
 		setAttemptedSave(true);
-		if (!req && choice) {
+		if (!req && choice && !draft?.mapped_return) {
 			try { entryPayload(choice, source, target, inputs, outputs); }
 			catch (error) {
 				const section = error instanceof StockItemValidationError ? error.section :
@@ -366,7 +366,10 @@ export function Editor({
 			);
 			if (draft) close();
 		} else if (choice) {
-			const payload = entryPayload(choice, source, target, inputs, outputs);
+			const payload = draft?.mapped_return ? {
+				stock_entry_type: choice.name, source, target, outputs: [],
+				inputs: inputs.map(row=>({row_id:row.item.row_id,item_code:code(row.item),qty:Number(row.qty),uom:row.uom})), values: {},
+			} : entryPayload(choice, source, target, inputs, outputs);
 			try {
 				record(await write<Saved>(draft?"update_stock_entry":"create_stock_entry", draft?
 					{...payload,name:draft.name,modified:draft.modified,values:notes || draft.notes?{remarks:notes}:{}}:payload));
@@ -486,7 +489,7 @@ export function Editor({
 							/>
 						)
 					)}
-					{layout && form && (
+					{layout && form && !draft?.mapped_return && (
 						<View ref={view => formTargetRef("warehouses")(view)} collapsable={false} style={{gap:12}}>
 							{layout !== "receipt" && (
 								<Picker
@@ -534,7 +537,17 @@ export function Editor({
 							)}
 						</View>
 					)}
-                    {(req || layout) && <View ref={view => formTargetRef("inputs")(view)} collapsable={false}><SelectedItems title={inputTitle} rows={inputs} error={sectionError(inputs) || itemError("inputs")} disabled={!inputWarehouse || busy} onAdd={()=>selectItems("inputs")}/></View>}
+                    {draft?.mapped_return ? <View style={{gap:12}}>
+                      <Text variant="labelLarge">Source warehouse</Text><Text>{source}</Text>
+                      <Text variant="labelLarge">Target warehouse</Text><Text>{target}</Text>
+                      <Text variant="titleMedium">{inputTitle}</Text>
+                      {inputs.map((row,index)=><View key={row.item.row_id} style={{gap:4,paddingVertical:8,borderBottomWidth:1,borderColor:palette.borderSubtle}}>
+                        <Text>{row.item.item_name}</Text>
+                        <Text>{code(row.item)} · {row.uom}{row.item.quantity_locked ? " · Approved tracking retained" : ""}</Text>
+                        <TextInput mode="outlined" label={"Quantity for "+row.item.item_name} accessibilityLabel={"Quantity for "+row.item.item_name} keyboardType="decimal-pad"
+                          disabled={busy || row.item.quantity_locked} value={row.qty} onChangeText={qty=>setInputs(previous=>previous.map((r,i)=>i===index?{...r,qty}:r))}/>
+                      </View>)}
+                    </View> : (req || layout) && <View ref={view => formTargetRef("inputs")(view)} collapsable={false}><SelectedItems title={inputTitle} rows={inputs} error={sectionError(inputs) || itemError("inputs")} disabled={!inputWarehouse || busy} onAdd={()=>selectItems("inputs")}/></View>}
                     {layout==="conversion" && <View ref={view => formTargetRef("outputs")(view)} collapsable={false}><SelectedItems title={outputTitle} rows={outputs} error={sectionError(outputs) || itemError("outputs")} disabled={!target || busy} onAdd={()=>selectItems("outputs")}/></View>}
 					{draft && <TextInput label={req?"Notes":"Remarks"} value={notes} onChangeText={setNotes} multiline/>}
 				</View>

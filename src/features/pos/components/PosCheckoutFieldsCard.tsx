@@ -14,6 +14,7 @@ import { Text } from "react-native-paper";
 
 import { PosCheckoutFieldDefinition } from "@/features/pos/types";
 import { useCheckoutLinkOptions } from "@/features/pos/hooks/useCheckoutLinkOptions";
+import { useLinkOptionLoader, type LinkOptionLoader } from "@/features/pos/hooks/useLinkOptionLoader";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
 
@@ -290,6 +291,7 @@ export function PosCheckoutFieldsCard({
  * values to be submitted.
  */
 export function PosCheckoutLinkComboBox({
+  loadOptions,
   filters,
   disabled,
   field,
@@ -297,6 +299,7 @@ export function PosCheckoutLinkComboBox({
   onChange,
   value,
 }: {
+  loadOptions?: LinkOptionLoader;
   disabled?: boolean;
   field: import("../hooks/useCheckoutLinkOptions").SearchField;
   filters?: string;
@@ -308,11 +311,13 @@ export function PosCheckoutLinkComboBox({
   const styles = createStyles(palette);
   const [isVisible, setIsVisible] = useState(false);
   const [query, setQuery] = useState("");
-  const linkSearch = useCheckoutLinkOptions(
-    isVisible ? field : undefined,
+  const checkoutSearch = useCheckoutLinkOptions(
+    isVisible && !loadOptions ? field : undefined,
     query,
     filters,
   );
+  const externalSearch = useLinkOptionLoader(loadOptions, query, isVisible && !disabled);
+  const linkSearch = loadOptions ? externalSearch : checkoutSearch;
 
   function dismiss() {
     setIsVisible(false);

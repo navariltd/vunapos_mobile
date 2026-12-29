@@ -14,6 +14,7 @@ import {ReceiveStockForm} from "./ReceiveStockForm";
 import {StockActions,StockFooter,StockRefreshMenu,StockRoute,StockSection,StockValue,StockStatus,StockItems,stockDate} from "./StockDocumentUi";
 import { requiresWorkflowConfirmation } from "./workflowConfirmation";
 import {Sheet} from "@/features/restaurant/components/Sheet";
+import {ReturnRequests} from "@/features/returns/ReturnRequests";
 
 export function TransferScreen({profile,name,scope,close}:{profile:string;name:string;scope:string|null;close:()=>void}){
   const {cap,isOnline,read,write,error:accessError,retry}=useStockAccess(profile);
@@ -143,6 +144,7 @@ export function TransferScreen({profile,name,scope,close}:{profile:string;name:s
             <Text>{i.inspection?.status || "—"}</Text>
             {(i.inspection?.view_url||i.inspection?.create_url)&&<Button textColor={sellingPalette.primary} onPress={()=>inspect(i.name)}>
               {i.inspection.view_url?"View inspection":"Inspect item"}</Button>}</View>])}/>
+          {r.docstatus === 1 && <ReturnRequests profile={profile} context="Depot" sourceDoctype="Stock Entry" sourceName={r.name} />}
           <StockSection title="Additional information" expandable><StockValue label="Company" value={r.company}/><StockValue label="Created by" value={r.owner}/>{r.workflow && <StockValue label="Workflow" value={r.workflow.name}/>}</StockSection>
         </>:<ActivityIndicator/>}
       {!!notice && <Text accessibilityRole="alert">{notice}</Text>}

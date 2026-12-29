@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { ActivityIndicator, Button, IconButton, Text } from "react-native-paper";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAppearance } from "@/theme/AppearanceProvider";
+import { ReturnRequests } from "@/features/returns/ReturnRequests";
 import { useSellingPalette } from "@/theme/useSellingPalette";
 import { spacing } from "@/theme/tokens";
 import { Editor, useStockAccess } from "./StockLauncher";
@@ -21,7 +22,7 @@ type Details = {items:Item[];notes?:string;remarks?:string;required_by?:string;s
 type Request = Details & {result:State};
 type Entry = Details & State;
 
-export function StockDocumentScreen({profile,kind,name,close}:{profile:string;kind:string;name:string;close:()=>void}) {
+export function StockDocumentScreen({profile,kind,name,close,autoEdit=false}:{profile:string;kind:string;name:string;close:()=>void;autoEdit?:boolean}) {
   const {cap,read,write,isOnline,error:accessError,retry:retryAccess}=useStockAccess(profile);
   const entry=kind==="entry";
   const allowed=entry?cap?.can_view_entries:kind==="request" && cap?.can_view_requests;
@@ -61,6 +62,13 @@ export function StockDocumentScreen({profile,kind,name,close}:{profile:string;ki
     } catch(e){setNotice(e instanceof Error?e.message:"Could not open draft.")}
     finally {locked.current=false;setBusy(false)}
   }
+  const initialEdit = useRef(false);
+  useEffect(()=>{
+    if(autoEdit && doc?.editor && !initialEdit.current){
+      initialEdit.current=true;
+      void edit();
+    }
+  });
   function confirm(action?:Transition) {
     if(!state || !doc || busy || locked.current) return;
     const title=action?.action || "Submit";
@@ -113,6 +121,7 @@ export function StockDocumentScreen({profile,kind,name,close}:{profile:string;ki
           {!!doc.transfers?.length && <StockSection title="Linked stock transfers">{doc.transfers.map(transfer=><Button key={transfer.name} textColor={sellingPalette.primary} disabled={!cap?.can_receive} onPress={()=>router.push({pathname:"/stock-document",params:{kind:"transit",name:transfer.name}})}>{transfer.name} · {stockDate(transfer.posting_date)}</Button>)}</StockSection>}
           {!!(doc.notes || doc.remarks) && <Text>{doc.notes || doc.remarks}</Text>}
           {!!notice && <Text accessibilityRole="alert">{notice}</Text>}
+          {entry && state.docstatus === 1 && <ReturnRequests profile={profile} context="Depot" sourceDoctype="Stock Entry" sourceName={name} />}
           <StockSection title="Additional information" expandable><StockValue label="Company" value={doc.company}/><StockValue label="Created by" value={doc.owner}/>{state.workflow && <StockValue label="Workflow" value={state.workflow.name}/>}</StockSection>
         </>}
     </ScrollView>

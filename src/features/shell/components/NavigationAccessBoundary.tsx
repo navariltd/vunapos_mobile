@@ -66,6 +66,14 @@ export function NavigationAccessBoundary({ children }: PropsWithChildren) {
 		</ScopedPinProvider>
 	);
 }
+export function ReturnRouteGuard({children}: PropsWithChildren) {
+	const {profile,kitchenOnly,ready,loading}=useScope();
+	const pin=useSalespersonPin();
+	if(loading)return <LaunchReadyRoute><ActivityIndicator/></LaunchReadyRoute>;
+	const allowed=ready&&!kitchenOnly&&(!profile?.enable_salesperson_pin||!!pin.session)&&Boolean(profile?.return_requests?.customer||profile?.return_requests?.depot);
+	return allowed?children:<Redirect href="/"/>;
+}
+
 export function StockRouteGuard({
 	children,
 	kind,

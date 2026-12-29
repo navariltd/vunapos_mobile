@@ -84,15 +84,24 @@ describe("restaurant navigation", () => {
   it("gates shared destinations by role and profile even when opened directly", () => {
     const profile = { name: "Cafe", navigation_access:{sales:true, customers:true, receive:true, history:true, reconcile:true}, allow_customer_payments: true, allow_customer_management: true };
     expect(moreDestinations({ kitchenOnly: true, canTakePayment: false, profile })).toEqual({
-      sales: false, payments: false, customers: false,
+      sales: false, payments: false, customers: false, returns: false,
     });
     expect(moreDestinations({ kitchenOnly: false, canTakePayment: false, profile })).toEqual({
-      sales: true, payments: true, customers: true,
+      sales: true, payments: true, customers: true, returns: false,
     });
     expect(moreDestinations({ kitchenOnly: false, canTakePayment: true, profile }).payments).toBe(true);
     expect(moreDestinations({ kitchenOnly: false, canTakePayment: true, profile: { name: "Cafe" } })).toEqual({
-      sales: false, payments: false, customers: false,
+      sales: false, payments: false, customers: false, returns: false,
     });
+  });
+  it("exposes returns only for enabled profiles and never for kitchen-only staff", () => {
+    for (const return_requests of [{customer:true,depot:false}, {customer:false,depot:true}]) {
+      const profile = {name:"Cafe",return_requests};
+      expect(moreDestinations({kitchenOnly:false,canTakePayment:false,profile}).returns).toBe(true);
+      expect(moreDestinations({kitchenOnly:true,canTakePayment:false,profile}).returns).toBe(false);
+    }
+    expect(moreDestinations({kitchenOnly:false,canTakePayment:true,
+      profile:{name:"Cafe",return_requests:{customer:false,depot:false}}}).returns).toBe(false);
   });
   it("sends kitchen-only staff to the kitchen and everyone else to Sell", () => {
     expect(restaurantHomeHref(bootstrap({ restaurant_roles: ["VunaPOS Kitchen User"] }))).toBe("/(restaurant)/kitchen");

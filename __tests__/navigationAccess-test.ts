@@ -1,5 +1,15 @@
 import { profileAccess, resolveNavigation } from "@/features/shell/navigation";
 
+test("returns has its own permitted destination independently of stock",()=>{
+	for(const mode of ["Retail","Restaurant"] as const){
+		const access=profileAccess({return_requests:{customer:true,depot:false}},mode);
+		const nav=resolveNavigation({mode,...access,stock:false});
+		expect(nav.secondary.some(item=>item.id==="returns"&&item.href==="/return-requests")).toBe(true);
+		expect(nav.permits("stock")).toBe(false);
+		expect(resolveNavigation({mode,returns:false}).permits("returns")).toBe(false);
+	}
+});
+
 test("restaurant payment history does not grant cashier actions", () => {
 	const profile = { allow_customer_payments: true, navigation_access: {
 		sales: true, customers: true, receive: true, history: true, reconcile: true,

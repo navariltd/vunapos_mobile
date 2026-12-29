@@ -14,7 +14,7 @@ export const appUpdateConfig = {
   enabled: process.env.EXPO_PUBLIC_VUNAPOS_UPDATES_ENABLED !== "false",
   serverUrl:
     process.env.EXPO_PUBLIC_VUNAPOS_UPDATE_SERVER_URL ??
-    "https://nl-vms.frappe.cloud",
+    "https://releases.navari.co.ke",
   channel: releaseChannel,
 } as const;
 

@@ -52,6 +52,12 @@ class ReceiptPrinterModule : Module() {
       bitmap.eraseColor(Color.WHITE)
       page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
       val row = IntArray(width)
+      // Convert in place, one row at a time, without another full-page allocation.
+      for (y in 0 until bitmap.height) {
+        bitmap.getPixels(row, 0, width, 0, y, width, 1)
+        ThermalRaster.convertRow(row)
+        bitmap.setPixels(row, 0, width, 0, y, width, 1)
+      }
       var end = bitmap.height
       while (end > 0) {
         bitmap.getPixels(row, 0, width, 0, end - 1, width, 1)

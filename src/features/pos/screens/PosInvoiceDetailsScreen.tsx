@@ -3,6 +3,7 @@ import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { Text } from "react-native-paper";
 
 import { PosInvoiceDocumentView } from "@/features/pos/components/PosInvoiceDocumentView";
+import { ReturnRequests } from "@/features/returns/ReturnRequests";
 import { useToast } from "@/components/feedback/ToastProvider";
 import { usePosBootstrap } from "@/features/pos/hooks/usePosBootstrap";
 import { usePosInvoiceDetails } from "@/features/pos/hooks/usePosInvoiceDetails";
@@ -179,6 +180,7 @@ export function PosInvoiceDetailsScreen({
 		<>
 			<PosInvoiceDocumentView
 				invoice={invoice}
+				returnRequests={invoice.doctype === "Sales Invoice" && invoice.docstatus === 1 && !invoice.is_return && bootstrap.data?.pos_profile.name ? <ReturnRequests profile={bootstrap.data.pos_profile.name} context="Customer" sourceDoctype="Sales Invoice" sourceName={invoice.name} /> : null}
 				currency={currency}
 				precision={precision}
 				printFormat={bootstrap.data?.pos_profile.print_format}

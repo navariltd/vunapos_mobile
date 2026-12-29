@@ -11,6 +11,7 @@ export type NavContext = {
 	payments?: boolean;
 	customers?: boolean;
 	stock?: boolean;
+	returns?: boolean;
 };
 type Placement = "primary" | "secondary";
 type Entry = {
@@ -27,7 +28,8 @@ type Entry = {
 		| "/(restaurant)/more/payments"
 		| "/(restaurant)/more/customers"
 		| "/(restaurant)/more"
-		| "/stock";
+		| "/stock"
+		| "/return-requests";
 	when?: (c: NavContext) => boolean;
 	aliases?: string[];
 };
@@ -88,6 +90,11 @@ export const registry = [
 		when: (c) => !!c.stock,
 	},
 	{
+		id: "returns", label: "Return Requests", icon: "undo-variant",
+		Retail: "secondary", Restaurant: "secondary", href: "/return-requests",
+		when: (c) => !!c.returns,
+	},
+	{
 		id: "shift",
 		label: "Shift",
 		icon: "clock-outline",
@@ -143,6 +150,7 @@ export function matchesPath(d: Entry, pathname: string) {
 	);
 }
 type Profile = {
+	return_requests?: {customer:boolean;depot:boolean};
 	allow_customer_management?: boolean;
 	allow_customer_payments?: boolean;
 	allow_payment_history?: boolean;
@@ -177,6 +185,7 @@ export function profileAccess(
 		rights?.reconcile === true;
 	return {
 		sales: rights?.sales === true,
+		returns: Boolean(profile?.return_requests?.customer || profile?.return_requests?.depot),
 		customers:
 			!!profile &&
 			(mode === "Retail"

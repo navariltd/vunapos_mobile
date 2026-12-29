@@ -100,6 +100,7 @@ function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
                   <Stack.Screen name="(app)" />
 <Stack.Screen name="profile" options={{ gestureEnabled: false }} />
                   <Stack.Screen name="stock" options={{ gestureEnabled: false }} />
+                  <Stack.Screen name="return-requests" options={{ gestureEnabled: false }} />
                   <Stack.Screen name="stock-new" options={{ gestureEnabled: false }} />
                   <Stack.Screen name="stock-document" options={{gestureEnabled:false}} />
                 </Stack.Protected>

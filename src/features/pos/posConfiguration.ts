@@ -55,6 +55,7 @@ export function effectivePosConfigurationFingerprint(
       can_take_payment: profileData.can_take_payment,
       is_kiosk_user: profileData.is_kiosk_user,
       navigation_access: profile.navigation_access,
+      return_requests: profile.return_requests,
       allow_customer_management: profile.allow_customer_management,
       allow_customer_creation: profile.allow_customer_creation,
       enable_home_customer_selection: profile.enable_home_customer_selection,

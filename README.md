@@ -57,9 +57,13 @@ The release workflow uses conventional commits and Semantic Release to create Gi
 
 Android builds check the separate Mobile Release Manager after startup and when the app returns to the foreground (at most once every six hours). This is intentionally independent of the customer ERPNext URL. The production defaults live in `src/config/updateConfig.ts`:
 
-- release server: `https://nl-vms.frappe.cloud`
+- release server: `https://releases.navari.co.ke`
 - package identity: the installed Android package, currently `ke.co.navari.vunapos`
 - channel: `Production`
+
+Migration APKs still upload to the legacy release server so existing installations
+can discover them. See [update-server migration](docs/update-server-migration.md)
+for publication and version-code continuity requirements.
 
 Downstream builds may set the non-secret build-time overrides below. They are compiled into the app; there is no user-facing setting that can redirect the trusted update publisher.
 

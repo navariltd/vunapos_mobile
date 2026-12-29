@@ -25,6 +25,9 @@ jobs:
     environment:
       name: production
     env:
+      # Migration APKs are uploaded to the legacy FRAPPE_URL so installed
+      # clients can discover them; after installation they check this new host.
+      EXPO_PUBLIC_VUNAPOS_UPDATE_SERVER_URL: https://releases.navari.co.ke
       FRAPPE_URL: ${{ vars.FRAPPE_URL || secrets.FRAPPE_URL }}
       FRAPPE_API_KEY: ${{ secrets.FRAPPE_API_KEY }}
       FRAPPE_API_SECRET: ${{ secrets.FRAPPE_API_SECRET }}

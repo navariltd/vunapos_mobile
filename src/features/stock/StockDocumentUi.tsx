@@ -13,14 +13,18 @@ export function StockStatus({ label, workflow }: { label: string; workflow?: boo
   return <Text style={{...createStatusStyles(palette)[tone],alignSelf:"flex-start",borderRadius:12,paddingHorizontal:8,paddingVertical:3,fontSize:12,fontWeight:"600"}}>{label}</Text>;
 }
 
-export function StockItems({ columns, rows }: { columns: string[]; rows: ReactNode[][] }) {
+export function StockItems({ columns, rows, mobileLayout = "stacked" }: { columns: string[]; rows: ReactNode[][]; mobileLayout?: "stacked" | "summary" }) {
   const { width } = useWindowDimensions();
   const palette = useSellingPalette();
   const wide = width >= 768;
+  const summary = !wide && mobileLayout === "summary" && columns.length === 2;
   return <View>
     {wide && <View style={{flexDirection:"row",gap:16,paddingVertical:8}}>{columns.map((label,index)=><Text key={label} style={{flex:index===0?2:1,fontSize:12,color:palette.onSurfaceMuted}}>{label}</Text>)}</View>}
-    {rows.map((cells,index)=><View key={index} style={{flexDirection:wide?"row":"column",gap:12,paddingVertical:12,borderBottomWidth:1,borderColor:palette.borderSubtle}}>
-      {wide ? cells.map((cell,i)=><View key={columns[i]} style={{flex:i===0?2:1,minWidth:0}}>{cell}</View>) : <>
+    {rows.map((cells,index)=><View key={index} style={{flexDirection:wide || summary?"row":"column",gap:12,paddingVertical:12,borderBottomWidth:1,borderColor:palette.borderSubtle}}>
+      {summary ? <>
+        <View style={{flex:1,minWidth:0}}>{cells[0]}</View>
+        <View style={{maxWidth:"40%",flexShrink:1,alignItems:"flex-end"}}>{cells[1]}</View>
+      </> : wide ? cells.map((cell,i)=><View key={columns[i]} style={{flex:i===0?2:1,minWidth:0}}>{cell}</View>) : <>
         {cells[0]}<View style={{flexDirection:"row",flexWrap:"wrap",gap:12}}>{cells.slice(1).map((cell,i)=><View key={columns[i+1]} style={{flexGrow:1,flexBasis:"44%",gap:4}}><Text style={{fontSize:12,color:palette.onSurfaceMuted}}>{columns[i+1]}</Text>{cell}</View>)}</View>
       </>}
     </View>)}

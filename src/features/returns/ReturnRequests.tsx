@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Modal, View } from "react-native";
+import { Alert, Modal, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
 import {
 	ActivityIndicator,
@@ -136,6 +136,7 @@ function ScopedRequests({
 	onClose,
 	onNavigate,
 }: Props & { companyUrl: string; sessionId: string }) {
+	const compact = useWindowDimensions().width < 768;
 	const palette = useSellingPalette();
 	const { invalidateSession } = useAppSession();
 	const { isOnline } = useNetworkStatus();
@@ -493,7 +494,7 @@ function ScopedRequests({
 												))}
 											</StockSection>
 										)}
-										<StockItems
+										<StockItems mobileLayout="summary"
 											columns={["Item", "Requested"]}
 											rows={record.items.map((item) => [
 												<View key="item" style={{ gap: 4 }}>
@@ -568,7 +569,7 @@ function ScopedRequests({
 													: "Add items"}
 											</Button>
 										</View>
-										<StockItems
+										<StockItems mobileLayout="summary"
 											columns={["Item", "Quantity"]}
 											rows={form.rows
 												.filter((row) => Number(row.quantity) > 0)
@@ -618,6 +619,8 @@ function ScopedRequests({
 												form.editing ? "Replace reasons (optional)" : "Reason"
 											}
 											multiline
+											style={compact ? { minHeight: 128 } : undefined}
+											contentStyle={compact ? { minHeight: 112, textAlignVertical: "top" } : undefined}
 											maxLength={1000}
 											value={form.reason}
 											onChangeText={(reason) => change({ reason })}

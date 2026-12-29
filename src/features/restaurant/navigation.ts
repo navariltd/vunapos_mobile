@@ -24,6 +24,7 @@ export function moreDestinations({
 	});
 	return {
 		sales: nav.permits("sales"),
+		returns: nav.permits("returns"),
 		customers: nav.permits("customers"),
 		payments: nav.permits("payments"),
 	};

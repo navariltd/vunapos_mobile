@@ -37,6 +37,7 @@ type Props = {
 	onOpenPayment?: (row: PosInvoicePaymentEntry, currency: string) => void;
 	workflowAction?: ReactNode;
 	workflowError?: string | null;
+	returnRequests?: ReactNode;
 };
 const date = (value?: string | null) => {
 	const [y, m, d] = (value || "").split(" ")[0].split("-");
@@ -190,6 +191,7 @@ export function PosInvoiceDocumentView({
 	onOpenPayment,
 	workflowAction,
 	workflowError,
+	returnRequests,
 }: Props) {
 	const palette = useSellingPalette();
 	const styles = createStyles(palette);
@@ -634,6 +636,7 @@ export function PosInvoiceDocumentView({
 							{customer}
 							{items}
 							{payments}
+							{returnRequests}
 							{!isOrder && returns}
 						</View>
 						<View style={styles.aside}>
@@ -649,6 +652,7 @@ export function PosInvoiceDocumentView({
 						{items}
 						{payments}
 						{taxes}
+						{returnRequests}
 						{!isOrder && returns}
 						{audit}
 					</>

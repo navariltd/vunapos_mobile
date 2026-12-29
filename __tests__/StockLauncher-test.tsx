@@ -335,6 +335,22 @@ it("keeps section edits temporary and preserves parent draft fields and the othe
   expect(input.qty).toBe("2");
 });
 
+it("reuses the stock editor for mapped returns without replacing source rows",async()=>{
+  const choice={name:"Material Transfer",purpose:"Material Transfer",layout:"transfer" as const};
+  const write=jest.fn().mockResolvedValue({name:"STE",docstatus:0});
+  const screen=await render(<Editor profile="Depot" mode="entry" draft={{
+    mapped_return:true,name:"STE",modified:"v1",source:"Depot",target:"Other",notes:"Return",
+    inputs:[{item:{name:"MILK",item_name:"Milk",stock_uom:"Nos",row_id:"ROW"},qty:"5",uom:"Nos",rate:""}],
+    outputs:[],choice,form:{choices:[choice],warehouses:["Depot","Other"],currency:"KES"}}}
+    cap={{warehouse:"Depot",can_request:false,can_create_entry:true}} read={jest.fn()} write={write} close={jest.fn()}/>);
+  expect(screen.queryByText("Add items")).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText("Quantity for Milk"),"3");
+  await fireEvent.press(screen.getByText("Save"));
+  await waitFor(()=>expect(write).toHaveBeenCalledWith("update_stock_entry",expect.objectContaining({
+    name:"STE",modified:"v1",inputs:[{row_id:"ROW",item_code:"MILK",qty:3,uom:"Nos"}],values:{remarks:"Return"}
+  })));
+});
+
 it.each([
   ["Material Issue","issue","Outgoing items"],
   ["Material Receipt","receipt","Incoming items"],

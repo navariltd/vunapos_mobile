@@ -15,7 +15,7 @@ export default function StockDocumentRoute() {
     navigation.setOptions({statusBarStyle:appearance==="dark"?"light":"dark"});
   },[navigation,appearance]);
   const data=useRootPosBootstrapSnapshot()?.data;
-  const {kind,name}=useLocalSearchParams<{kind:string;name:string}>();
+  const {kind,name,edit}=useLocalSearchParams<{kind:string;name:string;edit?:string}>();
   const {companyUrl}=useAppSession();
   const close=()=>router.canGoBack()?router.back():router.replace("/stock");
   if(kind==="transit"){
@@ -25,5 +25,5 @@ export default function StockDocumentRoute() {
   }
   return <StockRouteGuard kind={kind || 'invalid'}><LaunchReadyRoute>{data && <StockDocumentScreen
     key={JSON.stringify([posWorkspaceScopeKey(data),kind,name])} profile={data.pos_profile.name}
-    kind={kind} name={name} close={close}/>}</LaunchReadyRoute></StockRouteGuard>;
+    kind={kind} name={name} autoEdit={edit==="1"} close={close}/>}</LaunchReadyRoute></StockRouteGuard>;
 }

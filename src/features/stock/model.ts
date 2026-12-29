@@ -1,6 +1,8 @@
 export type Layout = "issue" | "receipt" | "transfer" | "conversion";
 export type Choice = { name: string; purpose: string; layout: Layout | null };
 export type Item = {
+	row_id?: string;
+	quantity_locked?: boolean;
 	image?: string | null;
 	actual_qty?: number;
 	item_code?: string;

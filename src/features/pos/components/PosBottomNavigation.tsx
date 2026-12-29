@@ -1,4 +1,6 @@
 import {resolveNavigation} from "@/features/shell/navigation";
+import {router} from "expo-router";
+import {useRootPosBootstrapSnapshot} from "@/sync/PosBootstrapSnapshot";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { type ComponentProps } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
@@ -58,11 +60,12 @@ function RetailNav({
 	onOpenSettings,
 	stock,
 }: Props & { stock?: boolean }) {
-  const nav=resolveNavigation({mode:"Retail",stock,sales:salesEnabled,customers:customersEnabled,payments:paymentsEnabled});
+  const returns=useRootPosBootstrapSnapshot()?.data?.pos_profile.return_requests;
+  const nav=resolveNavigation({mode:"Retail",stock,sales:salesEnabled,customers:customersEnabled,payments:paymentsEnabled,returns:Boolean(returns?.customer||returns?.depot)});
   return <WorkspaceNavigation activeTab={activeTab} onTabChange={onTabChange}
     primary={nav.primary.map(d=>({tab:d.retailTab!,label:d.label,icon:d.icon}))}
     actions={nav.secondary.flatMap(d=>d.retailTab ? [{...d,selected:activeTab===d.retailTab,run:()=>onTabChange(d.retailTab!)}]
-       : onOpenSettings ? [{...d,selected:false,account:true,run:onOpenSettings}] : [])}/>;
+       : d.id !== "profile" && d.href ? [{...d,selected:false,run:()=>router.push(d.href!)}] : onOpenSettings ? [{...d,selected:false,account:true,run:onOpenSettings}] : [])}/>;
 }
 export function WorkspaceNavigation<T extends string>({
 	activeTab,

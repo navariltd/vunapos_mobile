@@ -68,6 +68,7 @@ export type RestaurantProfile = {
   modes_of_payment?: RestaurantPaymentMode[];
   new_item_position?: "Top" | "Bottom" | string;
   navigation_access?: { kitchen?: boolean; sales: boolean; customers: boolean; receive: boolean; history: boolean; reconcile: boolean };
+  return_requests?: {installed?: boolean; customer: boolean; depot: boolean};
 	allow_customer_management?: boolean;
   allow_customer_creation?: boolean;
   allow_customer_payments?: boolean;

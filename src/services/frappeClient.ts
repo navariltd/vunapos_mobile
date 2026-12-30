@@ -876,9 +876,10 @@ export async function postFrappeJsonMethod<T>(
   companyUrl: string,
   sessionId: string,
   method: string,
-  params: FrappeJsonMethodParams = {},
+  params: FrappeJsonMethodParams | FormData = {},
   signal?: AbortSignal,
 ): Promise<T> {
+  const multipart = typeof FormData !== "undefined" && params instanceof FormData;
   const csrf = await sessionCsrf(companyUrl, sessionId, signal);
   if (typeof csrf?.csrf_token !== "string" || !csrf.csrf_token) {
     throw new FrappeClientError("Could not verify this session before submitting.", "INVALID_SERVER_RESPONSE");
@@ -888,11 +889,11 @@ export async function postFrappeJsonMethod<T>(
     const response = await fetchWithTimeout(
       requestUrl(companyUrl, `/api/method/${method}`),
       {
-        body: JSON.stringify(params),
+        body: multipart ? params : JSON.stringify(params),
         headers: {
           Accept: "application/json",
           Cookie: `sid=${encodeURIComponent(sessionId)}`,
-          "Content-Type": "application/json; charset=utf-8",
+          ...(multipart ? {} : { "Content-Type": "application/json; charset=utf-8" }),
           "X-Frappe-CSRF-Token": csrf.csrf_token,
         },
         method: "POST",

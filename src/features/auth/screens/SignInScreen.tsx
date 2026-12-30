@@ -5,7 +5,7 @@ import { Button, HelperText, Text, TextInput } from "react-native-paper";
 
 import { BrandMark } from "@/components/brand/BrandMark";
 import { FadeIn } from "@/components/layout/FadeIn";
-import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
+import { AuthFormScroll } from "@/components/layout/AuthFormScroll";
 import { Screen } from "@/components/layout/Screen";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { useAppearance } from "@/theme/AppearanceProvider";
@@ -56,20 +56,11 @@ export function SignInScreen() {
 
   return (
     <Screen style={{ backgroundColor: palette.surface }}>
-      <KeyboardAwareFormScroll contentContainerStyle={styles.content} style={styles.keyboardView}>
+      <AuthFormScroll testID="sign-in-form" contentContainerStyle={styles.content} style={styles.keyboardView}>
         <FadeIn style={styles.workspace}>
           <View style={styles.brand}>
             <BrandMark size="small" />
-            <Text style={[styles.brandName, { color: palette.onSurface }]}>VunaPOS</Text>
-          </View>
-
-          <View style={styles.heading}>
-            <Text accessibilityRole="header" style={[styles.title, { color: palette.onSurface }]}>
-              Sign in
-            </Text>
-            <Text style={[styles.subtitle, { color: palette.onSurfaceMuted }]}>
-              Enter your account details to continue.
-            </Text>
+            <Text accessibilityRole="header" style={[styles.brandName, { color: palette.onSurface }]}>VunaPOS</Text>
           </View>
 
           {authState === "sessionExpired" ? (
@@ -107,6 +98,10 @@ export function SignInScreen() {
             <View>
               <TextInput
                 autoComplete="current-password"
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                textContentType="password"
                 disabled={isSubmitting}
                 error={passwordHasError}
                 label="Password"
@@ -128,6 +123,18 @@ export function SignInScreen() {
               />
               {passwordHasError ? <HelperText type="error" visible>Enter your password.</HelperText> : null}
             </View>
+            <Button
+              mode="text"
+              compact
+              disabled={isSubmitting}
+              textColor={palette.onSurfaceMuted}
+              onPress={() => router.push("/(auth)/forgot-password")}
+              contentStyle={styles.secondaryContent}
+              labelStyle={styles.secondaryLabel}
+              style={styles.secondaryButton}
+            >
+              Forgot password?
+            </Button>
           </View>
 
           {submitError ? <HelperText type="error" visible accessibilityLiveRegion="polite">
@@ -146,17 +153,6 @@ export function SignInScreen() {
           >
             {isSubmitting ? "Signing in…" : "Sign in"}
           </Button>
-          <Button
-            mode="text"
-            disabled={isSubmitting}
-            textColor={palette.onSurfaceMuted}
-            onPress={() => router.push("/(auth)/forgot-password")}
-            contentStyle={styles.secondaryContent}
-            style={styles.secondaryButton}
-          >
-            Forgot password?
-          </Button>
-
           <View style={[styles.site, { borderTopColor: palette.border }]}>
             <Button
               mode="text"
@@ -169,7 +165,7 @@ export function SignInScreen() {
             </Button>
           </View>
         </FadeIn>
-      </KeyboardAwareFormScroll>
+      </AuthFormScroll>
     </Screen>
   );
 }
@@ -185,13 +181,6 @@ const styles = StyleSheet.create({
   workspace: { width: "100%", maxWidth: 440, alignSelf: "center", gap: spacing.md },
   brand: { flexDirection: "row", alignItems: "center", gap: spacing.sm, marginBottom: spacing.sm },
   brandName: { fontFamily: typography.fontFamily.semibold, fontSize: 18 },
-  heading: { gap: spacing.xs, marginBottom: spacing.xs },
-  title: { fontFamily: typography.fontFamily.semibold, fontSize: 24, lineHeight: 32 },
-  subtitle: {
-    fontFamily: typography.fontFamily.regular,
-    fontSize: typography.size.small,
-    lineHeight: typography.lineHeight.body,
-  },
   expiredSessionNotice: { borderRadius: radii.md, borderWidth: 1, padding: spacing.sm },
   expiredSessionText: {
     fontFamily: typography.fontFamily.regular,
@@ -204,6 +193,7 @@ const styles = StyleSheet.create({
   submitButton: { borderRadius: radii.md, marginTop: spacing.xs },
   submitContent: { minHeight: 48 },
   secondaryContent: { minHeight: 44 },
-  secondaryButton: { alignSelf: "center" },
+  secondaryLabel: { fontSize: typography.size.small, marginVertical: 0 },
+  secondaryButton: { alignSelf: "flex-end" },
   site: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: spacing.xs, alignItems: "center" },
 });

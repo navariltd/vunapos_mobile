@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { Text } from "react-native-paper";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { getPendingCheckoutUploads, useCheckoutUploads } from "../checkoutUploads";
 
 import { usePosBootstrap } from "@/features/pos/hooks/usePosBootstrap";
 import {
@@ -234,6 +235,7 @@ export function PosCheckoutScreen({
   const [checkoutTaxId, setCheckoutTaxId] = useState("");
   const [checkoutFieldValues, setCheckoutFieldValues] =
     useState<PosCheckoutFieldValues>(initialCheckoutFieldValues ?? {});
+  const pendingAttachmentUploads = useCheckoutUploads();
   const [deliveryChargeAmount, setDeliveryChargeAmount] = useState<
     string | null
   >(null);
@@ -646,6 +648,7 @@ export function PosCheckoutScreen({
   const isReadyToSubmit = Boolean(
     items.length &&
     transactionAvailable &&
+    !pendingAttachmentUploads &&
     !requiredCheckoutField &&
     (!isInvoice || (!preview.isLoading && !preview.error && Boolean(preview.data))) &&
     !checkout.isSubmitting &&
@@ -1099,6 +1102,7 @@ export function PosCheckoutScreen({
   }
 
   function requestSubmit() {
+    if (getPendingCheckoutUploads()) return;
     if (submissionInProgressRef.current || checkout.isSubmitting || clearingRef.current) return;
     setValidationError(null);
     checkout.clearError();
@@ -1231,6 +1235,7 @@ export function PosCheckoutScreen({
   }
 
   async function holdCheckout() {
+    if (getPendingCheckoutUploads()) return;
     if (validationPending) return;
     if (!onHold || isHolding) return;
     setHoldError(null);
@@ -1248,6 +1253,7 @@ export function PosCheckoutScreen({
   }
 
   async function submit() {
+    if (getPendingCheckoutUploads()) return;
     if (!profile || !transactionAvailable || submissionInProgressRef.current) return;
     submissionInProgressRef.current = true;
     try {
@@ -1288,7 +1294,7 @@ export function PosCheckoutScreen({
     ? `Saving ${submissionLabel} changes…`
     : `Submitting ${submissionLabel}…`;
   const customerName = saleCustomer?.customerName || "Walk-in customer";
-  const exitBlocked = checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking || hasProtectedGatewayPayment;
+  const exitBlocked = pendingAttachmentUploads > 0 || checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking || hasProtectedGatewayPayment;
   const returnToCart = useCallback(() => {
     if (exitBlocked) {
       toast.warning("Finish or resolve the current payment before leaving checkout.");

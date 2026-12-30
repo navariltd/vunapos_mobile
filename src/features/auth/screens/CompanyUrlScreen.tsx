@@ -5,7 +5,7 @@ import { Button, HelperText, Text, TextInput } from "react-native-paper";
 
 import { BrandMark } from "@/components/brand/BrandMark";
 import { FadeIn } from "@/components/layout/FadeIn";
-import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
+import { AuthFormScroll } from "@/components/layout/AuthFormScroll";
 import { Screen } from "@/components/layout/Screen";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { useAppearance } from "@/theme/AppearanceProvider";
@@ -37,7 +37,7 @@ export function CompanyUrlScreen() {
 
   return (
     <Screen style={{ backgroundColor: palette.surface }}>
-      <KeyboardAwareFormScroll contentContainerStyle={styles.content} style={styles.keyboardView}>
+      <AuthFormScroll contentContainerStyle={styles.content} style={styles.keyboardView}>
         <FadeIn style={styles.workspace}>
           <View style={styles.brand}>
             <BrandMark size="small" />
@@ -84,7 +84,7 @@ export function CompanyUrlScreen() {
             {isSubmitting ? "Checking URL…" : "Continue"}
           </Button>
         </FadeIn>
-      </KeyboardAwareFormScroll>
+      </AuthFormScroll>
     </Screen>
   );
 }

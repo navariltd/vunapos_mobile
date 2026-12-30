@@ -8,6 +8,7 @@ import { ReceiptPinPrompt } from "@/features/pos/components/ReceiptPinPrompt";
 import { CheckoutSection } from "@/features/pos/components/CheckoutSection";
 import { needsReceiptPin } from "@/features/pos/receiptPin";
 import { VisitFields, VisitLoyalty, VisitWorkflow } from "./VisitBillOptions";
+import { getPendingCheckoutUploads, useCheckoutUploads } from "@/features/pos/checkoutUploads";
 import { visitReceipts } from "../logic/visitReceipts";
 import { useRestaurantPin } from "@/features/restaurant/context/RestaurantPin";
 import { restaurantErrorCode, restaurantErrorMessage } from "@/features/restaurant/api/restaurantClient";
@@ -266,6 +267,7 @@ export function PaymentStep({
   const recovered = visitReceipts(bill, restaurant.paymentModes, precision);
   const [rows, setRows] = useState<PaymentRow[]>(() => recovered.remaining ? initialPaymentRows(restaurant.paymentModes, recovered.remaining, todayIso()) : []);
   const [fields,setFields] = useState<Record<string,string>>({});
+  const pendingAttachmentUploads = useCheckoutUploads();
   const [detailsAttempted, setDetailsAttempted] = useState(false);
   const [address,setAddress] = useState("");
   const missing = restaurant.profile.checkout_fields?.find(f=>f.doctype===bill.invoice.doctype && f.required &&
@@ -313,7 +315,7 @@ export function PaymentStep({
   }
 
   async function submit() {
-    if (creditError || recovered.error || inFlight.current) return;
+    if (creditError || recovered.error || inFlight.current || getPendingCheckoutUploads()) return;
     setDetailsAttempted(true);
     if (summary.error || missing) return;
     inFlight.current = true;
@@ -355,7 +357,7 @@ export function PaymentStep({
       reference={bill.session.name}
       locked={submitting}
       onBack={onBack}
-      footer={<Button disabled={Boolean(creditError || recovered.error || submitting)}
+      footer={<Button disabled={Boolean(pendingAttachmentUploads || creditError || recovered.error || submitting)}
         loading={submitting} mode="contained" contentStyle={{ minHeight: 48 }} onPress={() => void submit()}>
         {creditSale ? "Complete credit sale" : "Complete sale"}
       </Button>}

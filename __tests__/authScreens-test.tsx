@@ -139,10 +139,12 @@ describe('authentication screens', () => {
   });
 
   describe('SignInScreen', () => {
-    it('uses one compact heading and preserves password recovery', async () => {
+    it('uses only the brand heading and preserves compact password recovery', async () => {
       setSession({ companyUrl: 'https://vuna.example.com' });
       const screen = await render(<SignInScreen />);
-      expect(screen.getByRole('header', { name: 'Sign in' })).toBeTruthy();
+      expect(screen.getByRole('header', { name: 'VunaPOS' })).toBeTruthy();
+      expect(screen.queryByRole('header', { name: 'Sign in' })).toBeNull();
+      expect(screen.queryByText('Enter your account details to continue.')).toBeNull();
       expect(screen.queryByText('Welcome back')).toBeNull();
       expect(screen.queryByText('Enter your sign-in ID.')).toBeNull();
       expect(screen.queryByText('Enter your password.')).toBeNull();
@@ -196,9 +198,16 @@ describe('authentication screens', () => {
 
       await fireEvent.changeText(screen.getByLabelText('Password'), 'secret');
       expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(true);
+      expect(screen.getByTestId('sign-in-form').props.keyboardShouldPersistTaps).toBe('handled');
+      expect(screen.getByLabelText('Password').props.autoCapitalize).toBe('none');
+      expect(screen.getByLabelText('Password').props.autoCorrect).toBe(false);
+      expect(screen.getByLabelText('Password').props.spellCheck).toBe(false);
+      expect(screen.getByLabelText('Password').props.textContentType).toBe('password');
       await fireEvent.press(screen.getByLabelText('eye-outline'));
 
       expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(false);
+      expect(screen.getByLabelText('Password').props.autoCapitalize).toBe('none');
+      expect(screen.getByLabelText('Password').props.autoCorrect).toBe(false);
       expect(screen.getByLabelText('Password').props.value).toBe('secret');
     });
 

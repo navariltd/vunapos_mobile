@@ -14,6 +14,7 @@ import { Text } from "react-native-paper";
 
 import { PosCheckoutFieldDefinition } from "@/features/pos/types";
 import { useCheckoutLinkOptions } from "@/features/pos/hooks/useCheckoutLinkOptions";
+import { PosCheckoutAttachmentField } from "./PosCheckoutAttachmentField";
 import { useLinkOptionLoader, type LinkOptionLoader } from "@/features/pos/hooks/useLinkOptionLoader";
 import { useAppearance } from "@/theme/AppearanceProvider";
 import { AppPalette, radii, spacing, typography } from "@/theme/tokens";
@@ -187,6 +188,9 @@ export function PosCheckoutFieldsCard({
                       size={20}
                     />
                   </Pressable>
+                ) : field.fieldtype === "Attach" || field.fieldtype === "Attach Image" ? (
+                  <PosCheckoutAttachmentField field={field} value={value} disabled={disabled}
+                    onChange={nextValue=>onChange(field.fieldname,nextValue)}/>
                 ) : isLink ? (
                   <PosCheckoutLinkComboBox
                     disabled={disabled}

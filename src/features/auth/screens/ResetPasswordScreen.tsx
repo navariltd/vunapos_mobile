@@ -5,7 +5,7 @@ import { Button, HelperText, Text, TextInput } from "react-native-paper";
 
 import { BrandMark } from "@/components/brand/BrandMark";
 import { FadeIn } from "@/components/layout/FadeIn";
-import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
+import { AuthFormScroll } from "@/components/layout/AuthFormScroll";
 import { Screen } from "@/components/layout/Screen";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { useAppearance } from "@/theme/AppearanceProvider";
@@ -50,7 +50,7 @@ export function ResetPasswordScreen() {
 
   return (
     <Screen>
-      <KeyboardAwareFormScroll contentContainerStyle={styles.content}>
+      <AuthFormScroll contentContainerStyle={styles.content}>
         <FadeIn style={styles.introduction}>
           <BrandMark />
           <View style={styles.heading}>
@@ -83,6 +83,10 @@ export function ResetPasswordScreen() {
         >
           <TextInput
             autoComplete="new-password"
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            textContentType="newPassword"
             error={newPasswordHasError}
             label="New password"
             mode="outlined"
@@ -96,6 +100,10 @@ export function ResetPasswordScreen() {
           </HelperText>
           <TextInput
             autoComplete="new-password"
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            textContentType="newPassword"
             error={confirmPasswordHasError}
             label="Confirm new password"
             mode="outlined"
@@ -133,7 +141,7 @@ export function ResetPasswordScreen() {
             Back to sign in
           </Button>
         </FadeIn>
-      </KeyboardAwareFormScroll>
+      </AuthFormScroll>
     </Screen>
   );
 }

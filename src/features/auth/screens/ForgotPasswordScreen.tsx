@@ -5,7 +5,7 @@ import { Button, HelperText, Text, TextInput } from "react-native-paper";
 
 import { BrandMark } from "@/components/brand/BrandMark";
 import { FadeIn } from "@/components/layout/FadeIn";
-import { KeyboardAwareFormScroll } from "@/components/layout/KeyboardAwareFormScroll";
+import { AuthFormScroll } from "@/components/layout/AuthFormScroll";
 import { Screen } from "@/components/layout/Screen";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
 import { useAppearance } from "@/theme/AppearanceProvider";
@@ -48,7 +48,7 @@ export function ForgotPasswordScreen() {
 
   return (
     <Screen>
-      <KeyboardAwareFormScroll contentContainerStyle={styles.content}>
+      <AuthFormScroll contentContainerStyle={styles.content}>
         <FadeIn style={styles.introduction}>
           <BrandMark />
           <View style={styles.heading}>
@@ -123,7 +123,7 @@ export function ForgotPasswordScreen() {
             Back to sign in
           </Button>
         </FadeIn>
-      </KeyboardAwareFormScroll>
+      </AuthFormScroll>
     </Screen>
   );
 }

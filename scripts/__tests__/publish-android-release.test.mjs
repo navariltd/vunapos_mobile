@@ -47,7 +47,7 @@ test("accepts only a matching Draft response", () => {
 
 test("formats the expected multipart request without shell interpolation", () => {
   const args = buildCurlArguments({
-    endpoint: new URL("https://nl-vms.frappe.cloud/api/method/mobile_release_manager.api.releases.upload_release"),
+    endpoint: new URL("https://releases.navari.co.ke/api/method/mobile_release_manager.api.releases.upload_release"),
     apiKey: "key",
     apiSecret: "secret",
     input: {
@@ -64,7 +64,7 @@ test("formats the expected multipart request without shell interpolation", () =>
   assert.ok(args.includes("application_id=ke.co.navari.vunapos"));
   assert.ok(args.includes("sha256=" + input.sha256));
   assert.ok(args.includes("--form-string"));
-  assert.equal(args.at(-1), "https://nl-vms.frappe.cloud/api/method/mobile_release_manager.api.releases.upload_release");
+  assert.equal(args.at(-1), "https://releases.navari.co.ke/api/method/mobile_release_manager.api.releases.upload_release");
 });
 
 test("surfaces an upload transport failure", async () => {
@@ -83,7 +83,7 @@ test("surfaces an upload transport failure", async () => {
           githubRunUrl: "",
         },
         {
-          FRAPPE_URL: "https://nl-vms.frappe.cloud",
+          FRAPPE_URL: "https://releases.navari.co.ke",
           FRAPPE_API_KEY: "key",
           FRAPPE_API_SECRET: "secret",
         },

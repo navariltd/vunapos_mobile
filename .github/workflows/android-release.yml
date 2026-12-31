@@ -25,8 +25,8 @@ jobs:
     environment:
       name: production
     env:
-      # Migration APKs are uploaded to the legacy FRAPPE_URL so installed
-      # clients can discover them; after installation they check this new host.
+      # Publish new candidates to the same trusted origin the installed apps
+      # check. Keep migration APKs available on legacy servers separately.
       EXPO_PUBLIC_VUNAPOS_UPDATE_SERVER_URL: https://releases.navari.co.ke
       FRAPPE_URL: ${{ vars.FRAPPE_URL || secrets.FRAPPE_URL }}
       FRAPPE_API_KEY: ${{ secrets.FRAPPE_API_KEY }}
@@ -103,8 +103,8 @@ jobs:
           }
 
           const releaseServer = String(process.env.FRAPPE_URL || '').replace(/\/$/, '');
-          if (releaseServer !== 'https://nl-vms.frappe.cloud') {
-            throw new Error('FRAPPE_URL must be https://nl-vms.frappe.cloud for a production candidate.');
+          if (releaseServer !== 'https://releases.navari.co.ke') {
+            throw new Error('FRAPPE_URL must be https://releases.navari.co.ke for a production candidate.');
           }
 
           const requestUrl = new URL('/api/method/mobile_release_manager.api.releases.check_for_updates', releaseServer);
@@ -243,7 +243,7 @@ jobs:
           RELEASE_NOTES: ${{ inputs.release_notes || format('Automated candidate from {0}', github.sha) }}
         run: |
           FRAPPE_URL="${FRAPPE_URL%/}"
-          test "$FRAPPE_URL" = "https://nl-vms.frappe.cloud"
+          test "$FRAPPE_URL" = "https://releases.navari.co.ke"
           node scripts/publish-android-release.mjs \
             --apk "$APK_PATH" \
             --application-id ke.co.navari.vunapos \

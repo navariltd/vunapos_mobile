@@ -1,30 +1,42 @@
-# Shared update-server migration
+# Shared update-server publishing
 
-The next APK checks `https://releases.navari.co.ke` for subsequent updates.
-The application's business-data connection, application ID, signing identity
-and Production release channel are unchanged.
+New Android candidates upload to https://releases.navari.co.ke, the same trusted
+origin used by migrated apps. Business-data connections, application IDs, signing
+identities and the Production channel are independent of this destination.
 
-## Deliver the migration
+## GitHub configuration
 
-1. Build using the existing protected-main release workflow. Its public updater
-   origin is pinned to the new host.
-2. Keep `FRAPPE_URL` and uploader credentials on `https://nl-vms.frappe.cloud`.
-   The workflow's upload allowlist intentionally remains on this legacy host.
-3. Review and publish the signed Draft candidate there using the normal release
-   process. Uploading a Draft alone does not make it available to installed apps.
-4. Existing apps discover the migration on their legacy host. After installation
-   they check only the new host; there is no fallback to a different origin.
-5. Keep the legacy migration release downloadable for users who upgrade later.
+In the repository's protected release environment, set FRAPPE_URL to
+https://releases.navari.co.ke and configure FRAPPE_API_KEY and FRAPPE_API_SECRET
+for an authorized uploader on that server. An environment variable takes priority
+over a secret when both define FRAPPE_URL. Never commit credentials or change
+the established signing key.
 
-## Subsequent releases
+The Android release workflow runs on a push to protected main, or by manual
+dispatch. Both version preflight and upload reject other publishing origins.
+The APK updater origin is pinned to the same shared server.
 
-Before moving release publishing to the new host, configure its Mobile Release
-Application for this app's existing package ID and seed a version-code floor at
-least as high as the migration APK. Keep the established signing key. Subsequent
-codes must exceed every distributed release, not merely the new host's empty
-history. Update the publisher allowlist and protected environment credentials in
-a separate coordinated cutover. Never redirect APK downloads across origins:
-the client intentionally accepts only files hosted on its trusted update origin.
+## Publish a new update
 
-Pushing this source branch does not itself publish an update. The protected-main
-build, required environment approval and normal release publication still apply.
+1. Register this app's existing package ID and grant the CI uploader permission.
+2. Keep version codes above every distributed APK, including migration builds.
+   An empty new server does not establish the previous version-code floor.
+   The workflow retains deterministic main-history numbering and checks it
+   against the shared server's latest published version.
+3. Merge to main and approve the protected environment when required.
+   CI builds, signs, verifies and uploads a **Draft** candidate.
+4. Review and publish that Draft in Mobile Release Manager. GitHub tags/releases
+   and successful Draft uploads do not themselves publish an in-app update.
+5. Verify Check for updates on an installed migration-or-newer build.
+
+## Older installations
+
+Keep the published migration APKs downloadable from the legacy release servers.
+Older apps discover the migration there; after installing it, they check only the
+shared server. There is no cross-origin fallback.
+
+Existing verified signed APKs can be uploaded separately to the shared server
+when needed, retaining their original bytes, identity and version code. Host APKs
+on the trusted origin; do not redirect downloads to a legacy server. Users can
+upgrade directly to the newest compatible published version without installing
+every intermediate version.

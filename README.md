@@ -61,9 +61,10 @@ Android builds check the separate Mobile Release Manager after startup and when 
 - package identity: the installed Android package, currently `ke.co.navari.vunapos`
 - channel: `Production`
 
-Migration APKs still upload to the legacy release server so existing installations
-can discover them. See [update-server migration](docs/update-server-migration.md)
-for publication and version-code continuity requirements.
+New candidates upload to the shared release server. Keep the existing migration
+APKs available on legacy servers for older installations. See
+[update-server migration](docs/update-server-migration.md) for publication and
+version-code continuity requirements.
 
 Downstream builds may set the non-secret build-time overrides below. They are compiled into the app; there is no user-facing setting that can redirect the trusted update publisher.
 
@@ -93,7 +94,7 @@ Add these protected GitHub Actions secrets before using **Android Release Candid
 | `ANDROID_KEY_PASSWORD` | Release-key password. |
 | `FRAPPE_API_KEY` / `FRAPPE_API_SECRET` | Token for a Frappe user with **Mobile Release Uploader** and VunaPOS `can_upload`. |
 
-Set `FRAPPE_URL` to `https://nl-vms.frappe.cloud` in the protected GitHub **production** environment (a variable is preferred; a secret also works). The workflow explicitly rejects any other URL so a production APK cannot be sent to a different release server.
+Set `FRAPPE_URL` to `https://releases.navari.co.ke` in the protected GitHub **production** environment (a variable is preferred; a secret also works). The workflow explicitly rejects any other URL so a production APK cannot be sent to a different release server.
 
 Encode an existing keystore as one line before adding `ANDROID_KEYSTORE_BASE64`; do not create a replacement key or commit the result:
 
@@ -117,7 +118,7 @@ Production APKs include both 32-bit and 64-bit ARM native libraries (`armeabi-v7
 For a local upload after independently building and verifying a signed APK:
 
 ```bash
-FRAPPE_URL=https://nl-vms.frappe.cloud \
+FRAPPE_URL=https://releases.navari.co.ke \
 FRAPPE_API_KEY=... \
 FRAPPE_API_SECRET=... \
 node scripts/publish-android-release.mjs \
@@ -165,7 +166,7 @@ apksigner verify --verbose --print-certs android/app/build/outputs/apk/release/a
 
 The APK must identify `ke.co.navari.vunapos`, have the intended version code, and match the existing production certificate. The release script refuses to sign with a debug key. If you do not have the production key, use the debug instructions above or the protected GitHub Actions release workflow; do not distribute a locally generated replacement-key APK as an update. Prefer a separate clean checkout for local release builds: the preparation script modifies the generated `android/` project and restricts its native architectures to ARM, which is unsuitable for a later x86_64 emulator debug build.
 
-Before the first workflow run, a System Manager must create one enabled **Mobile Release Application** on `https://nl-vms.frappe.cloud` with Android Application ID `ke.co.navari.vunapos`, create the dedicated CI Frappe user, grant it the **Mobile Release Uploader** role, and add it to that application's Authorized Users table with **Can Upload**. The release manager intentionally does not pin an APK certificate fingerprint; CI and the publisher establish signing trust, and the installed VunaPOS client checks signing compatibility again before installation.
+Before the first workflow run, a System Manager must create one enabled **Mobile Release Application** on `https://releases.navari.co.ke` with Android Application ID `ke.co.navari.vunapos`, create the dedicated CI Frappe user, grant it the **Mobile Release Uploader** role, and add it to that application's Authorized Users table with **Can Upload**. The release manager intentionally does not pin an APK certificate fingerprint; CI and the publisher establish signing trust, and the installed VunaPOS client checks signing compatibility again before installation.
 
 ## Repository layout
 

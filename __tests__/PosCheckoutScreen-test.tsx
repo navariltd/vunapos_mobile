@@ -1328,13 +1328,14 @@ describe("PosCheckoutScreen", () => {
     );
   });
 
-  it("uses the POS Profile credit-sale default and provides the SPA-style switch", async () => {
+  it.each([false, true])("uses the credit-sale default with lock=%s", async (locked) => {
     mockUsePosBootstrap.mockReturnValue({
       data: {
         payment_modes: [{ default: true, mode_of_payment: "Cash" }],
         pos_profile: {
           allow_credit_sales: true,
           default_sale_type: "Credit Sale",
+          lock_sale_type: locked,
           name: "POS-001",
         },
       },
@@ -1371,6 +1372,11 @@ describe("PosCheckoutScreen", () => {
       ),
     );
     expect(screen.getByLabelText("Choose credit sale due date")).toBeTruthy();
+    expect(Boolean(screen.getByLabelText("Enable credit sale").props.disabled)).toBe(locked);
+    if (locked) {
+      fireEvent(screen.getByLabelText("Enable credit sale"), "valueChange", false);
+      expect(screen.getByLabelText("Enable credit sale").props.value).toBe(true);
+    }
   });
 
   it("uses a native date picker and prevents credit due dates before the posting date", async () => {

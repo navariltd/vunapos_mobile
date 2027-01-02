@@ -1000,7 +1000,7 @@ export function PosCheckoutScreen({
   }
 
   function setSaleType(nextCreditSale: boolean) {
-    if (checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking ||
+    if (profile?.lock_sale_type || checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking ||
         (nextCreditSale && hasProtectedGatewayPayment)) return;
     setIsCreditSale(nextCreditSale);
     setPaymentAmounts(
@@ -1510,29 +1510,9 @@ export function PosCheckoutScreen({
         {sourceInvoice ? (
           <Text style={styles.restoredDraftHint}>
             {isEditingWorkflowDraft
-              ? `Editing ${submissionLabel} ${sourceInvoice.name}. Saving changes keeps its current workflow state. Use Actions on the saved document to move it forward.`
+              ? `Editing ${submissionLabel} ${sourceInvoice.name}.`
               : `Continuing draft ${submissionLabel} ${sourceInvoice.name}. Your cart will be saved to this document before checkout.`}
           </Text>
-        ) : null}
-
-        {activeWorkflow ? (
-          <View style={styles.workflowCard}>
-            <MaterialCommunityIcons
-              color={palette.primary}
-              name="source-branch"
-              size={20}
-            />
-            <View style={styles.workflowText}>
-              <Text style={styles.workflowTitle}>
-                Workflow: {activeWorkflow.name}
-              </Text>
-              {!sourceInvoice && initialWorkflowAction ? (
-                <Text style={styles.workflowHint}>
-                  Next action: {initialWorkflowAction}
-                </Text>
-              ) : null}
-            </View>
-          </View>
         ) : null}
 
         {!isInvoice ? (
@@ -1861,7 +1841,7 @@ export function PosCheckoutScreen({
                     accessibilityLabel="Enable credit sale"
                     accessibilityRole="switch"
                     accessibilityState={{ checked: isCreditSale }}
-                    disabled={validationPending || checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking || (!isCreditSale && hasProtectedGatewayPayment)}
+                    disabled={profile?.lock_sale_type || validationPending || checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking || (!isCreditSale && hasProtectedGatewayPayment)}
                     onValueChange={setSaleType}
                     thumbColor={palette.onSurface}
                     trackColor={{
@@ -2796,25 +2776,6 @@ function createStyles(palette: AppPalette, wide = false, stackedPayments = false
       color: palette.onSurface,
       fontFamily: typography.fontFamily.medium,
       fontSize: typography.size.body,
-    },
-    workflowCard: {
-      alignItems: "flex-start",
-      backgroundColor: palette.surfaceContainerHigh,
-      borderRadius: radii.md,
-      flexDirection: "row",
-      gap: spacing.sm,
-      padding: spacing.md,
-    },
-    workflowHint: {
-      color: palette.onSurfaceMuted,
-      fontFamily: typography.fontFamily.regular,
-      fontSize: typography.size.small,
-    },
-    workflowText: { flex: 1, gap: 2 },
-    workflowTitle: {
-      color: palette.onSurface,
-      fontFamily: typography.fontFamily.semibold,
-      fontSize: typography.size.small,
     },
     state: {
       alignItems: "center",

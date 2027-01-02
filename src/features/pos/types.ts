@@ -265,6 +265,7 @@ export type PosBootstrapData = {
     pos_mode?: "Retail" | "Restaurant";
     item_groups?: string[] | null;
     allow_credit_sales?: boolean;
+  lock_sale_type?: boolean;
     ask_walkin_kra_pin?: boolean;
     company?: string;
     warehouse?: string;

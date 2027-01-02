@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 
 jest.mock("react-native-paper", () => ({ Text: require("react-native").Text }));
 
@@ -27,6 +28,23 @@ jest.mock("@/theme/AppearanceProvider", () => ({
 import { PosCheckoutFieldsCard, PosCheckoutLinkComboBox } from "@/features/pos/components/PosCheckoutFieldsCard";
 
 describe("PosCheckoutFieldsCard", () => {
+  it("highlights all missing required controls after an attempt and clears corrected fields", async () => {
+    const props = {
+      fields: [
+        { doctype: "Sales Order" as const, fieldname: "reference", fieldtype: "Data" as const, label: "Reference", required: true },
+        { doctype: "Sales Order" as const, fieldname: "mode", fieldtype: "Link" as const, label: "Mode", options: "Mode of Payment", required: true },
+      ],
+      onChange: jest.fn(),
+      transactionDoctype: "Sales Order" as const,
+      validationAttempted: true,
+    };
+    const screen = await render(<PosCheckoutFieldsCard {...props} values={{}} />);
+    expect(screen.getAllByText("This field is required.")).toHaveLength(2);
+    expect(StyleSheet.flatten(screen.getByLabelText("Reference").props.style).borderColor).toBe("#b00020");
+    expect(StyleSheet.flatten(screen.getByLabelText("Choose Mode").props.style).borderColor).toBe("#b00020");
+    await screen.rerender(<PosCheckoutFieldsCard {...props} values={{ reference: "REF-001", mode: "Cash" }} />);
+    expect(screen.queryByText("This field is required.")).toBeNull();
+  });
   it("keeps a link value when cancelling full-screen search, and clears only explicitly", async () => {
     const onChange = jest.fn();
     const field = { doctype: "Sales Order" as const, fieldname: "custom_mode", fieldtype: "Link" as const, label: "Mode", options: "Mode of Payment" };

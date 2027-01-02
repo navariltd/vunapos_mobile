@@ -15,8 +15,8 @@ import type { PosCheckoutFieldDefinition } from "../types";
 import { trackCheckoutUpload } from "../checkoutUploads";
 import { Sheet } from "@/features/restaurant/components/Sheet";
 
-export function PosCheckoutAttachmentField({field,value,disabled,onChange}: {
-  field: PosCheckoutFieldDefinition;value:string;disabled?:boolean;onChange:(value:string)=>void;
+export function PosCheckoutAttachmentField({field,value,disabled,invalid,onChange}: {
+  field: PosCheckoutFieldDefinition;value:string;disabled?:boolean;invalid?:boolean;onChange:(value:string)=>void;
 }) {
   const {companyUrl,sessionId}=useAppSession();
   const profile=useRootPosBootstrapSnapshot()?.data?.pos_profile.name;
@@ -84,13 +84,13 @@ export function PosCheckoutAttachmentField({field,value,disabled,onChange}: {
     finally {if(mounted.current)setBusy(false);}
   }
   const filename=value.split("/").pop() || "";
-  return <View style={{gap:8,borderWidth:1,borderColor:palette.border,borderRadius:8,padding:12}}>
+  return <View style={{gap:8,borderWidth:1,borderColor:invalid?palette.error:palette.border,borderRadius:8,padding:12}}>
     {!!value && <View style={{flexDirection:"row",alignItems:"center",gap:8}}>
       <Text style={{flex:1,color:palette.onSurface}}>{filename}</Text>
       <IconButton icon="close" accessibilityLabel={"Remove "+field.label} disabled={blocked} onPress={()=>onChange("")}/>
     </View>}
     <View style={{flexDirection:"row",flexWrap:"wrap",gap:8}}>
-      <Button mode="outlined" icon="paperclip" disabled={Boolean(blocked)} onPress={()=>{Keyboard.dismiss();setSourceOpen(true);}}>{value?"Replace file":"Attach file"}</Button>
+      <Button mode="outlined" icon="paperclip" accessibilityHint={invalid?"This field is required.":undefined} disabled={Boolean(blocked)} onPress={()=>{Keyboard.dismiss();setSourceOpen(true);}}>{value?"Replace file":"Attach file"}</Button>
       {!!value && <Button disabled={Boolean(blocked)} onPress={()=>void openFile()}>Open file</Button>}
     </View>
     {busy && <Text accessibilityRole="progressbar">Working…</Text>}

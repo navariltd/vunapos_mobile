@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
+import { lightPalette } from "@/theme/tokens";
 import type { ComponentProps } from "react";
 
 jest.mock("react-native-safe-area-context", () => require("react-native-safe-area-context/jest/mock").default);
@@ -1423,7 +1424,15 @@ describe("PosCheckoutScreen", () => {
     const picker = screen.getByLabelText("Credit sale date picker");
     expect(picker.props.minimumDate).toEqual(new Date(2026, 8, 10, 12));
 
-    await fireEvent(picker, "valueChange", {}, new Date(2026, 8, 12, 12));
+    await fireEvent(picker, "valueChange", {}, new Date(2026, 8, 9, 12));
+    await fireEvent.press(screen.getByLabelText("Complete sale"));
+    expect(submit).not.toHaveBeenCalled();
+    expect(screen.getByText("Choose the posting date or a later date.")).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByLabelText("Choose credit sale due date").props.style).borderColor).toBe(lightPalette.error);
+    await fireEvent.press(screen.getByLabelText("Choose credit sale due date"));
+    const correctedPicker = screen.getByLabelText("Credit sale date picker");
+    await fireEvent(correctedPicker, "valueChange", {}, new Date(2026, 8, 12, 12));
+    expect(screen.queryByText("Choose the posting date or a later date.")).toBeNull();
     expect(screen.getByText("Sep 12, 2026")).toBeTruthy();
   });
 
@@ -1651,12 +1660,18 @@ describe("PosCheckoutScreen", () => {
     ).toBeTruthy();
     expect(
       screen.getByLabelText("Complete sale").props.accessibilityState.disabled,
-    ).toBe(true);
+    ).toBe(false);
+    await fireEvent.press(screen.getByLabelText("Complete sale"));
+    expect(submit).not.toHaveBeenCalled();
+    const referenceInput = screen.getByLabelText("Bank transfer transaction reference");
+    expect(StyleSheet.flatten(referenceInput.props.style).borderColor).toBe(lightPalette.error);
+    expect(screen.getByText("Enter the transaction reference.")).toBeTruthy();
 
     await fireEvent.changeText(
       screen.getByLabelText("Bank transfer transaction reference"),
       "RCP-001",
     );
+    expect(screen.queryByText("Enter the transaction reference.")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Complete sale"));
 
     await waitFor(() =>

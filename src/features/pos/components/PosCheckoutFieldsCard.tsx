@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefCallback } from "react";
 import {
   Modal,
   Keyboard,
@@ -26,6 +26,8 @@ type Props = {
   disabled?: boolean;
   fields?: PosCheckoutFieldDefinition[];
   invalidFieldname?: string;
+  validationAttempted?: boolean;
+  fieldRef?: (fieldname: string) => RefCallback<View>;
   onChange: (fieldname: string, value: string) => void;
   transactionDoctype: PosCheckoutFieldDefinition["doctype"];
   values: PosCheckoutFieldValues;
@@ -56,6 +58,8 @@ export function PosCheckoutFieldsCard({
   disabled,
   fields,
   invalidFieldname,
+  validationAttempted,
+  fieldRef,
   onChange,
   transactionDoctype,
   values,
@@ -102,11 +106,15 @@ export function PosCheckoutFieldsCard({
         const isSelect = field.fieldtype === "Select";
         const isLongText = field.fieldtype === "Long Text";
         const isLink = field.fieldtype === "Link";
-        const hasRequiredError = invalidFieldname === field.fieldname;
+        const missing = isCheck ? value !== "1" && value !== "true" : !value.trim();
+        const hasRequiredError = invalidFieldname === field.fieldname ||
+          Boolean(validationAttempted && field.required && missing);
 
         return (
           <View
             key={`${field.doctype}-${field.fieldname}`}
+            ref={fieldRef?.(field.fieldname)}
+            collapsable={false}
             style={styles.field}
           >
             {isCheck ? (
@@ -138,7 +146,7 @@ export function PosCheckoutFieldsCard({
                   />
                 </View>
                 {hasRequiredError ? (
-                  <Text style={styles.errorText}>This field is required.</Text>
+                  <Text accessibilityRole="alert" style={styles.errorText}>This field is required.</Text>
                 ) : null}
               </>
             ) : (
@@ -190,7 +198,7 @@ export function PosCheckoutFieldsCard({
                     />
                   </Pressable>
                 ) : field.fieldtype === "Attach" || field.fieldtype === "Attach Image" ? (
-                  <PosCheckoutAttachmentField field={field} value={value} disabled={disabled}
+                  <PosCheckoutAttachmentField field={field} value={value} disabled={disabled} invalid={hasRequiredError}
                     onChange={nextValue=>onChange(field.fieldname,nextValue)}/>
                 ) : isLink ? (
                   <PosCheckoutLinkComboBox
@@ -226,7 +234,7 @@ export function PosCheckoutFieldsCard({
                   <Text style={styles.fieldHelp}>{field.help_text}</Text>
                 ) : null}
                 {hasRequiredError ? (
-                  <Text style={styles.errorText}>This field is required.</Text>
+                  <Text accessibilityRole="alert" style={styles.errorText}>This field is required.</Text>
                 ) : null}
               </>
             )}

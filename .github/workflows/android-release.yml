@@ -15,12 +15,20 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: android-release-production
   cancel-in-progress: false
 
 jobs:
-  build-sign-verify-upload:
+  build-sign-verify:
+    name: Build, sign and retain verified APK
+    outputs:
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+      metadata_sha256: ${{ steps.candidate.outputs.manifest_sha256 }}
     runs-on: ubuntu-latest
     environment:
       name: production
@@ -29,8 +37,6 @@ jobs:
       # check. Keep migration APKs available on legacy servers separately.
       EXPO_PUBLIC_VUNAPOS_UPDATE_SERVER_URL: https://releases.navari.co.ke
       FRAPPE_URL: ${{ vars.FRAPPE_URL || secrets.FRAPPE_URL }}
-      FRAPPE_API_KEY: ${{ secrets.FRAPPE_API_KEY }}
-      FRAPPE_API_SECRET: ${{ secrets.FRAPPE_API_SECRET }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -107,31 +113,11 @@ jobs:
             throw new Error('FRAPPE_URL must be https://releases.navari.co.ke for a production candidate.');
           }
 
-          const requestUrl = new URL('/api/method/mobile_release_manager.api.releases.check_for_updates', releaseServer);
-          requestUrl.search = new URLSearchParams({
-            application_id: 'ke.co.navari.vunapos',
-            platform: 'Android',
-            version_code: '0',
-            channel: 'Production',
-          }).toString();
-
-          const response = await fetch(requestUrl, {
-            headers: { Accept: 'application/json' },
-            signal: AbortSignal.timeout(15_000),
+          const { latestPublishedVersionCode } = await import('./scripts/release-server.mjs');
+          const latestPublishedCode = await latestPublishedVersionCode({
+            releaseServer,
+            applicationId: 'ke.co.navari.vunapos',
           });
-          if (!response.ok) {
-            throw new Error(`Unable to read the latest published release (HTTP ${response.status}).`);
-          }
-          const message = (await response.json())?.message;
-          let latestPublishedCode = 0;
-          if (message?.update_available === true) {
-            if (!Number.isSafeInteger(message.version_code) || message.version_code <= 0) {
-              throw new Error('Release server returned an invalid published version code.');
-            }
-            latestPublishedCode = message.version_code;
-          } else if (message?.update_available !== false) {
-            throw new Error('Release server returned an invalid update-check response.');
-          }
 
           const commitCount = Number(execFileSync('git', ['rev-list', '--count', 'HEAD'], { encoding: 'utf8' }).trim());
           if (!Number.isSafeInteger(commitCount) || commitCount <= 0) {
@@ -231,64 +217,120 @@ jobs:
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
           echo "file_size=$FILE_SIZE" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Draft to Mobile Release Manager
-        id: upload
+      - name: Retain verified release metadata
+        id: candidate
         env:
           APK_PATH: ${{ steps.apk.outputs.path }}
+          PACKAGE_ID: ${{ steps.apk.outputs.package_id }}
           APK_SHA256: ${{ steps.apk.outputs.sha256 }}
           APK_FILE_SIZE: ${{ steps.apk.outputs.file_size }}
           VERSION_NAME: ${{ steps.apk.outputs.version_name }}
           VERSION_CODE: ${{ steps.apk.outputs.version_code }}
           ABIS: ${{ steps.apk.outputs.abis }}
-          RELEASE_NOTES: ${{ inputs.release_notes || format('Automated candidate from {0}', github.sha) }}
-        run: |
-          FRAPPE_URL="${FRAPPE_URL%/}"
-          test "$FRAPPE_URL" = "https://releases.navari.co.ke"
-          node scripts/publish-android-release.mjs \
-            --apk "$APK_PATH" \
-            --application-id ke.co.navari.vunapos \
-            --version-name "$VERSION_NAME" \
-            --version-code "$VERSION_CODE" \
-            --release-channel Production \
-            --release-notes "$RELEASE_NOTES" \
-            --git-commit-sha "$GITHUB_SHA" \
-            --github-run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            --expected-sha256 "$APK_SHA256" \
-            --expected-file-size "$APK_FILE_SIZE" | tee upload-result.json
-
-      - name: Report verified Draft candidate
-        env:
-          APK_PATH: ${{ steps.apk.outputs.path }}
-          PACKAGE_ID: ${{ steps.apk.outputs.package_id }}
-          VERSION_NAME: ${{ steps.apk.outputs.version_name }}
-          VERSION_CODE: ${{ steps.apk.outputs.version_code }}
           CERTIFICATE_SHA256: ${{ steps.apk.outputs.certificate_sha256 }}
-          SHA256: ${{ steps.apk.outputs.sha256 }}
-          FILE_SIZE: ${{ steps.apk.outputs.file_size }}
-        run: |
-          {
-            echo "## Android Draft candidate"
-            echo
-            echo "- APK: \`$APK_PATH\`"
-            echo "- Package: \`$PACKAGE_ID\`"
-            echo "- Version: \`$VERSION_NAME\` (code \`$VERSION_CODE\`)"
-            echo "- Architectures: \`$ABIS\`"
-            echo "- Signing certificate SHA-256: \`$CERTIFICATE_SHA256\`"
-            echo "- APK SHA-256: \`$SHA256\`"
-            echo "- Size: \`$FILE_SIZE\` bytes"
-            echo "- Frappe response: \`$(cat upload-result.json)\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+          RELEASE_NOTES: ${{ inputs.release_notes || format('Automated candidate from {0}', github.sha) }}
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/android-release-candidate.mjs write release-metadata.json
 
-      - name: Upload verified APK artifact
+      # Store the candidate before any release-server upload can fail.
+      - name: Store verified APK and metadata
+        id: artifact
         uses: actions/upload-artifact@v4
         with:
-          name: vunapos-${{ steps.apk.outputs.version_name }}-${{ steps.apk.outputs.version_code }}
+          name: android-candidate-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ steps.apk.outputs.path }}
-            upload-result.json
+            release-metadata.json
           if-no-files-found: error
+          compression-level: 0
           retention-days: 30
+
+      - name: Report retained build
+        env:
+          VERSION_NAME: ${{ steps.apk.outputs.version_name }}
+          VERSION_CODE: ${{ steps.apk.outputs.version_code }}
+          ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+        run: |
+          {
+            echo "## Verified Android build"
+            echo
+            echo "Version: $VERSION_NAME (code $VERSION_CODE)"
+            echo "Signed APK and metadata: $ARTIFACT_URL"
+            echo "If Draft upload fails, use Re-run failed jobs to reuse this build."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove temporary signing file
         if: always()
         run: rm -f "$RUNNER_TEMP/vunapos-release.jks"
+
+  upload-draft:
+    name: Upload retained APK as Draft
+    timeout-minutes: 15
+    needs: build-sign-verify
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    env:
+      FRAPPE_URL: ${{ vars.FRAPPE_URL || secrets.FRAPPE_URL }}
+      FRAPPE_API_KEY: ${{ secrets.FRAPPE_API_KEY }}
+      FRAPPE_API_SECRET: ${{ secrets.FRAPPE_API_SECRET }}
+      EXPECTED_APPLICATION_ID: ke.co.navari.vunapos
+      EXPECTED_METADATA_SHA256: ${{ needs.build-sign-verify.outputs.metadata_sha256 }}
+      GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+    steps:
+      - name: Check out the original publisher source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      # The successful build's immutable ID/output is retained on upload-only retries.
+      - name: Download the verified build artifact
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.build-sign-verify.outputs.artifact_id }}
+          merge-multiple: true
+          path: release-candidate
+
+      - name: Upload Draft to Mobile Release Manager
+        id: upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          FRAPPE_URL="${FRAPPE_URL%/}"
+          test "$FRAPPE_URL" = "https://releases.navari.co.ke"
+          node scripts/android-release-candidate.mjs upload release-candidate/release-metadata.json | tee upload-result.json
+
+      - name: Report verified Draft candidate
+        run: |
+          node <<'NODE'
+          const { readFileSync, appendFileSync } = require('node:fs');
+          const metadata = JSON.parse(readFileSync('release-candidate/release-metadata.json', 'utf8'));
+          const result = JSON.parse(readFileSync('upload-result.json', 'utf8'));
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            '## Android Draft candidate',
+            '',
+            '- Version: ' + metadata.versionName + ' (code ' + metadata.versionCode + ')',
+            '- Package: ' + metadata.applicationId,
+            '- APK SHA-256: ' + metadata.sha256,
+            '- Source commit: ' + metadata.gitCommitSha,
+            '- Release: ' + result.release + ' (' + result.status + ')',
+            '',
+            'The candidate remains Draft until it is reviewed and published.',
+            '',
+          ].join('\n'));
+          NODE
+
+      - name: Retain upload confirmation
+        if: ${{ always() && steps.upload.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-upload-${{ github.run_id }}-${{ github.run_attempt }}
+          path: upload-result.json
+          if-no-files-found: error
+          retention-days: 30

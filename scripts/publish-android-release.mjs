@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { createReadStream, promises as fs } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { transportDiagnostic } from "./release-server.mjs";
 
 const SHA256 = /^[a-f\d]{64}$/i;
 const PACKAGE_ID = /^[A-Za-z][A-Za-z\d_]*(?:\.[A-Za-z][A-Za-z\d_]*)+$/;
@@ -115,6 +117,12 @@ export function buildCurlArguments({ endpoint, apiKey, apiSecret, input, metadat
     "--retry-delay",
     "2",
     "--retry-connrefused",
+    "--connect-timeout",
+    "15",
+    "--max-time",
+    "180",
+    "--retry-max-time",
+    "600",
     "-H",
     `Authorization: token ${apiKey}:${apiSecret}`,
     "-F",
@@ -131,22 +139,41 @@ export function buildCurlArguments({ endpoint, apiKey, apiSecret, input, metadat
   ];
 }
 
-function runCurl(args) {
-  return new Promise((resolveProcess, rejectProcess) => {
-    const child = spawn("curl", args, { stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (chunk) => (stdout += chunk));
-    child.stderr.on("data", (chunk) => (stderr += chunk));
-    child.on("error", rejectProcess);
-    child.on("close", (code) => {
-      if (code !== 0) {
-        rejectProcess(new UploadError(`Frappe upload failed (curl exit ${code}): ${stderr.trim() || stdout.slice(0, 500)}`));
-      } else {
-        resolveProcess(stdout);
-      }
+export async function runCurl(args, { spawnProcess = spawn } = {}) {
+  const directory = await fs.mkdtemp(join(tmpdir(), "mrm-upload-"));
+  const body = join(directory, "response.json");
+  const headers = join(directory, "headers.txt");
+  const started = Date.now();
+  try {
+    // cURL resets an output file on retry. With stdout, failed response bodies
+    // can be concatenated with the successful JSON and look like a failed upload.
+    const requestArgs = [...args.slice(0, -1), "--output", body, "--dump-header", headers,
+      "--write-out", "MRM_UPLOAD_HTTP:%{http_code}", args.at(-1)];
+    const result = await new Promise((resolveProcess, rejectProcess) => {
+      const child = spawnProcess("curl", requestArgs, { stdio: ["ignore", "pipe", "pipe"] });
+      let stdout = "";
+      let stderr = "";
+      child.stdout.on("data", chunk => { stdout = (stdout + chunk).slice(-4096); });
+      child.stderr.on("data", chunk => { stderr = (stderr + chunk).slice(-16_384); });
+      child.on("error", error => rejectProcess(new UploadError("Could not start upload transport: " + transportDiagnostic(error))));
+      child.on("close", code => resolveProcess({ code, stdout, stderr }));
     });
-  });
+    if (result.code !== 0) {
+      const status = /MRM_UPLOAD_HTTP:(\d{3})/.exec(result.stdout)?.[1] ?? "unavailable";
+      const rawHeaders = await fs.readFile(headers, "utf8").catch(() => "");
+      const requestId = [...rawHeaders.matchAll(/^x-frappe-request-id:\s*([A-Za-z0-9-]{1,100})\s*$/gim)].at(-1)?.[1];
+      const authorization = args.find(value => value.startsWith("Authorization: token "));
+      const secrets = authorization?.slice("Authorization: token ".length).split(":") ?? [];
+      let diagnostic = result.stderr.trim() || "No transport diagnostic supplied.";
+      for (const secret of secrets) if (secret) diagnostic = diagnostic.split(secret).join("[redacted]");
+      throw new UploadError(`Frappe upload failed (curl exit ${result.code}; HTTP ${status}; elapsed ${((Date.now() - started) / 1000).toFixed(1)}s${requestId ? "; request " + requestId : ""}): ${diagnostic.slice(-1000)}`);
+    }
+    const stat = await fs.stat(body);
+    if (stat.size > 64 * 1024) throw new UploadError("Release server returned an unexpectedly large upload response.");
+    return await fs.readFile(body, "utf8");
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
 }
 
 export async function uploadRelease(input, environment = process.env, request = runCurl) {

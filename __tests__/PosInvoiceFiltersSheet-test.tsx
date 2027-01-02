@@ -87,6 +87,9 @@ describe("PosInvoiceFiltersSheet", () => {
     await fireEvent.press(screen.getByLabelText("Select invoice status"));
 
     expect(screen.getByText("To deliver and bill")).toBeTruthy();
+    expect(screen.getByText("Draft")).toBeTruthy();
+    expect(screen.getByText("Submitted")).toBeTruthy();
+    expect(screen.getByText("Cancelled")).toBeTruthy();
     expect(screen.getByText("On hold")).toBeTruthy();
     expect(screen.queryByText("Credit note")).toBeNull();
   });

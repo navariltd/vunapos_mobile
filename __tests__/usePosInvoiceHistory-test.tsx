@@ -84,7 +84,7 @@ describe("usePosInvoiceHistory", () => {
       {
         current_shift: 0,
         customer: "CUST-001",
-        document_type: "Order",
+        document_type: "All Orders",
         from_date: "2026-09-01",
         invoice: "SO-0001",
         page_length: 25,

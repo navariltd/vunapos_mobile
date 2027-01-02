@@ -15,6 +15,10 @@ jest.mock("@/features/pos/components/PosCartButton", () => ({
 }));
 
 const mockItemMount = jest.fn();
+const mockDismissSearchKeyboard = jest.fn();
+jest.mock("@/features/pos/hooks/useCatalogueSearchKeyboard", () => ({
+  useCatalogueSearchKeyboard: () => ({ searchInputRef: { current: null }, dismissAfterAdd: () => mockDismissSearchKeyboard }),
+}));
 const mockItemUnmount = jest.fn();
 const mockToastError = jest.fn();
 const mockToastSuccess = jest.fn();
@@ -338,7 +342,9 @@ describe("PosHomeScreen", () => {
     expect(view.getByText("Adding feedback")).toBeTruthy();
     await fireEvent.press(view.getByText("Card: Milk"));
     expect(add).toHaveBeenCalledTimes(2);
+    expect(mockDismissSearchKeyboard).not.toHaveBeenCalled();
     await act(async () => release(true));
+    expect(mockDismissSearchKeyboard).toHaveBeenCalledTimes(2);
   });
 
   it("ends add feedback after the local edit while still reporting a later pricing rejection", async () => {
@@ -357,6 +363,7 @@ describe("PosHomeScreen", () => {
     expect(screen.getByText("Adding feedback")).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("Adding feedback")).toBeNull());
     await act(() => rejectPricing(new Error("Insufficient stock")));
+    expect(mockDismissSearchKeyboard).not.toHaveBeenCalled();
     expect(mockToastError).toHaveBeenCalledWith("Insufficient stock", { title: "Could not add item" });
   });
 
@@ -708,6 +715,7 @@ describe("PosHomeScreen", () => {
 
     await fireEvent.press(screen.getByText("Card: Vuna shirt"));
     expect(screen.getByText("Variant picker")).toBeTruthy();
+    expect(mockDismissSearchKeyboard).not.toHaveBeenCalled();
     expect(mockUsePosTemplateVariants).toHaveBeenLastCalledWith(
       expect.objectContaining({
         customer: "CUST-001",
@@ -748,6 +756,7 @@ describe("PosHomeScreen", () => {
     );
     await fireEvent.press(screen.getByText("Card: Starter pack"));
     expect(onAddToCart).not.toHaveBeenCalled();
+    expect(mockDismissSearchKeyboard).not.toHaveBeenCalled();
     expect(mockUsePosProductBundle).toHaveBeenLastCalledWith(
       expect.objectContaining({ enabled: true, itemCode: "PACK-001" }),
     );

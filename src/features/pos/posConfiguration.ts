@@ -35,6 +35,7 @@ export function effectivePosConfigurationFingerprint(
       rounding_method: profileData.rounding_method,
       allow_partial_payment: profile.allow_partial_payment,
       allow_credit_sales: profile.allow_credit_sales,
+    lock_sale_type: profile.lock_sale_type,
       auto_allocate_payment_balance: profile.auto_allocate_payment_balance,
       new_item_position: profileData.new_item_position,
       default_sale_type: profile.default_sale_type,

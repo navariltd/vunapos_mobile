@@ -7,6 +7,7 @@ import { getCartLineId } from "../cartLineIdentity";
 import { Text } from "react-native-paper";
 
 import { ClearCartConfirmationDialog } from "@/features/pos/components/ClearCartConfirmationDialog";
+import { SearchSelectionRow, SearchSelectionScreen } from "../components/SearchSelectionScreen";
 import { filterShippingAddresses } from "@/features/pos/shippingAddressSearch";
 import { PosCustomerComboBox } from "@/features/pos/components/PosCustomerComboBox";
 import type { PosCustomerComboBoxHandle } from "@/features/pos/components/PosCustomerComboBox";
@@ -771,7 +772,6 @@ export function PosCartScreen({
     useState(false);
   const [showRequiredFields, setShowRequiredFields] = useState(false);
   const [shippingAddressQuery, setShippingAddressQuery] = useState("");
-  const shippingAddressInputRef = useRef<TextInput>(null);
   const phoneLayout = useWindowDimensions().width < 600;
   const customerComboRef = useRef<PosCustomerComboBoxHandle>(null);
   const [priceListPickerVisible, setPriceListPickerVisible] = useState(false);
@@ -861,96 +861,38 @@ export function PosCartScreen({
               testID="cart-shipping-address-label">
               Shipping address
             </Text>
-            <View
-              testID="cart-shipping-address-input-row"
-              style={[
-                styles.shippingAddressSelector,
-                (isCartBusy || !saleCustomer) && styles.controlDisabled,
-              ]}
-            >
-              <TextInput
-                ref={shippingAddressInputRef}
-                accessibilityLabel="Search shipping addresses"
-                autoCorrect={false}
-                editable={!isCartBusy && Boolean(saleCustomer)}
-                onChangeText={(value) => {
-                  if (selectedShippingAddress) onSelectShippingAddress?.("");
-                  setShippingAddressQuery(value);
-                  setShippingAddressPickerVisible(true);
-                }}
-                onFocus={() => {
-                  setShippingAddressQuery("");
-                  setShippingAddressPickerVisible(true);
-                }}
-                placeholder={saleCustomer ? "Search and select an address" : "Select a customer first"}
-                placeholderTextColor={palette.onSurfaceMuted}
-                selection={shippingAddressPickerVisible ? undefined : { start: 0, end: 0 }}
-                style={[styles.shippingAddressSearchInput, phoneLayout && { fontSize: typography.size.small }]}
-                value={
-                  shippingAddressPickerVisible
-                    ? shippingAddressQuery
-                    : shippingAddressText(selectedShippingAddress) ||
-                      selectedShippingAddress?.address_title ||
-                      selectedShippingAddress?.name ||
-                      ""
-                }
-              />
-              <Pressable
-                accessibilityLabel={
-                  shippingAddressPickerVisible
-                    ? "Close shipping address options"
-                    : "Show shipping address options"
-                }
-                disabled={isCartBusy || !saleCustomer}
-                onPress={() => {
-                  if (shippingAddressPickerVisible) dismissShippingAddressPicker();
-                  else shippingAddressInputRef.current?.focus();
-                }}
-              >
-                <MaterialCommunityIcons
-                  color={palette.onSurfaceMuted}
-                  name={shippingAddressPickerVisible ? "chevron-up" : "chevron-down"}
-                  size={20}
-                />
-              </Pressable>
-            </View>
-            {shippingAddressPickerVisible && saleCustomer ? (
-              <ScrollView
-                contentContainerStyle={styles.shippingAddressOptions}
-                keyboardShouldPersistTaps="always"
-                nestedScrollEnabled
-                style={styles.shippingAddressOptionsList}
-                testID="cart-shipping-address-options"
-              >
-                {matchingShippingAddresses.map((address) => (
-                  <Pressable
-                    accessibilityLabel={`Select shipping address ${address.address_title || address.name}`}
-                    key={address.name}
-                    onPress={() => {
-                      onSelectShippingAddress?.(address.name);
-                      dismissShippingAddressPicker();
-                    }}
-                    style={styles.shippingAddressOption}
-                  >
-                    <Text style={styles.shippingAddressTitle}>
-                      {address.address_title || address.name}
-                    </Text>
-                    <Text style={styles.customerSelectorMeta}>
-                      {shippingAddressText(address)}
-                    </Text>
-                  </Pressable>
-                ))}
-                {!matchingShippingAddresses.length ? (
-                  <Text style={styles.customerSelectorMeta}>
-                    {customerShippingAddressesLoading
-                      ? "Loading shipping addresses…"
-                      : customerShippingAddresses.length
-                        ? "No matching shipping addresses."
-                        : "No saved shipping addresses for this customer."}
-                  </Text>
-                ) : null}
-              </ScrollView>
-            ) : null}
+            <Pressable testID="cart-shipping-address-input-row" accessibilityRole="button"
+              accessibilityLabel="Search shipping addresses" accessibilityState={{ disabled: isCartBusy || !saleCustomer, expanded: shippingAddressPickerVisible }}
+              accessibilityValue={{ text: shippingAddressText(selectedShippingAddress) || selectedShippingAddress?.address_title || selectedShippingAddress?.name || "" }}
+              disabled={isCartBusy || !saleCustomer}
+              onPress={() => { setShippingAddressQuery(""); setShippingAddressPickerVisible(true); }}
+              style={[styles.shippingAddressSelector, (isCartBusy || !saleCustomer) && styles.controlDisabled]}>
+              <Text style={[styles.shippingAddressSearchInput, phoneLayout && { fontSize: typography.size.small },
+                !selectedShippingAddress && { color: palette.onSurfaceMuted }]}>
+                {shippingAddressText(selectedShippingAddress) || selectedShippingAddress?.address_title ||
+                  selectedShippingAddress?.name || (saleCustomer ? "Search and select an address" : "Select a customer first")}
+              </Text>
+              <MaterialCommunityIcons color={palette.onSurfaceMuted} name="chevron-down" size={20} />
+            </Pressable>
+            <SearchSelectionScreen visible={shippingAddressPickerVisible && Boolean(saleCustomer) && !isCartBusy}
+              title="Shipping address" closeLabel="Close shipping address picker" onClose={dismissShippingAddressPicker}
+              scrollTestID="cart-shipping-address-options"
+              search={{ value: shippingAddressQuery, onChange: setShippingAddressQuery, label: "Find shipping address", placeholder: "Search addresses" }}
+              headerAction={shippingAddressName ? <Pressable accessibilityLabel="Clear shipping address" accessibilityRole="button"
+                onPress={() => { onSelectShippingAddress?.(""); dismissShippingAddressPicker(); }}
+                style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: spacing.sm }}>
+                <Text style={{ color: palette.primary }}>Clear</Text>
+              </Pressable> : undefined}>
+              {matchingShippingAddresses.map(address => <SearchSelectionRow key={address.name}
+                accessibilityLabel={`Select shipping address ${address.address_title || address.name}`}
+                label={address.address_title || address.name} description={shippingAddressText(address)}
+                selected={address.name === shippingAddressName}
+                onPress={() => { onSelectShippingAddress?.(address.name); dismissShippingAddressPicker(); }} />)}
+              {!matchingShippingAddresses.length ? <Text style={styles.customerSelectorMeta}>
+                {customerShippingAddressesLoading ? "Loading shipping addresses…" : customerShippingAddresses.length
+                  ? "No matching shipping addresses." : "No saved shipping addresses for this customer."}
+              </Text> : null}
+            </SearchSelectionScreen>
           </View>
           }
           {saleCustomer && customerLoyalty.isLoading ? (
@@ -1432,39 +1374,12 @@ function createStyles(palette: AppPalette, compact = false) {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
   },
-  shippingAddressOptions: { gap: spacing.xs, padding: spacing.xs },
-  shippingAddressOptionsList: {
-    backgroundColor: palette.surfaceContainer,
-    borderColor: palette.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    elevation: 8,
-    left: 0,
-    marginTop: spacing.xs,
-    maxHeight: 240,
-    position: "absolute",
-    right: 0,
-    top: "100%",
-    zIndex: 1,
-  },
   shippingAddressSearchInput: {
     color: palette.onSurface,
     flex: 1,
     fontFamily: typography.fontFamily.regular,
     fontSize: typography.size.body,
     paddingVertical: 0,
-  },
-  shippingAddressOption: {
-    borderColor: palette.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    gap: spacing.xs,
-    padding: spacing.md,
-  },
-  shippingAddressTitle: {
-    color: palette.onSurface,
-    fontFamily: typography.fontFamily.semibold,
-    fontSize: typography.size.body,
   },
   description: {
     color: palette.onSurfaceMuted,

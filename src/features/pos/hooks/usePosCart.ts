@@ -682,7 +682,7 @@ export function usePosCart({
   }
 
   // Unlike the local reset after a completed checkout, an explicit cashier
-  // clear must also clear a restored or materialized server draft.
+  // clear must also delete a restored or materialized server draft.
   async function discardSale(managerPinToken?: string) {
     const draft = sourceInvoiceRef.current ?? holdDraftRef.current;
     if (draft) {
@@ -691,7 +691,12 @@ export function usePosCart({
         invoice_doctype: draft.doctype, invoice_name: draft.name, manager_pin_token: managerPinToken,
       });
     }
-    return clear();
+    const cleared = clear();
+    if (draft && companyUrl && sessionId && posProfile) {
+      // Deletion has succeeded; cache refresh must not report it as failed.
+      await invalidateHeldInvoiceCache({ companyUrl, posProfile, sessionId }).catch(() => undefined);
+    }
+    return cleared;
   }
 
   function clear() {

@@ -588,7 +588,7 @@ export function PosWorkspaceScreen() {
             const label = result.doctype === "Sales Order" ? "Sales order" : "Sales invoice";
             if (result.workflowActionError) {
               toast.warning(
-                `${label} ${result.name} was saved as a draft, but its workflow action failed: ${result.workflowActionError}`,
+                `${label} created. The next action failed: ${result.workflowActionError}`,
                 {
                   title: "Workflow needs attention",
                   dedupeKey: `checkout-workflow:${result.doctype}:${result.name}`,
@@ -600,12 +600,11 @@ export function PosWorkspaceScreen() {
                 dedupeKey: `checkout-queued:${result.doctype}:${result.name}`,
               });
             } else if (result.docstatus === 0) {
-              toast.info(`${label} ${result.name} was saved as a draft.`, {
-                title: "Draft saved",
+              toast.success(`${result.doctype === "Sales Order" ? "Order" : "Invoice"} created successfully.`, {
                 dedupeKey: `checkout-draft:${result.doctype}:${result.name}`,
               });
             } else {
-              toast.success(`${label} ${result.name} submitted successfully.`, {
+              toast.success(`${result.doctype === "Sales Order" ? "Order" : "Invoice"} created successfully.`, {
                 dedupeKey: `checkout-submitted:${result.doctype}:${result.name}`,
               });
             }

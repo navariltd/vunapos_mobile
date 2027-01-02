@@ -6,6 +6,7 @@ import {ToastProvider,useToast} from "@/components/feedback/ToastProvider";
 import {KeyboardAwareFormScroll} from "@/components/layout/KeyboardAwareFormScroll";
 import {useValidationScroll} from "@/components/forms/useValidationScroll";
 import {PosItemSearch} from "@/features/pos/components/PosItemSearch";
+import {useCatalogueSearchKeyboard} from "@/features/pos/hooks/useCatalogueSearchKeyboard";
 import {PosItemCard} from "@/features/pos/components/PosItemCard";
 import {PosItemListRow} from "@/features/pos/components/PosItemListRow";
 import {PosSellingWorkspace} from "@/features/pos/components/PosSellingWorkspace";
@@ -59,13 +60,16 @@ export function ReceiveStockForm({transfer,qty,setQty,units,setUnits,parts,setPa
   const [confirmed,setConfirmed]=useState<Selection|null>(null);
   const [review,setReview]=useState(false),[cart,setCart]=useState(false),[scanning,setScanning]=useState(false),[list,setList]=useState(false);
   const [query,setQuery]=useState("");
+  const {searchInputRef,dismissAfterAdd}=useCatalogueSearchKeyboard();
   const count=rows.filter(row=>!selection.removed[row.name]).length;
   function cancel(){if(busy)return;setCart(false);if(confirmed){setSelection(JSON.parse(JSON.stringify(confirmed)));setReview(true);}else onBack();}
   useEffect(()=>{const sub=BackHandler.addEventListener("hardwareBackPress",()=>{if(busy)return true;if(scanning)setScanning(false);else if(cart)setCart(false);else if(review)onBack();else cancel();return true;});return ()=>sub.remove();});
   function restore(row:TransitItem){
     if(!selection.removed[row.name])return;
+    const dismissSearch=dismissAfterAdd();
     const restored=initial({...transfer,items:[row]},{},{},{});
     setSelection(current=>({qty:{...current.qty,...restored.qty},units:{...current.units,...restored.units},parts:{...current.parts,...restored.parts},removed:{...current.removed,[row.name]:false}}));
+    dismissSearch();
   }
   async function barcode(value:string){
     const matches=rows.filter(row=>row.item_code===value||row.serial_no?.split("\n").includes(value)||row.tracking?.some(part=>part.serial_no===value));
@@ -97,7 +101,7 @@ export function ReceiveStockForm({transfer,qty,setQty,units,setUnits,parts,setPa
       <IconButton icon={list?"view-grid-outline":"format-list-bulleted"} accessibilityLabel={list?"Grid view":"List view"} onPress={()=>setList(!list)}/>
     </View>
     <View style={{flex:1,flexDirection:"row"}}><View style={{flex:1}}>
-      <PosItemSearch compact placeholder="Search items" value={query} onChangeText={setQuery} onSubmit={()=>{if(query.trim())void barcode(query.trim()).then(issue=>{if(issue)toast.error(issue);});}} onScanBarcode={()=>setScanning(true)} scanDisabled={busy}/>
+      <PosItemSearch inputRef={searchInputRef} compact placeholder="Search items" value={query} onChangeText={setQuery} onSubmit={()=>{if(query.trim())void barcode(query.trim()).then(issue=>{if(issue)toast.error(issue);});}} onScanBarcode={()=>setScanning(true)} scanDisabled={busy}/>
       <PosSellingWorkspace data={rows.filter(row=>[row.item_code,row.item_name].some(value=>value.toLowerCase().includes(query.toLowerCase()))).map(row=>({item_code:row.item_code,item_name:rows.filter(other=>other.item_code===row.item_code).length>1?`${row.item_name} · Line ${rows.indexOf(row)+1}`:row.item_name,stock_uom:row.stock_uom,actual_qty:row.remaining_qty,is_stock_item:true,stock_info_disabled:true,source:row}))}
         keyExtractor={item=>item.source.name} columns={list?1:width>=800?3:2} cartItemCount={count} onOpenCart={wide?undefined:()=>setCart(true)} extraData={[list,selection]}
         ListEmptyComponent={<Text style={{padding:16}}>No matching transferred items.</Text>}

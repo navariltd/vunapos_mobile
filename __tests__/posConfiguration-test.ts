@@ -30,6 +30,11 @@ function bootstrap(overrides: Partial<PosBootstrapData> = {}): PosBootstrapData 
 }
 
 describe("POS configuration identity", () => {
+  it("invalidates configuration when the sale-type lock changes", () => {
+    const first = bootstrap();
+    const second = bootstrap({ pos_profile: { ...first.pos_profile, lock_sale_type: true } });
+    expect(effectivePosConfigurationFingerprint(first)).not.toBe(effectivePosConfigurationFingerprint(second));
+  });
   it("ignores server and session verification timestamps", () => {
     const first = bootstrap();
     const second = bootstrap({

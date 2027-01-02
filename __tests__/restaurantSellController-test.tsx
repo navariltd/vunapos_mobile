@@ -99,7 +99,9 @@ describe("restaurant sell controller", () => {
     const { result } = await setup();
     await act(async () => { await result.current.chooseTable({ name: "T4", table_label: "4" }); });
     const last = { ...biryani, is_stock_item: true, actual_qty: 1, stock_uom: "Plate" };
-    await act(async () => { await Promise.all([result.current.addItem(last), result.current.addItem(last)]); });
+    const accepted = jest.fn();
+    await act(async () => { await Promise.all([result.current.addItem(last, undefined, accepted), result.current.addItem(last, undefined, accepted)]); });
+    expect(accepted).toHaveBeenCalledTimes(1);
     expect(mockApi.validateCart).toHaveBeenCalledTimes(1);
     expect(result.current.draft?.unsent[0].qty).toBe(1);
     expect(result.current.error).toContain("Only 1 Plate");

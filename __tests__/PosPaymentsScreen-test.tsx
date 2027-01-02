@@ -392,7 +392,7 @@ describe("PosPaymentsScreen", () => {
     ["Search payment customers", true, false],
     ["Search reconciliation customers", false, true],
   ])(
-    "floats %s results and dismisses them without selecting",
+    "opens full-screen %s results and backs out without selecting",
     async (label, allowReceive, allowReconciliation) => {
       mockUsePosCustomerSearch.mockReturnValue({
         error: null,
@@ -411,21 +411,18 @@ describe("PosPaymentsScreen", () => {
         />,
       );
 
-      expect(screen.queryByTestId("customer-combobox-options")).toBeNull();
-      await fireEvent(screen.getByLabelText(label), "focus");
-      expect(screen.getByTestId("customer-combobox-options")).toBeTruthy();
+      expect(screen.queryByTestId("customer-combobox-results-scroll")).toBeNull();
+      await fireEvent.press(screen.getByLabelText(label));
+      expect(screen.getByTestId("customer-combobox-results-scroll")).toBeTruthy();
       await fireEvent(
-        screen.getByTestId("customer-combobox-options"),
+        screen.getByTestId("customer-combobox-results-scroll"),
         "touchStart",
         { stopPropagation: jest.fn() },
       );
-      expect(screen.getByTestId("customer-combobox-options")).toBeTruthy();
-      await fireEvent(
-        screen.getByRole("tab", { name: allowReceive ? "Receive" : "Reconcile" }),
-        "touchStart",
-      );
-      expect(screen.queryByTestId("customer-combobox-options")).toBeNull();
-      expect(screen.getByLabelText(label).props.value).toBe("");
+      expect(screen.getByTestId("customer-combobox-results-scroll")).toBeTruthy();
+      await fireEvent.press(screen.getByLabelText("Close customer options"));
+      expect(screen.queryByTestId("customer-combobox-results-scroll")).toBeNull();
+      expect(screen.getByLabelText(label).props.accessibilityValue.text).toBe("");
     },
   );
 
@@ -495,10 +492,7 @@ describe("PosPaymentsScreen", () => {
       expect(StyleSheet.flatten(tab.props.style)).toMatchObject({ flex: 1, alignItems: "center" });
     }
     expect(within(screen.getByTestId("payments-scroll-content")).queryByRole("tablist")).toBeNull();
-    await fireEvent(
-      screen.getByLabelText("Search reconciliation customers"),
-      "focus",
-    );
+    await fireEvent.press(screen.getByLabelText("Search reconciliation customers"));
     await fireEvent.press(
       screen.getByRole("button", {
         name: "Select reconciliation customer Example customer",
@@ -596,10 +590,7 @@ describe("PosPaymentsScreen", () => {
     await fireEvent.press(screen.getByText("Apply"));
     expect(screen.getByLabelText("Select payment ACC-PAY-0001")).toBeChecked();
 
-    await fireEvent(
-      screen.getByLabelText("Search reconciliation customers"),
-      "focus",
-    );
+    await fireEvent.press(screen.getByLabelText("Search reconciliation customers"));
     await fireEvent.press(
       screen.getByRole("button", {
         name: "Select reconciliation customer Another customer",
@@ -684,10 +675,7 @@ describe("PosPaymentsScreen", () => {
       />,
     );
 
-    await fireEvent(
-      screen.getByLabelText("Search reconciliation customers"),
-      "focus",
-    );
+    await fireEvent.press(screen.getByLabelText("Search reconciliation customers"));
     await fireEvent.press(
       screen.getByRole("button", {
         name: "Select reconciliation customer Example customer",
@@ -775,8 +763,8 @@ describe("PosPaymentsScreen", () => {
 
     expect(screen.getByRole("tab", { name: "Receive" })).toBeTruthy();
     expect(
-      screen.getByLabelText("Search payment customers").props.editable,
-    ).toBe(true);
+      screen.getByLabelText("Search payment customers").props.accessibilityState.disabled,
+    ).toBe(false);
     expect(screen.queryByRole("button", { name: "Back to POS" })).toBeNull();
     expect(onBackToPos).not.toHaveBeenCalled();
   });
@@ -829,7 +817,7 @@ describe("PosPaymentsScreen", () => {
       />,
     );
 
-    await fireEvent(screen.getByLabelText("Search payment customers"), "focus");
+    await fireEvent.press(screen.getByLabelText("Search payment customers"));
     await fireEvent.press(
       screen.getByRole("button", {
         name: "Select payment customer Example customer",
@@ -924,7 +912,7 @@ describe("PosPaymentsScreen", () => {
       />,
     );
 
-    expect(screen.getByDisplayValue("Example customer")).toBeTruthy();
+    expect(screen.getByLabelText("Search payment customers").props.accessibilityValue.text).toBe("Example customer");
     expect(
       screen.getByRole("button", { name: "Apply payment to SINV-0001" }).props
         .style,
@@ -980,7 +968,7 @@ describe("PosPaymentsScreen", () => {
       />,
     );
 
-    await fireEvent(screen.getByLabelText("Search payment customers"), "focus");
+    await fireEvent.press(screen.getByLabelText("Search payment customers"));
     await fireEvent.press(
       screen.getByRole("button", {
         name: "Select payment customer Example customer",
@@ -1089,7 +1077,7 @@ describe("PosPaymentsScreen", () => {
       />,
     );
 
-    await fireEvent(screen.getByLabelText("Search payment customers"), "focus");
+    await fireEvent.press(screen.getByLabelText("Search payment customers"));
     await fireEvent.press(
       screen.getByRole("button", {
         name: "Select payment customer Example customer",
@@ -1213,7 +1201,7 @@ describe("PosPaymentsScreen", () => {
       />,
     );
 
-    await fireEvent(screen.getByLabelText("Search payment customers"), "focus");
+    await fireEvent.press(screen.getByLabelText("Search payment customers"));
     await fireEvent.press(
       screen.getByRole("button", {
         name: "Select payment customer Example customer",

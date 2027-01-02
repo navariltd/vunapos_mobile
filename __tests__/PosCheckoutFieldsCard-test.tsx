@@ -24,9 +24,25 @@ jest.mock("@/theme/AppearanceProvider", () => ({
   }),
 }));
 
-import { PosCheckoutFieldsCard } from "@/features/pos/components/PosCheckoutFieldsCard";
+import { PosCheckoutFieldsCard, PosCheckoutLinkComboBox } from "@/features/pos/components/PosCheckoutFieldsCard";
 
 describe("PosCheckoutFieldsCard", () => {
+  it("keeps a link value when cancelling full-screen search, and clears only explicitly", async () => {
+    const onChange = jest.fn();
+    const field = { doctype: "Sales Order" as const, fieldname: "custom_mode", fieldtype: "Link" as const, label: "Mode", options: "Mode of Payment" };
+    const screen = await render(<PosCheckoutLinkComboBox field={field} onChange={onChange} value="Cash" />);
+    await fireEvent.press(screen.getByLabelText("Choose Mode"));
+    expect(screen.getByTestId("search-selection-screen").props.presentationStyle).toBe("fullScreen");
+    await fireEvent.changeText(screen.getByLabelText("Search Mode"), "different");
+    expect(onChange).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText("Close Mode options"));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByText("Cash")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Choose Mode"));
+    await fireEvent.press(screen.getByLabelText("Clear Mode"));
+    expect(onChange).toHaveBeenCalledWith("custom_mode", "");
+    expect(screen.queryByLabelText("Search Mode")).toBeNull();
+  });
   afterEach(async () => cleanup());
 
   beforeEach(() => {

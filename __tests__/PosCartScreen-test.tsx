@@ -470,21 +470,21 @@ describe("PosCartScreen", () => {
     );
 
     const addressInput = screen.getByLabelText("Search shipping addresses");
-    expect(addressInput.props.value).toBe("1 Main Street, Nairobi");
+    expect(addressInput.props.accessibilityValue.text).toBe("1 Main Street, Nairobi");
     expect(screen.queryByLabelText("Select shipping address Main shop")).toBeNull();
-    await fireEvent(addressInput, "focus");
+    await fireEvent.press(addressInput);
+    const addressSearch = screen.getByLabelText("Find shipping address");
     expect(screen.getByTestId("cart-shipping-address-options")).toHaveStyle({
-      position: "absolute",
-      top: "100%",
+      flex: 1,
     });
     await fireEvent.changeText(
-      addressInput,
+      addressSearch,
       "unknown place",
     );
     expect(screen.getByText("No matching shipping addresses.")).toBeTruthy();
-    expect(onSelectShippingAddress).toHaveBeenCalledWith("");
+    expect(onSelectShippingAddress).not.toHaveBeenCalled();
     await fireEvent.changeText(
-      addressInput,
+      addressSearch,
       "market road",
     );
     expect(
@@ -499,7 +499,7 @@ describe("PosCartScreen", () => {
     expect(screen.queryByLabelText("Close shipping address picker")).toBeNull();
   });
 
-  it("dismisses customer and shipping options on an outside cart touch without changing the sale", async () => {
+  it("backs out of full-screen address selection without changing the sale", async () => {
     const onSelectShippingAddress = jest.fn();
     const screen = await render(
       <PosCartScreen
@@ -527,17 +527,16 @@ describe("PosCartScreen", () => {
       />,
     );
 
-    await fireEvent(screen.getByLabelText("Search shipping addresses"), "focus");
+    await fireEvent.press(screen.getByLabelText("Search shipping addresses"));
     expect(screen.getByTestId("cart-shipping-address-options")).toBeTruthy();
-    await fireEvent(screen.getByTestId("cart-footer"), "touchStart");
+    await fireEvent.press(screen.getByLabelText("Close shipping address picker"));
     expect(screen.queryByTestId("cart-shipping-address-options")).toBeNull();
-    expect(mockDismissCartCustomerOptions).toHaveBeenCalled();
     expect(onSelectShippingAddress).not.toHaveBeenCalled();
     expect(onSelectSaleCustomer).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Search shipping addresses").props.value).toBe("1 Main Street");
+    expect(screen.getByLabelText("Search shipping addresses").props.accessibilityValue.text).toBe("1 Main Street");
   });
 
-  it("shows a long selected shipping address from its beginning without constraining search typing", async () => {
+  it("keeps a long address readable and unchanged while searching", async () => {
     const address = "The first words of a very long delivery address, Warehouse Road, Industrial Area, Nairobi";
     const screen = await render(
       <PosCartScreen
@@ -565,15 +564,14 @@ describe("PosCartScreen", () => {
     );
 
     const addressInput = screen.getByLabelText("Search shipping addresses");
-    expect(addressInput.props.value).toBe(address);
-    expect(addressInput.props.selection).toEqual({ start: 0, end: 0 });
-
-    await fireEvent(addressInput, "focus");
-    expect(addressInput.props.value).toBe("");
-    expect(addressInput.props.selection).toBeUndefined();
-    await fireEvent.changeText(addressInput, "warehouse");
-    expect(addressInput.props.value).toBe("warehouse");
-    expect(addressInput.props.selection).toBeUndefined();
+    expect(addressInput.props.accessibilityValue.text).toBe(address);
+    await fireEvent.press(addressInput);
+    const search = screen.getByLabelText("Find shipping address");
+    expect(search.props.value).toBe("");
+    await fireEvent.changeText(search, "warehouse");
+    expect(screen.getByLabelText("Find shipping address").props.value).toBe("warehouse");
+    await fireEvent.press(screen.getByLabelText("Close shipping address picker"));
+    expect(screen.getByLabelText("Search shipping addresses").props.accessibilityValue.text).toBe(address);
   });
 
   it("requires a customer but permits checkout without a shipping address", async () => {
@@ -618,7 +616,7 @@ describe("PosCartScreen", () => {
     await fireEvent.press(screen.getByLabelText("Checkout"));
     expect(onCheckout).toHaveBeenCalledTimes(1);
 
-    await fireEvent(screen.getByLabelText("Search shipping addresses"), "focus");
+    await fireEvent.press(screen.getByLabelText("Search shipping addresses"));
     await fireEvent.press(screen.getByLabelText("Select shipping address ADDR-001"));
     expect(onSelectShippingAddress).toHaveBeenCalledWith("ADDR-001");
     await screen.rerender(<PosCartScreen {...props} requiresCustomer={false} saleCustomer={customer} shippingAddressName="ADDR-001" />);
@@ -943,7 +941,7 @@ describe("PosCartScreen", () => {
     await fireEvent.press(checkoutButton);
     expect(onCheckout).not.toHaveBeenCalled();
     expect(screen.getByTestId("customer-combobox-input-row")).toHaveStyle({ borderColor: lightPalette.error });
-    expect(screen.getByLabelText("Search shipping addresses").props.editable).toBe(false);
+    expect(screen.getByLabelText("Search shipping addresses").props.accessibilityState.disabled).toBe(true);
     expect(screen.getByText("Select a customer above.")).toBeTruthy();
   });
 

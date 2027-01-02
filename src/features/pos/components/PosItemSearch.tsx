@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import type { Ref } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { useSellingPalette } from "@/theme/useSellingPalette";
@@ -6,6 +7,7 @@ import { radii, spacing, typography } from "@/theme/tokens";
 import { ItemGroupSelector, type ItemGroupFilter } from "./ItemGroupSelector";
 
 type PosItemSearchProps = {
+  inputRef?: Ref<TextInput>;
   itemGroupFilter?: ItemGroupFilter;
   compact?: boolean;
   onChangeText: (value: string) => void;
@@ -18,6 +20,7 @@ type PosItemSearchProps = {
 };
 
 export function PosItemSearch({
+  inputRef,
   itemGroupFilter,
   compact = false,
   onChangeText,
@@ -53,6 +56,7 @@ export function PosItemSearch({
           size={20}
         />
         <TextInput
+          ref={inputRef}
           accessibilityLabel="Search items"
           autoCapitalize="none"
           autoCorrect={false}

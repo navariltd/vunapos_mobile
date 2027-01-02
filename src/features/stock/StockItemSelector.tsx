@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useStockCatalogue } from "./useStockCatalogue";
+import { useCatalogueSearchKeyboard } from "@/features/pos/hooks/useCatalogueSearchKeyboard";
 import { BackHandler, View, useWindowDimensions } from "react-native";
 import { Button, IconButton, Text } from "react-native-paper";
 import { useAppSession } from "@/features/auth/AppSessionProvider";
@@ -25,6 +26,7 @@ export function StockItemSelector({ title, warehouse, request, inward, initial, 
 }) {
   const [rows, update] = useState<Line[]>(()=>JSON.parse(JSON.stringify(initial)));
   const [query, search] = useState("");
+  const { searchInputRef, dismissAfterAdd } = useCatalogueSearchKeyboard();
   const [error, fail] = useState("");
   const [cart, showCart] = useState(false), [scanning, scan] = useState(false);
   const [list, showList] = useState(false), [active, activate] = useState<string|null>(null);
@@ -51,8 +53,9 @@ export function StockItemSelector({ title, warehouse, request, inward, initial, 
     const existing=rows.find(row=>code(row.item)===code(item));
     if(existing && existing.uom!==unit)return "This item is already listed in another unit. Edit its row instead.";
     if(single && rows.length && !existing)return "Choose one finished item.";
+    const dismissSearch = dismissAfterAdd();
     update(current=>existing?current.map(row=>code(row.item)===code(item)?{...row,qty:String(Number(row.qty)+1),tracking:undefined}:row):[...current,{item,uom:unit,qty:"1",rate:""}]);
-    fail("");return null;
+    fail("");dismissSearch();return null;
   }
   async function barcode(value:string) {
     if(lock.current)return "Please wait for the current scan.";
@@ -92,7 +95,7 @@ export function StockItemSelector({ title, warehouse, request, inward, initial, 
     </View>
     <View style={{flex:1,flexDirection:"row"}}>
       <View style={{flex:1}}>
-        <PosItemSearch compact value={query} onChangeText={search} onSubmit={()=>{if(query.trim())void barcode(query.trim()).then(error=>fail(error||""));}} onScanBarcode={()=>scan(true)} scanDisabled={busy}/>
+        <PosItemSearch inputRef={searchInputRef} compact value={query} onChangeText={search} onSubmit={()=>{if(query.trim())void barcode(query.trim()).then(error=>fail(error||""));}} onScanBarcode={()=>scan(true)} scanDisabled={busy}/>
         {error && !cart && <Text accessibilityRole="alert" style={{color:palette.error,padding:spacing.sm}}>{error}</Text>}
         <PosSellingWorkspace data={items.map(item=>({...item,item_code:code(item),is_stock_item:true}))}
           columns={list?1:width>=800?3:2} cartItemCount={rows.length} onOpenCart={wide?undefined:()=>showCart(true)} extraData={[busy,list]}

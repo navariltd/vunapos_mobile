@@ -42,6 +42,7 @@ const orderStatusOptions: {
 }[] = [
   { label: "All statuses", value: "" },
   { label: "Draft", value: "Draft" },
+  { label: "Submitted", value: "Submitted" },
   { label: "To deliver and bill", value: "To Deliver and Bill" },
   { label: "To deliver", value: "To Deliver" },
   { label: "To bill", value: "To Bill" },

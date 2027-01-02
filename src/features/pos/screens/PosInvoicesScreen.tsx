@@ -45,6 +45,13 @@ const initialFilters: PosInvoiceHistoryFilters = {
   toDate: "",
 };
 
+/** Migrate a previously selected Draft Orders tab without losing its search. */
+function normalizeOrderFilters(filters: PosInvoiceHistoryFilters): PosInvoiceHistoryFilters {
+  return filters.documentType === "Draft Order"
+    ? { ...filters, documentType: "Order", status: filters.status || "Draft" }
+    : filters;
+}
+
 function formatPostedAt(row: PosInvoiceHistoryRow) {
   const date = row.posting_date
     ? row.posting_date.slice(0, 10).split("-").reverse().join("/")
@@ -162,7 +169,7 @@ function HistorySummaryDialog({
               value={String(summary.invoice_count)}
             />
             <SummaryCard
-              label="Gross sales"
+              label={documentLabel === "Orders" ? "Submitted total" : "Gross sales"}
               value={formatCurrency(summary.gross_sales)}
             />
             <SummaryCard
@@ -228,7 +235,7 @@ export function PosInvoicesScreen({
   const styles = createStyles(palette);
   const [activeTab, setActiveTab] = useState<"history" | "held" | "queue">(initialTab === "held" ? "held" : initialViewState?.tab ?? initialTab);
   const [filters, setFilters] =
-    useState<PosInvoiceHistoryFilters>(initialViewState?.filters ?? initialFilters);
+    useState<PosInvoiceHistoryFilters>(() => normalizeOrderFilters(initialViewState?.filters ?? initialFilters));
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [summaryVisible, setSummaryVisible] = useState(false);
   const [draftFilters, setDraftFilters] =
@@ -262,9 +269,9 @@ export function PosInvoicesScreen({
   ) {
     if (lockedOrderType === "Invoice") return "Invoice";
     if (lockedOrderType === "Order") {
-      return documentType === "Draft Order" ? "Draft Order" : "Order";
+      return "Order";
     }
-    return documentType;
+    return documentType === "Draft Order" ? "Order" : documentType;
   }
   const historyFilters =
     filters.documentType === allowedDocumentType(filters.documentType)
@@ -417,10 +424,10 @@ export function PosInvoicesScreen({
     historyFilters.documentType === "Invoice" ? "Invoices" : "Orders";
   const canViewSummary =
     historyFilters.documentType === "Invoice" ||
-    historyFilters.documentType === "Order";
+    (historyFilters.documentType === "Order" && historyFilters.status !== "Draft");
   const showInvoiceTabs = lockedOrderType !== "Order";
   const showOrderTabs = lockedOrderType !== "Invoice";
-  const selectedTabLabel = visibleActiveTab === "queue" ? "Checkout Queue" : visibleActiveTab === "held" ? "Draft Invoices" : historyFilters.documentType === "Order" ? "Sales Orders" : historyFilters.documentType === "Draft Order" ? "Draft Orders" : "Sales Invoices";
+  const selectedTabLabel = visibleActiveTab === "queue" ? "Checkout Queue" : visibleActiveTab === "held" ? "Draft Invoices" : historyFilters.documentType === "Order" ? "Sales Orders" : "Sales Invoices";
   const [searchVisibility, setSearchVisibility] = useState({ tab: "", visible: true });
   const [searchHeight, setSearchHeight] = useState(52);
   const searchFocused = useRef(false);
@@ -436,12 +443,13 @@ export function PosInvoicesScreen({
   const showSearch = width >= 768 || filterSheetVisible || searchVisibility.tab !== selectedTabLabel || searchVisibility.visible;
   const tabs = <ScrollableTabs testID="sales-document-tabs" active={selectedTabLabel} tabs={[
     ...(showInvoiceTabs ? [{id:"Sales Invoices",label:"Sales Invoices"}, ...(onRestoreHeld ? [{id:"Draft Invoices",label:"Draft Invoices"}] : [])] : []),
-    ...(showOrderTabs ? [{id:"Sales Orders",label:"Sales Orders"},{id:"Draft Orders",label:"Draft Orders"}] : []),
+    ...(showOrderTabs ? [{id:"Sales Orders",label:"Sales Orders"}] : []),
     {id:"Checkout Queue",label:"Checkout Queue"},
   ]} onSelect={label => {
+    if (label === selectedTabLabel) return;
     if(label==="Checkout Queue") setActiveTab("queue");
     else if(label==="Draft Invoices") setActiveTab("held");
-    else { setActiveTab("history"); updateFilter("documentType",label==="Sales Orders"?"Order":label==="Draft Orders"?"Draft Order":"Invoice"); }
+    else { setActiveTab("history"); updateFilter("documentType",label==="Sales Orders"?"Order":"Invoice"); }
   }}/>;
 
   const searchControls = <View testID="sales-search-controls"
@@ -657,14 +665,12 @@ export function PosInvoicesScreen({
                 Sales history
               </Text>
               {historyFilters.documentType !== "Invoice" ? <Text style={styles.subtitle}>
-                {historyFilters.documentType === "Draft Order"
-                  ? "Review Sales Orders awaiting workflow approval."
-                  : "Review completed sales from this POS workspace."}
+                Review draft, submitted and cancelled Sales Orders.
               </Text> : null}
             </View> : null}
             {history.data ? <View style={styles.filterActionRow}>
               <Text style={styles.filterSummary}>{history.data.summary.invoice_count} {summaryDocumentLabel.toLowerCase()}</Text>
-              {canViewSummary ? <Pressable accessibilityLabel="View sales summary" onPress={() => setSummaryVisible(true)} style={{ flexDirection: "row", gap: spacing.xs, alignItems: "center", minHeight: 44, maxWidth: "70%" }}><Text style={{ color: palette.onSurface, fontFamily: typography.fontFamily.medium, fontVariant: ["tabular-nums"], flexShrink: 1 }}>{formatCurrency(history.data.summary.gross_sales)}</Text><MaterialCommunityIcons name="chevron-down" size={16} color={palette.onSurfaceMuted}/></Pressable> : null}
+              {canViewSummary ? <Pressable accessibilityLabel="View sales summary" onPress={() => setSummaryVisible(true)} style={{ flexDirection: "row", gap: spacing.xs, alignItems: "center", minHeight: 44, maxWidth: "70%" }}>{historyFilters.documentType === "Order" ? <Text style={{ color: palette.onSurfaceMuted, fontSize: typography.size.tiny }}>Submitted total</Text> : null}<Text style={{ color: palette.onSurface, fontFamily: typography.fontFamily.medium, fontVariant: ["tabular-nums"], flexShrink: 1 }}>{formatCurrency(history.data.summary.gross_sales)}</Text><MaterialCommunityIcons name="chevron-down" size={16} color={palette.onSurfaceMuted}/></Pressable> : null}
             </View> : null}
 
             {historyError ? (
@@ -685,8 +691,7 @@ export function PosInvoicesScreen({
           {index === 0 || formatDateGroup(item.postedAt) !== formatDateGroup(invoiceRows[index - 1].postedAt) ? <Text style={{ marginTop: index ? spacing.md : 0, marginBottom: spacing.xs, backgroundColor: palette.surfaceContainer, color: palette.onSurfaceMuted, borderRadius: radii.sm, padding: spacing.sm, fontSize: 12 }}>{formatDateGroup(item.postedAt)}</Text> : null}
           <PosInvoiceListItem compactInvoice
             compactSalesOrder={
-              historyFilters.documentType === "Order" ||
-              historyFilters.documentType === "Draft Order"
+              historyFilters.documentType === "Order"
             }
             currencyPrecision={currencyPrecision}
             invoice={item}

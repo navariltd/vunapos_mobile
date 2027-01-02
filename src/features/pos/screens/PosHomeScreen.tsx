@@ -16,6 +16,7 @@ import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScan
 import { receiptPin } from "../receiptPin";
 import { PosItemCard } from "@/features/pos/components/PosItemCard";
 import { useCatalogueAddFeedback } from "../hooks/useCatalogueAddFeedback";
+import { useCatalogueSearchKeyboard } from "../hooks/useCatalogueSearchKeyboard";
 import { PosItemListRow } from "@/features/pos/components/PosItemListRow";
 import { PosItemSearch } from "@/features/pos/components/PosItemSearch";
 import { PosProductBundleSheet } from "@/features/pos/components/PosProductBundleSheet";
@@ -103,6 +104,7 @@ export function PosHomeScreen({
   const [barcodeScannerVisible, setBarcodeScannerVisible] = useState(false);
   const [pendingItemCode, setPendingItemCode] = useState<string | null>(null);
   const latestAdd = useRef(0);
+  const { searchInputRef, dismissAfterAdd } = useCatalogueSearchKeyboard();
   const { counts: addFeedback, begin: beginAddFeedback } = useCatalogueAddFeedback();
   const [addError, setAddError] = useState<string | null>(null);
   const [variantTemplate, setVariantTemplate] =
@@ -246,12 +248,14 @@ export function PosHomeScreen({
       }
       const outOfStock = isOutOfStock(item);
       if (outOfStock) return false;
+      const dismissSearch = dismissAfterAdd();
 
       setAddError(null);
       const attempt = ++latestAdd.current;
       const finishFeedback = beginAddFeedback(item.item_code);
       try {
         const added = await onAddToCart(item, currency, finishFeedback);
+        if (added !== false) dismissSearch();
         if (attempt !== latestAdd.current) return added !== false;
         if (added === false) {
           const message = `Could not add ${item.item_name}. Please try again.`;
@@ -281,7 +285,7 @@ export function PosHomeScreen({
         finishFeedback();
       }
     },
-    [beginAddFeedback, currency, isOutOfStock, onAddToCart, toast],
+    [beginAddFeedback, currency, dismissAfterAdd, isOutOfStock, onAddToCart, toast],
   );
 
   useEffect(() => {
@@ -468,6 +472,7 @@ export function PosHomeScreen({
               </View>
             ) : null}
             <PosItemSearch
+              inputRef={searchInputRef}
               compact={windowWidth < 600}
               placeholder={windowWidth < 600 ? "Search items" : undefined}
               onChangeText={setSearchQuery}

@@ -1,10 +1,10 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefCallback } from "react";
 import {
   Modal,
+  Keyboard,
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   TextInput,
@@ -14,6 +14,7 @@ import { Text } from "react-native-paper";
 
 import { PosCheckoutFieldDefinition } from "@/features/pos/types";
 import { useCheckoutLinkOptions } from "@/features/pos/hooks/useCheckoutLinkOptions";
+import { SearchSelectionRow, SearchSelectionScreen } from "./SearchSelectionScreen";
 import { PosCheckoutAttachmentField } from "./PosCheckoutAttachmentField";
 import { useLinkOptionLoader, type LinkOptionLoader } from "@/features/pos/hooks/useLinkOptionLoader";
 import { useAppearance } from "@/theme/AppearanceProvider";
@@ -25,6 +26,8 @@ type Props = {
   disabled?: boolean;
   fields?: PosCheckoutFieldDefinition[];
   invalidFieldname?: string;
+  validationAttempted?: boolean;
+  fieldRef?: (fieldname: string) => RefCallback<View>;
   onChange: (fieldname: string, value: string) => void;
   transactionDoctype: PosCheckoutFieldDefinition["doctype"];
   values: PosCheckoutFieldValues;
@@ -55,6 +58,8 @@ export function PosCheckoutFieldsCard({
   disabled,
   fields,
   invalidFieldname,
+  validationAttempted,
+  fieldRef,
   onChange,
   transactionDoctype,
   values,
@@ -101,11 +106,15 @@ export function PosCheckoutFieldsCard({
         const isSelect = field.fieldtype === "Select";
         const isLongText = field.fieldtype === "Long Text";
         const isLink = field.fieldtype === "Link";
-        const hasRequiredError = invalidFieldname === field.fieldname;
+        const missing = isCheck ? value !== "1" && value !== "true" : !value.trim();
+        const hasRequiredError = invalidFieldname === field.fieldname ||
+          Boolean(validationAttempted && field.required && missing);
 
         return (
           <View
             key={`${field.doctype}-${field.fieldname}`}
+            ref={fieldRef?.(field.fieldname)}
+            collapsable={false}
             style={styles.field}
           >
             {isCheck ? (
@@ -137,7 +146,7 @@ export function PosCheckoutFieldsCard({
                   />
                 </View>
                 {hasRequiredError ? (
-                  <Text style={styles.errorText}>This field is required.</Text>
+                  <Text accessibilityRole="alert" style={styles.errorText}>This field is required.</Text>
                 ) : null}
               </>
             ) : (
@@ -189,7 +198,7 @@ export function PosCheckoutFieldsCard({
                     />
                   </Pressable>
                 ) : field.fieldtype === "Attach" || field.fieldtype === "Attach Image" ? (
-                  <PosCheckoutAttachmentField field={field} value={value} disabled={disabled}
+                  <PosCheckoutAttachmentField field={field} value={value} disabled={disabled} invalid={hasRequiredError}
                     onChange={nextValue=>onChange(field.fieldname,nextValue)}/>
                 ) : isLink ? (
                   <PosCheckoutLinkComboBox
@@ -225,7 +234,7 @@ export function PosCheckoutFieldsCard({
                   <Text style={styles.fieldHelp}>{field.help_text}</Text>
                 ) : null}
                 {hasRequiredError ? (
-                  <Text style={styles.errorText}>This field is required.</Text>
+                  <Text accessibilityRole="alert" style={styles.errorText}>This field is required.</Text>
                 ) : null}
               </>
             )}
@@ -316,7 +325,7 @@ export function PosCheckoutLinkComboBox({
   const [isVisible, setIsVisible] = useState(false);
   const [query, setQuery] = useState("");
   const checkoutSearch = useCheckoutLinkOptions(
-    isVisible && !loadOptions ? field : undefined,
+    isVisible && !disabled && !loadOptions && field.fieldtype !== "Select" ? field : undefined,
     query,
     filters,
   );
@@ -326,6 +335,7 @@ export function PosCheckoutLinkComboBox({
   function dismiss() {
     setIsVisible(false);
     setQuery("");
+    Keyboard.dismiss();
   }
   const choices = field.fieldtype === "Select"
     ? (field.options || "").split("\n").filter(v => v && v.toLowerCase().includes(query.toLowerCase())).map(value => ({value,label:value}))
@@ -335,6 +345,8 @@ export function PosCheckoutLinkComboBox({
     <>
       <Pressable
         accessibilityLabel={`Choose ${field.label}`}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: Boolean(disabled), expanded: isVisible && !disabled }}
         disabled={disabled}
         onPress={() => setIsVisible(true)}
         style={[
@@ -353,86 +365,24 @@ export function PosCheckoutLinkComboBox({
         />
       </Pressable>
 
-      <Modal
-        animationType="fade"
-        onRequestClose={dismiss}
-        transparent
-        visible={isVisible}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            accessibilityLabel={`Dismiss ${field.label} options`}
-            onPress={dismiss}
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={styles.modalCard}>
-            <View style={styles.comboHeader}>
-              <Text style={styles.modalTitle}>Select {field.label}</Text>
-              <Pressable
-                accessibilityLabel={`Close ${field.label} options`}
-                onPress={dismiss}
-                style={styles.comboCloseButton}
-              >
-                <MaterialCommunityIcons
-                  color={palette.onSurface}
-                  name="close"
-                  size={20}
-                />
-              </Pressable>
-            </View>
-            <TextInput
-              accessibilityLabel={`Search ${field.label}`}
-              autoFocus
-              onChangeText={setQuery}
-              placeholder={field.placeholder || `Search ${field.label}`}
-              placeholderTextColor={palette.onSurfaceMuted}
-              style={styles.input}
-              value={query}
-            />
-            {linkSearch.isLoading ? (
-              <Text style={styles.fieldHelp}>Searching…</Text>
-            ) : linkSearch.error ? (
-              <View><Text style={styles.errorText}>{linkSearch.error}</Text>
-                <Pressable accessibilityRole="button" onPress={linkSearch.retry} style={styles.option}><Text style={styles.optionLabel}>Retry search</Text></Pressable>
-              </View>
-            ) : choices.length ? (
-              <ScrollView
-                keyboardShouldPersistTaps="handled"
-                nestedScrollEnabled
-                style={styles.comboResultsScroll}
-              >
-                {choices.map((option) => (
-                  <Pressable
-                  accessibilityLabel={`Select ${option.label}`}
-                  key={option.value}
-                    onPress={() => {
-                      onChange(field.fieldname, option.value);
-                      dismiss();
-                    }}
-                    style={styles.option}
-                  >
-                    <Text style={styles.optionLabel}>{option.label}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            ) : (
-              <Text style={styles.fieldHelp}>No matching records.</Text>
-            )}
-            {value ? (
-              <Pressable
-                accessibilityLabel={`Clear ${field.label}`}
-                onPress={() => {
-                  onChange(field.fieldname, "");
-                  dismiss();
-                }}
-                style={styles.cancelButton}
-              >
-                <Text style={styles.cancelButtonLabel}>Clear selection</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-      </Modal>
+      <SearchSelectionScreen visible={isVisible && !disabled} title={`Select ${field.label}`}
+        closeLabel={`Close ${field.label} options`} onClose={dismiss}
+        search={{ value: query, onChange: setQuery, label: `Search ${field.label}`,
+          placeholder: field.placeholder || `Search ${field.label}` }}
+        headerAction={value ? <Pressable accessibilityRole="button" accessibilityLabel={`Clear ${field.label}`}
+          onPress={() => { onChange(field.fieldname, ""); dismiss(); }}
+          style={styles.comboCloseButton}><Text style={styles.optionLabel}>Clear</Text></Pressable> : undefined}>
+        {field.fieldtype !== "Select" && linkSearch.isLoading ? <Text style={styles.fieldHelp}>Searching…</Text>
+          : field.fieldtype !== "Select" && linkSearch.error ? <View>
+            <Text accessibilityRole="alert" style={styles.errorText}>{linkSearch.error}</Text>
+            <Pressable accessibilityRole="button" onPress={linkSearch.retry} style={styles.option}>
+              <Text style={styles.optionLabel}>Retry search</Text>
+            </Pressable>
+          </View> : choices.length ? choices.map(option => <SearchSelectionRow key={option.value}
+            label={option.label} description={option.label !== option.value ? option.value : undefined}
+            selected={option.value === value} onPress={() => { onChange(field.fieldname, option.value); dismiss(); }} />)
+          : <Text style={styles.fieldHelp}>No matching records.</Text>}
+      </SearchSelectionScreen>
     </>
   );
 }
@@ -467,13 +417,7 @@ function createStyles(palette: AppPalette) {
   },
   checkRow: { alignItems: "center", flexDirection: "row", gap: spacing.md },
   checkText: { flex: 1, gap: spacing.xs },
-  comboCloseButton: { padding: spacing.xs },
-  comboHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  comboResultsScroll: { maxHeight: 256 },
+  comboCloseButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center", padding: spacing.xs },
   disabled: { opacity: 0.55 },
   errorText: {
     color: palette.error,

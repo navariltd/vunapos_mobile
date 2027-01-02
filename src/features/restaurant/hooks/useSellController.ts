@@ -247,7 +247,7 @@ export function useSellController({
       });
   };
 
-  const addItem = async (item: MenuItemDTO, modifiers?: SelectedModifier[]) => {
+  const addItem = async (item: MenuItemDTO, modifiers?: SelectedModifier[], onAdded?: () => void) => {
     if (session && session.status !== "Open") return;
     const current = activeDraftFor(draftStore.getState().draft, sessionName, posProfile);
     if (!current || current.placement || inFlight.current || pendingRemoval.current) return;
@@ -301,7 +301,7 @@ export function useSellController({
           return { ...next, unsent: [next.unsent[next.unsent.length - 1], ...next.unsent.slice(0, -1)] };
         }
         return next;
-      }, settle);
+      }, () => { settle(); onAdded?.(); });
     } catch {
       /* checkedEdit reports the server's actionable error. */
     } finally {

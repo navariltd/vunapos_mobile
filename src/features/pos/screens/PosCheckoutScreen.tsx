@@ -1,4 +1,5 @@
 import { MobileField } from "@/components/forms/MobileField";
+import { useValidationScroll } from "@/components/forms/useValidationScroll";
 import { CheckoutPaymentControl } from "@/features/pos/components/CheckoutPaymentControl";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -307,6 +308,9 @@ export function PosCheckoutScreen({
   );
   const [validationError, setValidationError] = useState<string | null>(null);
   const [invalidCheckoutField, setInvalidCheckoutField] = useState<string>();
+  const [validationAttempted, setValidationAttempted] = useState(false);
+  const { scrollRef, targetRef, reveal } = useValidationScroll();
+  const referenceInputs = useRef<Record<string, TextInput | null>>({});
   const submissionInProgressRef = useRef(false);
   const [isHolding, setIsHolding] = useState(false);
   const [holdError, setHoldError] = useState<string | null>(null);
@@ -663,6 +667,13 @@ export function PosCheckoutScreen({
       : deliveryDate >= today() && canSubmitPayment),
   );
   const paidAmount = allocation.allocatedMinor / currencyScale(precision);
+  const invalidDueDate = isCreditSale && (!dueDate || dueDate < postingDate);
+  const invalidDeliveryDate = !isInvoice && (!deliveryDate || deliveryDate < today());
+  // Permit field validation, never an unchecked submission.
+  const canRevealMissingField = Boolean(requiredCheckoutField || hasMissingPaymentReference || invalidDueDate || invalidDeliveryDate);
+  const submitDisabled = validationPending || checkout.isSubmitting || clearing || isHolding ||
+    isApplyingDeliveryCharge || isApplyingLoyalty || !items.length ||
+    pendingAttachmentUploads > 0 || (!isReadyToSubmit && !canRevealMissingField);
   const checkoutBalanceAmount = Math.abs(
     allocation.remainingMinor / currencyScale(precision),
   );
@@ -983,6 +994,7 @@ export function PosCheckoutScreen({
   }
 
   function setPaymentReferenceNo(mode: string, referenceNo: string) {
+    setValidationError(null);
     setPaymentReferences((current) => ({
       ...current,
       [mode]: {
@@ -1000,7 +1012,7 @@ export function PosCheckoutScreen({
   }
 
   function setSaleType(nextCreditSale: boolean) {
-    if (checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking ||
+    if (profile?.lock_sale_type || checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking ||
         (nextCreditSale && hasProtectedGatewayPayment)) return;
     setIsCreditSale(nextCreditSale);
     setPaymentAmounts(
@@ -1104,6 +1116,8 @@ export function PosCheckoutScreen({
   function requestSubmit() {
     if (getPendingCheckoutUploads()) return;
     if (submissionInProgressRef.current || checkout.isSubmitting || clearingRef.current) return;
+    if (validationPending || isHolding || isApplyingDeliveryCharge || isApplyingLoyalty || !items.length) return;
+    setValidationAttempted(true);
     setValidationError(null);
     checkout.clearError();
     if (!transactionAvailable) {
@@ -1118,11 +1132,13 @@ export function PosCheckoutScreen({
     }
     if (profile.shipping_address_required?.[transactionDoctype] && !shippingAddressName) {
       setValidationError("This customer needs an address before you can continue. Add a primary address to the customer, or ask your manager to add one.");
+      reveal("shipping");
       return;
     }
     if (requiredCheckoutField) {
       // Address selection is handled in the cart, not the additional fields.
       setInvalidCheckoutField(requiredCheckoutField.fieldname);
+      reveal(`field:${requiredCheckoutField.fieldname}`);
       setValidationError(
         `${requiredCheckoutField.label} is required before checkout.`,
       );
@@ -1136,6 +1152,7 @@ export function PosCheckoutScreen({
     }
     if (isCreditSale && !dueDate) {
       setValidationError("Select a due date for this credit sale.");
+      reveal("due-date");
       return;
     }
     if (isCreditSale && (allocation.allocatedMinor !== 0 || hasProtectedGatewayPayment)) {
@@ -1143,12 +1160,14 @@ export function PosCheckoutScreen({
       return;
     }
     if (isCreditSale && dueDate < postingDate) {
+      reveal("due-date");
       setValidationError(
         "The credit sale due date cannot be before the posting date.",
       );
       return;
     }
-    if (!isInvoice && deliveryDate < today()) {
+    if (!isInvoice && (!deliveryDate || deliveryDate < today())) {
+      reveal("delivery-date");
       setValidationError(
         "The Sales Order delivery date cannot be before today.",
       );
@@ -1177,6 +1196,8 @@ export function PosCheckoutScreen({
       return;
     }
     if (hasMissingPaymentReference) {
+      reveal(`reference:${missingReferenceMode}`);
+      referenceInputs.current[missingReferenceMode!]?.focus();
       setValidationError(
         `Enter the transaction reference for ${missingReferenceMode}.`,
       );
@@ -1485,6 +1506,7 @@ export function PosCheckoutScreen({
       </PosFixedPageHeader>
       <View style={styles.checkoutColumns}>
       <KeyboardAwareFormScroll
+        ref={scrollRef}
         bottomOffset={footerHeight + spacing.sm}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -1507,41 +1529,30 @@ export function PosCheckoutScreen({
             {preview.error || "Confirming prices and stock… Payment actions will be available when validation finishes."}
           </Text>
         ) : null}
+        {validationAttempted && profile?.shipping_address_required?.[transactionDoctype] && !shippingAddressName ? (
+          <View ref={targetRef("shipping")} collapsable={false} style={{ gap: spacing.xs }}>
+            <Text accessibilityRole="alert" style={styles.errorText}>Add a primary address to this customer, or ask your manager to add one.</Text>
+            {profile.show_shipping_address ? <Pressable accessibilityRole="button" disabled={exitBlocked} onPress={onBack} style={styles.datePickerButton}>
+              <Text style={{ color: palette.primary }}>Choose address in cart</Text>
+            </Pressable> : null}
+          </View>
+        ) : null}
         {sourceInvoice ? (
           <Text style={styles.restoredDraftHint}>
             {isEditingWorkflowDraft
-              ? `Editing ${submissionLabel} ${sourceInvoice.name}. Saving changes keeps its current workflow state. Use Actions on the saved document to move it forward.`
+              ? `Editing ${submissionLabel} ${sourceInvoice.name}.`
               : `Continuing draft ${submissionLabel} ${sourceInvoice.name}. Your cart will be saved to this document before checkout.`}
           </Text>
         ) : null}
 
-        {activeWorkflow ? (
-          <View style={styles.workflowCard}>
-            <MaterialCommunityIcons
-              color={palette.primary}
-              name="source-branch"
-              size={20}
-            />
-            <View style={styles.workflowText}>
-              <Text style={styles.workflowTitle}>
-                Workflow: {activeWorkflow.name}
-              </Text>
-              {!sourceInvoice && initialWorkflowAction ? (
-                <Text style={styles.workflowHint}>
-                  Next action: {initialWorkflowAction}
-                </Text>
-              ) : null}
-            </View>
-          </View>
-        ) : null}
-
         {!isInvoice ? (
-          <View style={styles.card}>
+          <View ref={targetRef("delivery-date")} collapsable={false} style={styles.card}>
             <Text style={styles.cardTitle}>Enter delivery date</Text>
             <Pressable
               accessibilityLabel="Choose Sales Order delivery date"
               onPress={() => setIsDeliveryDatePickerVisible(true)}
-              style={styles.deliveryDateSelector}
+              accessibilityHint={validationAttempted && invalidDeliveryDate ? "Choose today or a later date." : undefined}
+              style={[styles.deliveryDateSelector, validationAttempted && invalidDeliveryDate && { borderColor: palette.error }]}
             >
               <View style={styles.deliveryDateText}>
                 <Text style={styles.deliveryDateTitle}>
@@ -1554,6 +1565,7 @@ export function PosCheckoutScreen({
                 size={22}
               />
             </Pressable>
+            {validationAttempted && invalidDeliveryDate ? <Text accessibilityRole="alert" style={styles.errorText}>Choose today or a later date.</Text> : null}
             {isDeliveryDatePickerVisible ? (
               <DateTimePicker
                 minimumDate={dateFromInput(today())}
@@ -1562,6 +1574,7 @@ export function PosCheckoutScreen({
                 onDismiss={() => setIsDeliveryDatePickerVisible(false)}
                 onValueChange={(_event, selectedDate) => {
                   setDeliveryDate(dateInputValue(selectedDate));
+                  setValidationError(null);
                   setIsDeliveryDatePickerVisible(false);
                 }}
                 positiveButton={{ label: "Select" }}
@@ -1709,11 +1722,12 @@ export function PosCheckoutScreen({
                         onChange={value => setPaymentAmount(mode.mode_of_payment, value)}
                         onAllocate={() => selectPaymentMode(mode.mode_of_payment)} />
                       {needsReference ? (
-                        <View style={styles.paymentReference}>
+                        <View ref={targetRef(`reference:${mode.mode_of_payment}`)} collapsable={false} style={styles.paymentReference}>
                           <MobileField label={<Text style={styles.fieldLabel}>
                             Transaction reference
                           </Text>}>
 <TextInput
+                            ref={input => { referenceInputs.current[mode.mode_of_payment] = input; }}
                             accessibilityLabel={`${mode.mode_of_payment} transaction reference`}
                             autoCapitalize="characters"
                             onChangeText={(referenceNo) =>
@@ -1724,10 +1738,12 @@ export function PosCheckoutScreen({
                             }
                             placeholder="Receipt or transaction number"
                             placeholderTextColor={palette.onSurfaceMuted}
-                            style={styles.input}
+                            accessibilityHint={validationAttempted && !reference?.referenceNo.trim() ? "Enter the transaction reference." : undefined}
+                            style={[styles.input, validationAttempted && !reference?.referenceNo.trim() && { borderColor: palette.error }]}
                             value={reference?.referenceNo ?? ""}
                           />
 </MobileField>
+                          {validationAttempted && !reference?.referenceNo.trim() ? <Text accessibilityRole="alert" style={styles.errorText}>Enter the transaction reference.</Text> : null}
                           <MobileField label={<Text style={styles.fieldLabel}>
                             Transaction date
                           </Text>}>
@@ -1861,7 +1877,7 @@ export function PosCheckoutScreen({
                     accessibilityLabel="Enable credit sale"
                     accessibilityRole="switch"
                     accessibilityState={{ checked: isCreditSale }}
-                    disabled={validationPending || checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking || (!isCreditSale && hasProtectedGatewayPayment)}
+                    disabled={profile?.lock_sale_type || validationPending || checkout.isSubmitting || isHolding || clearing || startingGateway || gatewayPayment.isWorking || (!isCreditSale && hasProtectedGatewayPayment)}
                     onValueChange={setSaleType}
                     thumbColor={palette.onSurface}
                     trackColor={{
@@ -1872,12 +1888,13 @@ export function PosCheckoutScreen({
                   />
                 </View>
                 {isCreditSale ? (
-                  <>
+                  <View ref={targetRef("due-date")} collapsable={false}>
                     <MobileField label={<Text style={styles.fieldLabel}>Payment due date</Text>}>
 <Pressable
                       accessibilityLabel="Choose credit sale due date"
                       onPress={() => setIsDueDatePickerVisible(true)}
-                      style={styles.datePickerButton}
+                      accessibilityHint={validationAttempted && invalidDueDate ? "Choose the posting date or a later date." : undefined}
+                      style={[styles.datePickerButton, validationAttempted && invalidDueDate && { borderColor: palette.error }]}
                     >
                       <MaterialCommunityIcons
                         color={palette.onSurfaceMuted}
@@ -1889,6 +1906,7 @@ export function PosCheckoutScreen({
                       </Text>
                     </Pressable>
 </MobileField>
+                    {validationAttempted && invalidDueDate ? <Text accessibilityRole="alert" style={styles.errorText}>Choose the posting date or a later date.</Text> : null}
                     {isDueDatePickerVisible ? (
                       <DateTimePicker
                         minimumDate={dateFromInput(postingDate)}
@@ -1897,13 +1915,14 @@ export function PosCheckoutScreen({
                         onDismiss={() => setIsDueDatePickerVisible(false)}
                         onValueChange={(_event, selectedDate) => {
                           setDueDate(dateInputValue(selectedDate));
+                          setValidationError(null);
                           setIsDueDatePickerVisible(false);
                         }}
                         positiveButton={{ label: "Select" }}
                         value={dateFromInput(dueDate)}
                       />
                     ) : null}
-                  </>
+                  </View>
                 ) : null}
               </View>
             ) : null}
@@ -1982,6 +2001,8 @@ export function PosCheckoutScreen({
           disabled={checkout.isSubmitting}
           fields={profile?.checkout_fields?.filter(field => !["shipping_address_name", "shipping_address"].includes(field.fieldname))}
           invalidFieldname={invalidCheckoutField}
+          validationAttempted={validationAttempted}
+          fieldRef={fieldname => targetRef(`field:${fieldname}`)}
           onChange={(fieldname, value) =>
             {
               setCheckoutFieldValues((current) => ({
@@ -1990,6 +2011,7 @@ export function PosCheckoutScreen({
               }));
               if (fieldname === invalidCheckoutField) {
                 setInvalidCheckoutField(undefined);
+                setValidationError(null);
               }
             }
           }
@@ -2060,22 +2082,15 @@ export function PosCheckoutScreen({
           <Pressable
             accessibilityLabel={submissionActionLabel}
             accessibilityState={{
-              disabled:
-                validationPending || checkout.isSubmitting || clearing ||
-                isHolding ||
-                (!isReadyToSubmit && !requiredCheckoutField),
+              disabled: submitDisabled,
             }}
-            disabled={
-              validationPending || checkout.isSubmitting || clearing ||
-              isHolding ||
-              (!isReadyToSubmit && !requiredCheckoutField)
-            }
+            disabled={submitDisabled}
             onPress={requestSubmit}
             style={[
               styles.submitButton,
               styles.checkoutSubmitButton,
               !isInvoice && styles.orderCheckoutSubmitButton,
-              !isReadyToSubmit && styles.submitButtonDisabled,
+              submitDisabled && styles.submitButtonDisabled,
             ]}
           >
             <Text style={styles.submitButtonLabel}>
@@ -2796,25 +2811,6 @@ function createStyles(palette: AppPalette, wide = false, stackedPayments = false
       color: palette.onSurface,
       fontFamily: typography.fontFamily.medium,
       fontSize: typography.size.body,
-    },
-    workflowCard: {
-      alignItems: "flex-start",
-      backgroundColor: palette.surfaceContainerHigh,
-      borderRadius: radii.md,
-      flexDirection: "row",
-      gap: spacing.sm,
-      padding: spacing.md,
-    },
-    workflowHint: {
-      color: palette.onSurfaceMuted,
-      fontFamily: typography.fontFamily.regular,
-      fontSize: typography.size.small,
-    },
-    workflowText: { flex: 1, gap: 2 },
-    workflowTitle: {
-      color: palette.onSurface,
-      fontFamily: typography.fontFamily.semibold,
-      fontSize: typography.size.small,
     },
     state: {
       alignItems: "center",

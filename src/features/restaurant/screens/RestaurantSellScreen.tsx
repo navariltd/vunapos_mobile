@@ -5,6 +5,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PosSellingWorkspace } from "@/features/pos/components/PosSellingWorkspace";
 import { PosItemSearch } from "@/features/pos/components/PosItemSearch";
+import { useCatalogueSearchKeyboard } from "@/features/pos/hooks/useCatalogueSearchKeyboard";
 import { PosBarcodeScannerModal } from "@/features/pos/components/PosBarcodeScannerModal";
 import { receiptPin } from "@/features/pos/receiptPin";
 import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -77,6 +78,7 @@ export function RestaurantSellScreen() {
   const visit = useVisitActions(session, sessionResult.refresh);
   const [category, setCategory] = useState("");
   const [query, setQuery] = useState("");
+  const { searchInputRef, dismissAfterAdd } = useCatalogueSearchKeyboard();
   const [scanPin,setScanPin]=useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [priceListsOpen, setPriceListsOpen] = useState(false);
@@ -342,7 +344,7 @@ export function RestaurantSellScreen() {
       setCustomizing({ item, groups });
       return;
     }
-    void sell.addItem(item);
+    void sell.addItem(item, undefined, dismissAfterAdd());
   }
 
   async function loadVariants(item: MenuItemDTO) {
@@ -508,7 +510,7 @@ export function RestaurantSellScreen() {
               Price list: {sell.priceList || "Automatic"}
             </Button>}
             <ProgressBar indeterminate style={styles.progress} visible={menu.isStale} />
-            <PosItemSearch onChangeText={setQuery} placeholder="Search the menu" value={query}
+            <PosItemSearch inputRef={searchInputRef} onChangeText={setQuery} placeholder="Search the menu" value={query}
               itemGroupFilter={{ value: category, onChange: setCategory, options: (menu.menu?.categories || []).map(row => ({ value: row.item_group, label: row.label })) }}
               scanLabel="Scan receipt KRA PIN" onScanBarcode={canScanPin?()=>setScanPin(true):undefined}
               onSubmit={()=>{if(canScanPin&&receiptPin(query))void acceptScan(query).then(error=>{if(error)toast.warning(error)})}}/>
@@ -727,7 +729,7 @@ export function RestaurantSellScreen() {
           onConfirm={(choices) => {
             const item = customizing.item;
             setCustomizing(null);
-            void sell.addItem(item, choices);
+            void sell.addItem(item, choices, dismissAfterAdd());
           }}
           precision={precision}
         />

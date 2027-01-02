@@ -108,10 +108,10 @@ jest.mock("@/features/pos/components/PosInvoiceFiltersSheet", () => ({
     onClear,
     visible,
   }: {
-    filters: { currentShift: boolean; invoice: string };
+    filters: { currentShift: boolean; invoice: string; status: string };
     onApply: () => void;
     onChange: (
-      field: "invoice" | "currentShift",
+      field: "invoice" | "currentShift" | "status",
       value: string | boolean,
     ) => void;
     onClear: () => void;
@@ -121,6 +121,10 @@ jest.mock("@/features/pos/components/PosInvoiceFiltersSheet", () => ({
     return visible ? (
       <View>
         <Text>Draft invoice: {filters.invoice || "none"}</Text>
+        {["Draft", "Submitted", "Cancelled"].map(status => <Pressable key={status}
+          accessibilityLabel={`Filter orders: ${status}`} onPress={() => onChange("status", status)}>
+          <Text>{status}</Text>
+        </Pressable>)}
         <Pressable
           accessibilityLabel="Set draft invoice"
           onPress={() => onChange("invoice", "SINV-0002")}
@@ -192,17 +196,42 @@ const historyResult = {
 };
 
 describe("PosInvoicesScreen", () => {
-  it("restores the selected document tab and filters after returning to Sales", async () => {
+  it("restores Sales Orders and the chosen Draft filter after returning to Sales", async () => {
     const remember = jest.fn();
     const screen = await render(<PosInvoicesScreen onOpenInvoice={onOpenInvoice} onRestoreHeld={onRestoreHeld} onViewStateChange={remember} />);
-    await fireEvent.press(screen.getByRole("tab", { name: "Draft Orders" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Sales Orders" }));
+    await fireEvent.press(screen.getByLabelText("Open invoice filters"));
+    await fireEvent.press(screen.getByLabelText("Filter orders: Draft"));
+    await fireEvent.press(screen.getByLabelText("Apply draft filters"));
     const saved = remember.mock.calls.at(-1)?.[0];
-    expect(saved.filters.documentType).toBe("Draft Order");
+    expect(saved.filters).toMatchObject({ documentType: "Order", status: "Draft" });
     await screen.unmount();
     const restored = await render(<PosInvoicesScreen onOpenInvoice={onOpenInvoice} onRestoreHeld={onRestoreHeld} initialViewState={saved} />);
-    expect(restored.getByRole("tab", { name: "Draft Orders" }).props.accessibilityState.selected).toBe(true);
-    expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(expect.objectContaining({ filters: expect.objectContaining({ documentType: "Draft Order" }), start: 0 }));
+    expect(restored.getByRole("tab", { name: "Sales Orders" }).props.accessibilityState.selected).toBe(true);
+    expect(restored.queryByRole("tab", { name: "Draft Orders" })).toBeNull();
+    expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(expect.objectContaining({
+      filters: expect.objectContaining({ documentType: "Order", status: "Draft" }), start: 0,
+    }));
+    await fireEvent.press(restored.getByRole("tab", { name: "Sales Orders" }));
+    expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(expect.objectContaining({
+      filters: expect.objectContaining({ documentType: "Order", status: "Draft" }),
+    }));
   });
+  it("migrates legacy Draft Orders navigation into the Draft filter", async () => {
+    const remember = jest.fn();
+    const screen = await render(<PosInvoicesScreen onOpenInvoice={onOpenInvoice} onRestoreHeld={onRestoreHeld} onViewStateChange={remember} />);
+    const saved = remember.mock.calls.at(-1)?.[0];
+    await screen.unmount();
+    const restored = await render(<PosInvoicesScreen onOpenInvoice={onOpenInvoice} initialViewState={{
+      ...saved, search: "Example", filters: { ...saved.filters, documentType: "Draft Order", status: "" },
+    }} />);
+    expect(restored.getByRole("tab", { name: "Sales Orders" }).props.accessibilityState.selected).toBe(true);
+    expect(restored.getByLabelText("Search transactions").props.value).toBe("Example");
+    expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(expect.objectContaining({
+      filters: expect.objectContaining({ documentType: "Order", status: "Draft" }),
+    }));
+  });
+
   it("omits the heading on phones while retaining document tabs and draft actions", async () => {
     jest.mocked(useWindowDimensions).mockReturnValue({ width: 360, height: 720, scale: 1, fontScale: 1 });
     const screen = await renderScreen();
@@ -215,7 +244,7 @@ describe("PosInvoicesScreen", () => {
   });
   it("uses matching tab labels and shows directional scroll availability without changing the selected tab", async () => {
     const screen = await renderScreen();
-    for (const name of ["Sales Invoices", "Draft Invoices", "Sales Orders", "Draft Orders", "Checkout Queue"]) {
+    for (const name of ["Sales Invoices", "Draft Invoices", "Sales Orders", "Checkout Queue"]) {
       expect(screen.getByRole("tab", { name })).toBeTruthy();
     }
     const tabs = screen.getByTestId("sales-document-tabs");
@@ -298,7 +327,7 @@ describe("PosInvoicesScreen", () => {
       renderedTabs.indexOf("Sales Orders"),
     );
     expect(renderedTabs.indexOf("Sales Orders")).toBeLessThan(
-      renderedTabs.indexOf("Draft Orders"),
+      renderedTabs.indexOf("Checkout Queue"),
     );
     expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -412,18 +441,16 @@ describe("PosInvoicesScreen", () => {
       ),
     );
     expect(screen.getByRole("tab", { name: "Sales Orders" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Draft Orders" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Draft Orders" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Sales Invoices" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Draft Invoices" })).toBeNull();
 
-    fireEvent.press(screen.getByRole("tab", { name: "Draft Orders" }));
-    await waitFor(() =>
-      expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          filters: expect.objectContaining({ documentType: "Draft Order" }),
-        }),
-      ),
-    );
+    await fireEvent.press(screen.getByLabelText("Open invoice filters"));
+    await fireEvent.press(screen.getByLabelText("Filter orders: Draft"));
+    await fireEvent.press(screen.getByLabelText("Apply draft filters"));
+    expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(expect.objectContaining({
+      filters: expect.objectContaining({ documentType: "Order", status: "Draft" }),
+    }));
   });
 
   it("shows only invoice tabs for an invoice-locked POS Profile", async () => {
@@ -485,31 +512,18 @@ describe("PosInvoicesScreen", () => {
     );
   });
 
-  it("loads draft sales orders from the dedicated draft orders tab", async () => {
+  it.each(["Draft", "Submitted", "Cancelled"] as const)("filters unified Sales Orders by %s", async status => {
     const screen = await renderScreen();
-
-    expect(
-      screen.getByRole("tab", { name: "Draft Orders" }).props
-        .accessibilityState,
-    ).toEqual({ selected: false });
-
-    fireEvent.press(screen.getByRole("tab", { name: "Draft Orders" }));
-
-    await waitFor(() =>
-      expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          filters: expect.objectContaining({ documentType: "Draft Order" }),
-          start: 0,
-        }),
-      ),
-    );
-    expect(
-      screen.getByRole("tab", { name: "Draft Orders" }).props
-        .accessibilityState,
-    ).toEqual({ selected: true });
-    expect(
-      screen.getByText("Review Sales Orders awaiting workflow approval."),
-    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole("tab", { name: "Sales Orders" }));
+    await fireEvent.press(screen.getByLabelText("Open invoice filters"));
+    await fireEvent.press(screen.getByLabelText(`Filter orders: ${status}`));
+    await fireEvent.press(screen.getByLabelText("Apply draft filters"));
+    expect(mockUsePosInvoiceHistory).toHaveBeenLastCalledWith(expect.objectContaining({
+      filters: expect.objectContaining({ documentType: "Order", status }), start: 0,
+    }));
+    expect(screen.getByRole("tab", { name: "Sales Orders" }).props.accessibilityState.selected).toBe(true);
+    expect(screen.queryByRole("tab", { name: "Draft Orders" })).toBeNull();
+    if (status === "Draft") expect(screen.queryByLabelText("View sales summary")).toBeNull();
   });
 
   it("applies draft filters and waits for Apply after Clear without changing document type", async () => {
